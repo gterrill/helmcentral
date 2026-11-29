@@ -110,8 +110,8 @@ What it gets you:
 
 What it costs:
 
-- A home server that runs Docker apps, with tens of gigabytes of free disk
-  for a whole country. The Queensland coast alone takes about 4.4 GB.
+- A home server that runs Docker apps, with free disk for the database. All
+  of Australia takes 9.1 GB. Have about 15 GB free before the import starts.
 - A first import of one to several hours, which needs the internet.
 - It covers only the region you load. Sail beyond it and lookups find nothing
   there, and the offline coastline has no coast there either. Load the whole
