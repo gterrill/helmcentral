@@ -110,14 +110,14 @@ What it gets you:
 
 What it costs:
 
-- A home server that runs Docker apps, with a few gigabytes of free disk.
-  The Queensland coast, Gold Coast to Torres Strait, takes about 4 GB.
+- A home server that runs Docker apps, with tens of gigabytes of free disk
+  for a whole country. The Queensland coast alone takes about 4.4 GB.
 - A first import of one to several hours, which needs the internet.
-- It covers only the area you load. Sail beyond it and lookups find nothing
-  there until you load a bigger area. Load the area for the season's cruising,
-  with room to spare.
-- It doesn't update itself. Re-import every few months to pick up new names
-  and changes. Place names change slowly.
+- It covers only the region you load. Sail beyond it and lookups find nothing
+  there, and the offline coastline has no coast there either. Load the whole
+  country, not just this season's cruising ground.
+- It needs the internet once a day to apply the map's updates. Without them
+  its names stay as they were on the day of the import.
 - The short descriptions on Nearby places still come from Wikipedia, so they
   need the internet. Without it, places show their names without the
   description.

@@ -11,6 +11,16 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Changed
+
+- **The Overpass server app file now imports the whole region, not a cropped
+  box.** With a crop, nothing warned you when the boat sailed past its edge.
+  Place names and Mate found nothing there, and the offline coastline saved
+  those squares as open water. If your own server is cropped and you cruise
+  near its edge, import it again with the new file, then remove the coastline
+  squares beyond the old edge and download them again. [Run your own Overpass
+  server](docs/how-to/run-your-own-overpass-server.md) has the steps.
+
 ## [0.69.0] - 2026-11-26
 
 ### Breaking

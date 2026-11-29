@@ -3,29 +3,33 @@
 # Import), then point the osm-overpass plugin at
 # http://<box-ip>:12345/api/interpreter and add <box-ip> to its allowed hosts.
 #
-# BEFORE INSTALLING, set three values below. They are placeholders on purpose,
-# so an unedited file fails to start instead of importing the wrong coast:
-#   OVERPASS_PLANET_URL  the Geofabrik extract that contains your cruising
-#                        ground (https://download.geofabrik.de/)
+# BEFORE INSTALLING, set two values below. They are placeholders on purpose,
+# so an unedited file fails its download instead of importing the wrong coast:
+#   OVERPASS_PLANET_URL  the Geofabrik extract that contains everywhere you
+#                        might cruise (https://download.geofabrik.de/)
 #   OVERPASS_DIFF_URL    the daily updates folder of the same Geofabrik region
 #                        as OVERPASS_PLANET_URL: the same address with
 #                        -updates/ in place of -latest.osm.pbf. A feed for
 #                        another region would corrupt the database.
-#   --bbox               west,south,east,north in degrees, in
-#                        OVERPASS_PLANET_PREPROCESS. Written inline, not as a
-#                        variable: ZimaOS's compose import expands variable
-#                        references itself and leaves an empty string.
-# Worked example, the Queensland coast from the Gold Coast to Torres Strait:
+# Worked example, all of Australia (about a 1 GB download):
 #   OVERPASS_PLANET_URL: https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf
 #   OVERPASS_DIFF_URL: https://download.geofabrik.de/australia-oceania/australia-updates/
-#   --bbox 142.0,-29.2,154.0,-9.0
 #
-# First start downloads the extract, crops it to the box and builds the
-# database: expect one to several hours. The container serves queries once the
-# import finishes. After that it applies the daily updates, so the data stays
-# current. The updates also add objects from outside the box, which only costs
-# disk. To change the box, delete /DATA/AppData/overpass/db and restart: it
-# imports afresh.
+# The whole region is imported. Cropping it to a smaller box saves disk and
+# import time, but everything outside the box goes missing without any error:
+# place names and Mate find nothing there, and the offline coastline stores
+# those squares as open water, so routing runs straight over the land. Crop
+# only with disk to spare for nothing else. If you do, replace "osmium cat" in
+# OVERPASS_PLANET_PREPROCESS with
+#   osmium extract --bbox WEST,SOUTH,EAST,NORTH --strategy complete_ways
+# in degrees, written inline (ZimaOS's compose import expands variable
+# references itself and leaves an empty string), and keep the box well beyond
+# anywhere the boat might go.
+#
+# First start downloads the extract and builds the database: expect one to
+# several hours. The container serves queries once the import finishes. After
+# that it applies the daily updates, so the data stays current. To import
+# again, delete /DATA/AppData/overpass/db and restart.
 #
 # OVERPASS_META is "yes" because the weekly offline coastline edit check asks
 # for elements changed since its last run (newer:), and Overpass answers that
@@ -55,11 +59,10 @@ services:
       # Daily updates for that same region, applied once a day (86400 s).
       OVERPASS_DIFF_URL: https://download.geofabrik.de/REGION-updates/
       OVERPASS_UPDATE_SLEEP: "86400"
-      # Geofabrik ships PBF; Overpass init wants osm.bz2. Crop while converting.
+      # Geofabrik ships PBF; Overpass init wants osm.bz2. Convert it whole.
       OVERPASS_PLANET_PREPROCESS: >-
         mv /db/planet.osm.bz2 /db/extract.osm.pbf &&
-        osmium extract --bbox WEST,SOUTH,EAST,NORTH --strategy complete_ways
-        --overwrite -o /db/planet.osm.bz2 /db/extract.osm.pbf &&
+        osmium cat --overwrite -o /db/planet.osm.bz2 /db/extract.osm.pbf &&
         rm /db/extract.osm.pbf
       # Helmcentral queries around/bbox, never area(); skip area generation.
       OVERPASS_USE_AREAS: "false"
@@ -75,7 +78,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 6G
+          # A whole-country import needs more than a cropped one did.
+          memory: 8G
 
 x-casaos:
   architectures:
