@@ -12,10 +12,10 @@ weighs the benefit against the cost.
 You need three things:
 
 - **A home server:** One that runs Docker apps (these steps use ZimaOS).
-- **Disk space:** A few gigabytes free. The Queensland coast took about 4 GB
-  before the server kept element timestamps, and takes more now. See [How much
+- **Disk space:** Tens of gigabytes free for a whole country. See [How much
   disk it needs](#how-much-disk-it-needs).
-- **Internet:** A connection for the first import.
+- **Internet:** A connection for the first import, then for a few minutes
+  once a day to apply the map's updates.
 
 ## Install the server
 
@@ -25,22 +25,26 @@ You need three things:
    [raw file](https://raw.githubusercontent.com/gterrill/helmcentral/main/packaging/overpass/docker-compose.yml)
    to save). It isn't part of the release download. Its header comment repeats
    these steps.
-2. Choose your region and your cruising ground, and edit the three
-   placeholders in the file. They're blank on purpose, so an unedited file
-   won't start.
-   - `OVERPASS_PLANET_URL`: the download for the area that holds your cruising
-     ground. Browse [download.geofabrik.de](https://download.geofabrik.de/),
-     pick your country or state, and copy the link ending `-latest.osm.pbf`.
+2. Choose your region and edit the two placeholders in the file. They're
+   blank on purpose, so an unedited file won't start.
+   - `OVERPASS_PLANET_URL`: the download for everywhere you might cruise, not
+     only where you are now. Browse
+     [download.geofabrik.de](https://download.geofabrik.de/), pick your country,
+     and copy the link ending `-latest.osm.pbf`. For Australia it is
+     `https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf`.
    - `OVERPASS_DIFF_URL`: the daily updates. It must be the `-updates/` feed of
      the same Geofabrik region as `OVERPASS_PLANET_URL`: the same address with
-     `-updates/` in place of `-latest.osm.pbf`. For Queensland it is
+     `-updates/` in place of `-latest.osm.pbf`. For Australia it is
      `https://download.geofabrik.de/australia-oceania/australia-updates/`. A
      feed for a different region would corrupt the database.
-   - `--bbox WEST,SOUTH,EAST,NORTH`: the box to keep, in degrees. Make it as
-     small as your cruising allows: a smaller box imports faster and takes less
-     disk. Queensland, Gold Coast to Torres Strait, is
-     `--bbox 142.0,-29.2,154.0,-9.0` with
-     `australia-oceania/australia-latest.osm.pbf`.
+
+   The server imports the whole region. You can crop it to a smaller box to
+   save disk, and the file's header comment says how. Be careful, though.
+   Nothing warns you when the boat sails past the edge of the box. Place names
+   and Mate find nothing out there, and the offline coastline saves those
+   squares as open water, so a route runs straight over the land. Crop only if
+   the disk can't hold the whole region, and keep the box well beyond anywhere
+   you might go.
 
    The file also keeps the server's element timestamps on and applies the daily
    updates. The weekly [offline
@@ -49,23 +53,37 @@ You need three things:
    map data current enough for there to be something to find.
 3. On the home server, add the file as a custom app. On ZimaOS that is **App
    Store → Custom Install → Import**.
-4. Start the app. The first start downloads the extract, crops it to your box
-   and builds the database. Expect one to several hours. The server doesn't
-   answer until that finishes.
+4. Start the app. The first start downloads the extract and builds the
+   database. Expect one to several hours. The server doesn't answer until that
+   finishes.
 
 Once it's running, the server applies the map's daily updates by itself, so
-its data stays within a day or so of the public map. The updates also bring in
-objects from outside your box, which only costs disk. To change the box, delete
-the app's `db` folder (`/DATA/AppData/overpass/db` on ZimaOS) and start the app
-again, and it imports afresh.
+its data stays within a day or so of the public map. To import again, for a
+different region or after changing a crop, delete the app's `db` folder
+(`/DATA/AppData/overpass/db` on ZimaOS) and start the app again.
+
+If you cropped the region and the boat has since sailed past the edge, import
+again with a bigger box or none. Then download the offline coastline squares
+beyond the old edge again. Until you do, they still show as held but have no
+coast in them.
+
+1. Open **Settings → Offline coastline** and choose **Select squares**.
+2. Select the squares beyond the old edge, choose **Remove** and confirm.
+   Squares within 200 nm of the boat download again by themselves.
+3. Select the others again and choose **Download**, as in [Turn on the offline
+   coastline](turn-on-the-offline-coastline.md). Don't use **Clear coverage**
+   for this. It deletes every square you hold, not just the empty ones.
 
 ## How much disk it needs
 
 Keeping element timestamps makes the database bigger than one without them.
 The Overpass documentation says a database without them is the smallest kind.
 It doesn't say by how much, and the only sizes it gives are for the whole
-world. The Queensland coast took about 4 GB before timestamps were kept. Leave
-room beyond that, and look at the size of the `db` folder once the import
+world. The Queensland coast alone, cropped, took about 4.4 GB with timestamps.
+All of Australia is roughly four to five times that much map data, so expect
+about 20 GB. That's an estimate, not a measured figure. The import also needs
+room for the downloaded extract and a converted copy of it while it runs,
+about three times the download. Leave room beyond your estimate, and look at the size of the `db` folder once the import
 finishes so you know your own figure. The daily updates grow it slowly after
 that.
 
@@ -87,7 +105,7 @@ imported. The server has to import again, with both set:
 
 1. Update the app file. Either copy the current
    [docker-compose.yml](https://github.com/gterrill/helmcentral/blob/main/packaging/overpass/docker-compose.yml)
-   again, keeping your own `OVERPASS_PLANET_URL` and `--bbox`, or edit the
+   again, keeping your own `OVERPASS_PLANET_URL` and any crop, or edit the
    existing settings. Set `OVERPASS_META` to `"yes"`, and set
    `OVERPASS_DIFF_URL` to the `-updates/` feed of the same Geofabrik region as
    `OVERPASS_PLANET_URL`. Make sure `OVERPASS_UPDATE_SLEEP` is there too
