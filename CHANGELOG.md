@@ -11,6 +11,16 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Changed
+
+- **Depth & Tide and Generator can be made shorter when they are wider.** Both
+  tiles used to stop at the height their narrowest layout needs, which left
+  empty space under the figures on a wide tile. The least height now follows
+  the width the tile is drawn at, so a wide tile shrinks until its content
+  just fits, and it grows again if you narrow it. The Generator tile is a row
+  taller than before only when it is very narrow, so the timed run and the
+  running timer fit without clipping.
+
 ## [0.70.0] - 2026-12-02
 
 ### Breaking
