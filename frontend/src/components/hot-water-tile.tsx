@@ -89,7 +89,11 @@ export const HotWaterTile = memo(function HotWaterTile({
   const unavailable = status?.state === 'unavailable'
   // Nothing to press until the relay is chosen and the server has read it.
   const locked = status === null || notSetUp || unavailable || status.state === 'starting'
-  const stateWord = status?.state === 'on' ? 'On' : status?.state === 'off' ? 'Off' : '--'
+  // An unavailable heater can still have a readable relay, so say what it is doing.
+  const stateWord = status?.state === 'on' ? 'On'
+    : status?.state === 'off' ? 'Off'
+      : unavailable && typeof status?.relay_on === 'boolean' ? (status.relay_on ? 'On' : 'Off')
+        : '--'
   // Amber is for a heater that can't be read or switched; waiting or not set up is neutral.
   const dot = status?.state === 'on'
     ? 'bg-gauge-secondary'

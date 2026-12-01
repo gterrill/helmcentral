@@ -35,6 +35,8 @@ export interface HotWaterStatus {
   pending: boolean
   problems: HotWaterProblem[]
   events: HotWaterEvent[]
+  /** The relay's last reading; null when it can't be read. */
+  relay_on?: boolean | null
 }
 
 /** What GET and PUT /api/hot-water/settings carry, in the units the page shows. */
