@@ -128,6 +128,9 @@ var mcpToolPolicies = []mcpToolPolicy{
 		Reason: "Read-only help pages built into Helmcentral. On by default."},
 
 	// Offered, off until the operator switches them on.
+	{Name: "hot_water_status", Plain: "Hot water heater", Status: mcpOfferedOff,
+		Reason: "Read-only: whether the heater is on or off and why, with the last few changes and the settings behind them. It cannot switch the heater. It starts off so the operator opts in per token.",
+		Extra:  "It only reads the heater and never switches it: say the operator uses the Hot Water tile for that. Quote times as given, they are boat-time labels."},
 	{Name: "check_signalk_paths", Plain: "Live SignalK paths", Status: mcpOfferedOff,
 		Reason: "Raw paths and sources. Useful for diagnosis, but it invites path guessing, so it starts off.",
 		Extra:  "Use only paths this tool returns; never guess one. Values are in the units the boat declares, not the operator's display units."},

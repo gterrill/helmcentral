@@ -25,7 +25,7 @@ var (
 	pinnedWatchReviewReadTools = append(append([]string{}, pinnedReviewReadTools...), "search_web")
 	pinnedMCPOfferedOff        = []string{
 		"assess_passage_window", "check_signalk_paths", "estimate_passage",
-		"get_unusual_readings", "list_alarm_rules", "plan_tidal_departure",
+		"get_unusual_readings", "hot_water_status", "list_alarm_rules", "plan_tidal_departure",
 	}
 )
 

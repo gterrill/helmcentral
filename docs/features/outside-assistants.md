@@ -62,6 +62,8 @@ A new token can use these:
 These start switched off, and you switch them on for a token when you want them:
 
 - Live SignalK paths and the list of alarm thresholds.
+- The hot water heater. A program can read whether the heater is on or off and
+  why. It can never switch it.
 - Unusual readings. These are suggestions from what Helmcentral has learned
   about each engine and the house bank, and they're easy to over-read, so you
   choose which programs get them.

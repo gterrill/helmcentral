@@ -21,6 +21,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   choose the heater's relay and the solar chargers to watch under Settings >
   SignalK > Roles. Every time and limit is under Settings > Hot water. See
   [Hot water](docs/features/hot-water.md).
+- **Mate can explain the hot water heater.** Ask why the hot water is off, or
+  whether the heater will come on, and Mate answers from the heater's reason,
+  recent changes and settings. It can't switch the heater. It points you to the
+  Hot Water tile for that. Outside assistants can read it too once you switch
+  it on for their token in Settings > Outside assistants. See
+  [Hot water](docs/features/hot-water.md).
 
 ### Changed
 

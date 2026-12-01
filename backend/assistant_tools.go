@@ -305,6 +305,9 @@ type assistantToolDeps struct {
 	calibrateLowWater func(watch anchorWatchData, active bool) lowWaterCalibrator
 	// tileDepthTrend is the tile's depth trend, the /api/depth-trend body.
 	tileDepthTrend func(ctx context.Context, window string) depthTrendResponse
+	// hotWater is the heater's status and settings, for hot_water_status. nil
+	// is an error, never a heater that is off.
+	hotWater func() (hotWaterStatus, hotWaterSettings, error)
 }
 
 // assistantCardSink carries a card from the tool that built it to the run,
@@ -412,6 +415,7 @@ func assistantProductionToolDeps(settingsPath string) assistantToolDeps {
 			return resp, err
 		},
 		calibrateLowWater: liveLowWaterCalibrator,
+		hotWater:          hotWaterForMate,
 		tileDepthTrend: func(ctx context.Context, window string) depthTrendResponse {
 			return buildDepthTrend(window)
 		},
@@ -634,6 +638,7 @@ var mateTools = []mateTool{
 	mateToolGetCruiseSummary,
 	mateToolFindEquipment,
 	mateToolListMaintenance,
+	mateToolHotWaterStatus,
 	mateToolGetMaintenanceLog,
 	mateToolListAlarmRules,
 	mateToolListWatches,

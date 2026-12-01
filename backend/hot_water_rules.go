@@ -409,7 +409,7 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 		switch {
 		case s.ShoreOn || (socOK && !below):
 			s.MorningDate, s.MorningEnd = date, windowEnd
-			d.Events = append(d.Events, hwEvent{"morning_start", fmt.Sprintf("Morning run started, until %s.", windowEnd.In(loc).Format("15:04"))})
+			d.Events = append(d.Events, hwEvent{"morning_start", fmt.Sprintf("Morning run started, until %s.", boatClock(windowEnd, loc))})
 		case socOK && below:
 			s.MorningDate, s.MorningEnd = date, now
 			d.Events = append(d.Events, hwEvent{"morning_skipped", fmt.Sprintf("Morning run skipped: the house bank is at %.0f%%.", in.Soc.Pct)})
@@ -424,7 +424,7 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 	case s.ShoreOn:
 		wantReason, wantText = "shore", "On: shore power"
 	case morning:
-		wantReason, wantText = "morning", "On: morning run until "+s.MorningEnd.In(loc).Format("15:04")
+		wantReason, wantText = "morning", "On: morning run until "+boatClock(s.MorningEnd, loc)
 	case s.ChargeOn:
 		wantReason, wantText = "charging", "On: the batteries are charging"
 	}
@@ -488,7 +488,7 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 
 	switch s.Mode {
 	case hwModeOn:
-		hwFinish(&d, in, now, true, "manual_on", "On: switched on by hand until "+s.OverrideUntil.In(loc).Format("15:04"), loc)
+		hwFinish(&d, in, now, true, "manual_on", "On: switched on by hand until "+boatClock(s.OverrideUntil, loc), loc)
 	case hwModeOff:
 		hwFinish(&d, in, now, false, "manual_off", "Off: switched off by hand", loc)
 	default:
@@ -496,7 +496,7 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 		case !wants:
 			hwFinish(&d, in, now, false, wantReason, wantText, loc)
 		case !in.Relay.On && !s.ShoreOn && !s.LastAutoOff.IsZero() && now.Before(s.LastAutoOff.Add(cfg.MinOff)):
-			hwFinish(&d, in, now, false, "min_off", "Off: resting until "+s.LastAutoOff.Add(cfg.MinOff).In(loc).Format("15:04"), loc)
+			hwFinish(&d, in, now, false, "min_off", "Off: resting until "+boatClock(s.LastAutoOff.Add(cfg.MinOff), loc), loc)
 		default:
 			hwFinish(&d, in, now, true, wantReason, wantText, loc)
 		}

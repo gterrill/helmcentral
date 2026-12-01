@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -686,6 +687,12 @@ type hotWaterStatus struct {
 	Pending         bool            `json:"pending"`
 	Problems        []hwProblem     `json:"problems"`
 	Events          []hotWaterEvent `json:"events"`
+
+	// relayKnown and relayOn are the relay's last reading, kept for Mate,
+	// whose answer must say what the relay is doing even when the heater is
+	// unavailable for another reason.
+	relayKnown bool
+	relayOn    bool
 }
 
 func (c *hotWaterController) status() (hotWaterStatus, error) {
@@ -716,9 +723,12 @@ func (c *hotWaterController) status() (hotWaterStatus, error) {
 	}
 	out.OnShore = d.Shore
 	out.Pending = c.pending != nil
+	out.relayKnown, out.relayOn = c.lastIn.Relay.Known, c.lastIn.Relay.On
 	for _, p := range c.raised {
 		out.Problems = append(out.Problems, p)
 	}
+	// A map has no order; the tile and Mate both get the same one.
+	sort.Slice(out.Problems, func(i, j int) bool { return out.Problems[i].ID < out.Problems[j].ID })
 	switch {
 	case d.Inactive && d.Reason == "not_set_up":
 		out.State = "not_set_up"

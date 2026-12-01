@@ -54,8 +54,8 @@ The snippet uses `npx` to connect, so the computer needs Node.js installed.
 2. Switch the tools you want on or off. The change applies on the program's next
    request.
 
-A new token starts with the usual set. Live SignalK paths and the alarm
-thresholds start off.
+A new token starts with the usual set. Live SignalK paths, the alarm
+thresholds and the hot water heater start off.
 
 ## Stop a program
 

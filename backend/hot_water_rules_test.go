@@ -740,3 +740,51 @@ func TestShoreArrivalSkipsMinOff(t *testing.T) {
 	s.onShore()
 	s.wantNow(true, "shore")
 }
+
+// Times in the reason and the log are the 12-hour boat clock every other
+// screen and Mate use, never 24-hour.
+func TestReasonTextsUseTheBoatClock(t *testing.T) {
+	s := newHWSim(t)
+	s.st.MorningDate = ""
+	s.now = time.Date(2026, 12, 1, 6, 59, 0, 0, time.UTC)
+	s.tick()
+	s.advance(time.Minute)
+	if s.last.Text != "On: morning run until 8.00 AM" {
+		t.Fatalf("morning reason: %q", s.last.Text)
+	}
+
+	s = newHWSim(t)
+	s.st.MorningDate = ""
+	s.now = time.Date(2026, 12, 1, 6, 59, 0, 0, time.UTC)
+	s.now = time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC)
+	s.tick()
+	found := false
+	for _, e := range s.last.Events {
+		if e.Kind == "morning_start" {
+			found = true
+			if e.Text != "Morning run started, until 8.00 AM." {
+				t.Fatalf("morning_start text: %q", e.Text)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no morning_start in %+v", s.last.Events)
+	}
+
+	s = newHWSim(t)
+	s.setMode(hwModeOn)
+	if !strings.HasPrefix(s.last.Text, "On: switched on by hand until 1.00 PM") {
+		t.Fatalf("manual reason: %q", s.last.Text)
+	}
+
+	s = newHWSim(t)
+	runChargingOn(s)
+	s.stage(0, "off")
+	s.advance(10 * time.Minute)
+	s.advance(2 * time.Second)
+	s.stage(0, hwSpare)
+	s.advance(5 * time.Minute)
+	if !strings.HasPrefix(s.last.Text, "Off: resting until ") || !strings.HasSuffix(s.last.Text, " PM") {
+		t.Fatalf("rest reason: %q", s.last.Text)
+	}
+}
