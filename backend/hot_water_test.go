@@ -616,3 +616,133 @@ func TestHotWaterRoutes_OnlyAdminChangesSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveAlarmPathsHoldsRaisedHotWaterAlarmInBareForm(t *testing.T) {
+	r := newHWRig(t)
+	prev := globalHotWater
+	globalHotWater = r.c
+	t.Cleanup(func() { globalHotWater = prev })
+	engine := globalAlarmEngine
+	globalAlarmEngine = newAlarmEngine()
+	t.Cleanup(func() { globalAlarmEngine = engine })
+
+	r.tick()
+	r.setStage(hwTestShore, "bulk")
+	r.tick()
+	r.advance(hotWaterEchoTimeout + 5*time.Second)
+	if len(r.c.active()) != 1 {
+		t.Fatalf("no standing alarm: %+v", r.c.active())
+	}
+	bare := strings.TrimPrefix(r.c.active()[0].Path, "notifications.")
+	if !liveAlarmPaths()[bare] {
+		t.Fatalf("the reconciler would clear %q as a ghost: %v", bare, liveAlarmPaths())
+	}
+	if liveAlarmPaths()["notifications."+bare] {
+		t.Fatalf("live paths must be bare, got the prefixed form: %v", liveAlarmPaths())
+	}
+}
+
+func TestSavedBackoffSurvivesARestart(t *testing.T) {
+	r := newHWRig(t)
+	until := r.now.Add(5 * time.Minute)
+	if err := r.c.store.saveState(hwSaved{Mode: hwModeAuto, MorningDate: "2026-12-01", MorningEnd: hwNoon.Add(-time.Hour).Unix(),
+		BackoffUntil: until.Unix(), BackoffDelay: int64(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	r.setStage(hwTestShore, "bulk") // the rules want the heater on
+	r.tick()
+	if r.putCount() != 0 {
+		t.Fatalf("wrote inside the saved backoff: %v", r.puts)
+	}
+	if got := r.c.write.BackoffUntil.Unix(); got != until.Unix() {
+		t.Fatalf("saved backoff lost on the first tick: %d, want %d", got, until.Unix())
+	}
+	saved, err := r.c.store.loadState()
+	if err != nil || saved.BackoffUntil != until.Unix() {
+		t.Fatalf("backoff not kept in the store: %+v %v", saved, err)
+	}
+}
+
+func TestFailedPutThatSwitchedAnywayIsNotAnOutsideSwitch(t *testing.T) {
+	r := newHWRig(t)
+	r.tick()
+	r.setStage(hwTestShore, "bulk")
+	r.putErr = errors.New("dial tcp: i/o timeout")
+	r.tick() // the write goes out and fails
+	if r.putCount() != 1 {
+		t.Fatalf("no write: %v", r.puts)
+	}
+	r.setRelay(true) // the GX took it after all
+	r.tick()
+	st, _ := r.c.status()
+	for _, e := range st.Events {
+		if e.Kind == "outside" {
+			t.Fatalf("our own write logged as outside: %+v", e)
+		}
+	}
+	if st.Mode != hwModeAuto {
+		t.Fatalf("mode %q", st.Mode)
+	}
+}
+
+func TestEchoTimeoutLetsGoOfTheWriteWhileTheRelayIsUnreadable(t *testing.T) {
+	r := newHWRig(t)
+	r.tick()
+	r.setStage(hwTestShore, "bulk")
+	r.tick() // writes on; no echo
+	r.mu.Lock()
+	delete(r.samples, hwTestRelay) // the relay goes unreadable
+	r.mu.Unlock()
+	events := r.advance(hotWaterEchoTimeout + 5*time.Second)
+	if r.c.pending != nil {
+		t.Fatalf("still pending: %+v", r.c.pending)
+	}
+	if hasAlarm(events, alarmEventRaised, "Hot Water Switch Not Responding") || r.c.ctlProblem != nil || !r.c.write.BackoffUntil.IsZero() {
+		t.Fatalf("the missing relay covers it, no put alarm or backoff: %+v", events)
+	}
+	if !hasAlarm(events, alarmEventRaised, "Hot Water Relay Missing") {
+		t.Fatalf("no relay-missing alarm: %+v", events)
+	}
+}
+
+func TestRefusedPutThenHandSwitchIsOutside(t *testing.T) {
+	r := newHWRig(t)
+	r.tick()
+	r.setStage(hwTestShore, "bulk")
+	r.putErr = errors.New("PUT failed: status 403")
+	r.tick()
+	r.setRelay(true) // someone switches it by hand
+	r.tick()
+	st, _ := r.c.status()
+	outside := false
+	for _, e := range st.Events {
+		outside = outside || e.Kind == "outside"
+	}
+	if !outside {
+		t.Fatalf("a refused write is definite, so the switch is outside: %+v", st.Events)
+	}
+}
+
+func TestRaisedAlarmTextFollowsTheProblem(t *testing.T) {
+	r := newHWRig(t)
+	now := r.now
+	first := hwProblem{ID: hotWaterPutProblemID, Title: "Hot Water Switch Not Responding", Body: "Not responding."}
+	r.c.mu.Lock()
+	events := r.c.syncAlarmsLocked([]hwProblem{first}, now)
+	if len(events) != 1 || events[0].Kind != alarmEventRaised {
+		r.c.mu.Unlock()
+		t.Fatalf("not raised: %+v", events)
+	}
+	second := first
+	second.Title, second.Body = "Hot Water Switch Refused", "Refused."
+	events = r.c.syncAlarmsLocked([]hwProblem{second}, now.Add(time.Minute))
+	r.c.mu.Unlock()
+	if len(events) != 1 || events[0].Kind != alarmEventChanged || events[0].Status.Message != "Refused." ||
+		events[0].Status.Label != "Hot Water Switch Refused" || !events[0].Status.RaisedAt.Equal(now) {
+		t.Fatalf("a text change is one changed event, not a new raise: %+v", events)
+	}
+	act := r.c.active()
+	if len(act) != 1 || act[0].Message != "Refused." || act[0].Label != "Hot Water Switch Refused" || !act[0].RaisedAt.Equal(now) {
+		t.Fatalf("stale alarm: %+v", act)
+	}
+}

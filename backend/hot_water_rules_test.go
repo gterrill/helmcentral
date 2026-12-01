@@ -788,3 +788,52 @@ func TestReasonTextsUseTheBoatClock(t *testing.T) {
 		t.Fatalf("rest reason: %q", s.last.Text)
 	}
 }
+
+func TestManualOffWithRelayUnreadableOnShoreHoldsOnShore(t *testing.T) {
+	s := newHWSim(t)
+	s.onShore()
+	s.advance(2 * time.Second)
+	s.in.Relay.Known = false
+	s.tick()
+	s.setMode("off")
+	if !s.st.OffOnShore {
+		t.Fatalf("Off pressed on shore must remember the shore: %+v", s.st)
+	}
+	s.in.Relay.Known = true
+	s.advance(10 * time.Minute)
+	s.wantNow(false, "manual_off")
+	if s.last.Mode != hwModeOff {
+		t.Fatalf("the Off was undone: mode %q", s.last.Mode)
+	}
+}
+
+func TestManualOffWithRelayUnreadableOffShoreHoldsUntilScheduleOnAgain(t *testing.T) {
+	s := newHWSim(t)
+	s.in.Relay.Known = false
+	s.tick()
+	s.setMode("off")
+	if s.st.OffSawLow {
+		t.Fatalf("the schedule was not evaluated, so the low is not seen: %+v", s.st)
+	}
+	s.in.Relay.Known = true
+	s.advance(10 * time.Minute)
+	s.wantNow(false, "manual_off")
+	if s.last.Mode != hwModeOff {
+		t.Fatalf("the Off was undone: mode %q", s.last.Mode)
+	}
+}
+
+func TestManualOffWithShoreUnreadableHoldsOnShoreAndDoesNotSeeLow(t *testing.T) {
+	s := newHWSim(t)
+	s.onShore()
+	s.advance(2 * time.Second)
+	s.in.Shore.Reading = hwReading{}
+	s.tick()
+	if s.last.Reason != "shore_unreadable" {
+		t.Fatalf("setup: %q", s.last.Reason)
+	}
+	s.setMode("off")
+	if !s.st.OffOnShore || s.st.OffSawLow {
+		t.Fatalf("OffOnShore=%v OffSawLow=%v", s.st.OffOnShore, s.st.OffSawLow)
+	}
+}

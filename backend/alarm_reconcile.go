@@ -50,7 +50,9 @@ func newBusEchoReconciler(snapshot *signalKSnapshot) *busEchoReconciler {
 
 // check walks the live notifications on the bus and clears every ghost: a
 // notification whose bare path owned reports true, that is not among
-// liveEnginePaths (the Path values of globalAlarmEngine.active()).
+// liveEnginePaths. That set is liveAlarmPaths(): bare paths, without the
+// "notifications." prefix, of the alarm engine, the collision profile syncer
+// and the hot water controller.
 func (r *busEchoReconciler) check(now time.Time, owned func(path string) bool, liveEnginePaths map[string]bool) {
 	if r.lastAttempt == nil {
 		r.lastAttempt = map[string]time.Time{}
