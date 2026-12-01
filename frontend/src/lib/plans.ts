@@ -383,7 +383,7 @@ export function legErrorText(leg: Pick<PlanLeg, "error" | "reason" | "errorKind"
 } {
   if (leg.errorKind === "closed_off" && leg.errorStop && leg.errorTo) {
     return {
-      summary: `Can't route: the water between ${leg.errorStop} and ${leg.errorTo} is closed off on the chart. Move a stop or add a via place.`,
+      summary: `Can't route: the charted shore closes off the water between ${leg.errorStop} and ${leg.errorTo}, or the only gap is too narrow. Move a stop or add a via place.`,
       detail: leg.error,
     };
   }

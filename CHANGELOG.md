@@ -21,6 +21,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   squares beyond the old edge and download them again. [Run your own Overpass
   server](docs/how-to/run-your-own-overpass-server.md) has the steps.
 
+### Fixed
+
+- **Passage distances now route through narrow rivers and channels, such as
+  the Coomera River.** A berth up a river could be told there was no way
+  through to open water, even though boats use it every day. Rivers, canals and
+  creeks wider than about 23 m now route, kept to the middle. When there's
+  still no way through, the message says the only gap may be too narrow.
+
 ## [0.69.0] - 2026-11-26
 
 ### Breaking
