@@ -34,14 +34,15 @@ case $dir/ in
 *) exit 0 ;;
 esac
 
-command -v gofmt >/dev/null 2>&1 || {
-	echo "gofmt-edited: gofmt not found, so $file was not formatted" >&2
+. "$top/scripts/lib/pinned-gofmt.sh"
+pinned_gofmt "$top/backend" || {
+	echo "gofmt-edited: $file was not formatted" >&2
 	exit 1
 }
 # gofmt -l prints the name only when the file needs formatting; a file it
 # cannot parse prints nothing on stdout, so it is left alone.
-[ -n "$(gofmt -l "$file" 2>/dev/null)" ] || exit 0
-gofmt -w "$file" >/dev/null 2>&1 || exit 0
+[ -n "$("$gofmt_bin" -l "$file" 2>/dev/null)" ] || exit 0
+"$gofmt_bin" -w "$file" >/dev/null 2>&1 || exit 0
 # Tell the agent, so its next Edit does not work from the old text.
 jq -n --arg p "$file" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: ("gofmt reformatted " + $p + "; read it again before the next Edit to it.")}}'
 exit 0
