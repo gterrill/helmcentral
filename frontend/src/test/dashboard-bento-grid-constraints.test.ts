@@ -18,12 +18,15 @@ import {
   CLUSTER_DEFAULT_SIZE,
   liftClusterBox,
   liftToFloor,
+  minRowsForPx,
+  liftResizedItem,
+  cellWidthPx,
   raiseGaugeHeight,
   gridPixelHeight,
 } from '@/components/dashboard-bento-grid'
 import { CLUSTER_H } from '@/lib/engine-cluster-layout'
 import { NARROW_STRIP_FOLD_PX } from '@/lib/displays'
-import { TILE_INSET_H, rowsForHeight } from '@/lib/grid-metrics'
+import { TILE_INSET_H, WALL_ROW_MARGIN, rowsForHeight } from '@/lib/grid-metrics'
 import { DASHBOARD_WIDGET_DEFAULT_SIZE } from '@/lib/dashboard-widgets'
 
 /**
@@ -248,12 +251,132 @@ describe('the power tile floors', () => {
   test.each([
     ['battery-power', BATTERY_POWER_TILE_H, 10, 3],
     ['alternator', ALTERNATOR_TILE_H, 7, 2],
-    ['generator', GENERATOR_TILE_H, 7, 2],
+    ['generator', GENERATOR_TILE_H, 8, 2],
     ['hot-water', HOT_WATER_TILE_H, 4, 3],
   ] as const)('%s: %ipx needs %i rows, at least %i columns wide', (id, measured, rows, cols) => {
     expect(rowsForHeight(measured)).toBe(rows)
     expect(WIDGET_CONSTRAINTS[id]).toEqual({ minW: cols, minH: rows })
     expect(DASHBOARD_WIDGET_DEFAULT_SIZE[id].h).toBeGreaterThanOrEqual(rows)
+  })
+})
+
+/**
+ * Depth & Tide and Generator reflow on container queries, so a wider tile
+ * needs less height. Their floor follows the cell's width in pixels, worked
+ * out from the board's measured width the way react-grid-layout does.
+ * Content heights were measured in Chromium (Depth & Tide in feet with every
+ * optional line; Generator running with timer, run reason and projected charge,
+ * or stopped with the timed run open) at these cell widths.
+ */
+describe('the width-dependent floors', () => {
+  const rowsAt = (id: string, px: number) => minRowsForPx(id, px)!
+
+  test('cellWidthPx matches react-grid-layout: columns plus the margins between them', () => {
+    // A 1007px board: 12 columns and 11 margins of 16px.
+    const col = (1007 - 11 * 16) / 12
+    expect(cellWidthPx(1007, 1)).toBeCloseTo(col)
+    expect(cellWidthPx(1007, 5)).toBeCloseTo(5 * col + 4 * 16)
+    expect(cellWidthPx(1007, 12)).toBeCloseTo(1007)
+  })
+
+  test.each([
+    ['depth-tide', 289, 258], ['depth-tide', 290, 333], ['depth-tide', 326, 333], ['depth-tide', 327, 317],
+    ['depth-tide', 385, 317], ['depth-tide', 386, 297], ['depth-tide', 700, 297], ['depth-tide', 202, 258],
+    ['generator', 100, 319], ['generator', 162, 321], ['generator', 242, 321], ['generator', 243, 309],
+    ['generator', 252, 305], ['generator', 289, 305], ['generator', 290, 275], ['generator', 386, 275],
+    ['generator', 387, 265], ['generator', 700, 265],
+  ] as const)('%s at %ipx wide holds %ipx of content and no more than its row', (id, px, content) => {
+    expect(gridPixelHeight(rowsAt(id, px))).toBeGreaterThanOrEqual(content)
+    expect(rowsAt(id, px)).toBe(rowsForHeight(content))
+  })
+
+  test('a fraction short of a threshold is drawn in the taller layout', () => {
+    expect(rowsAt('depth-tide', 385.6)).toBe(rowsForHeight(317))
+    expect(rowsAt('depth-tide', 386.2)).toBe(rowsForHeight(297))
+  })
+
+  test('a five-column Depth & Tide on a 1280px board lands in the 297px band', () => {
+    // The operator's board: 1007px wide, five columns about 403-410px.
+    const px = cellWidthPx(1007, 5)
+    expect(px).toBeGreaterThan(386)
+    expect(rowsAt('depth-tide', px)).toBe(rowsForHeight(297))
+    expect(rowsAt('depth-tide', px)).toBeLessThan(WIDGET_CONSTRAINTS['depth-tide']!.minH!)
+  })
+
+  test('the same tile is lifted on a narrower board', () => {
+    expect(rowsAt('depth-tide', cellWidthPx(751, 5))).toBe(rowsForHeight(333))
+  })
+
+  test('with no measured width a tile keeps its narrowest-layout floor', () => {
+    expect(minRowsForPx('depth-tide')).toBe(WIDGET_CONSTRAINTS['depth-tide']!.minH)
+    expect(minRowsForPx('generator')).toBe(WIDGET_CONSTRAINTS.generator!.minH)
+  })
+
+  test('the default four-column Generator on the 1024px board needs its eight rows', () => {
+    expect(rowsAt('generator', cellWidthPx(751, 4))).toBe(DASHBOARD_WIDGET_DEFAULT_SIZE.generator.h)
+  })
+
+  test.each([
+    ['depth-tide', 400, 297], ['depth-tide', 300, 333], ['depth-tide', 330, 317],
+    ['generator', 300, 275], ['generator', 400, 265], ['generator', 200, 321],
+  ] as const)('on a wall page (8px rows) %s at %ipx holds its %ipx of content', (id, px, content) => {
+    const rows = minRowsForPx(id, px, WALL_ROW_MARGIN)!
+    expect(gridPixelHeight(rows, WALL_ROW_MARGIN)).toBeGreaterThanOrEqual(content)
+    expect(rows).toBe(rowsForHeight(content, WALL_ROW_MARGIN))
+    expect(liftToFloor(id, 2, px, WALL_ROW_MARGIN)).toBe(rows)
+  })
+
+  test('other tiles keep their one floor', () => {
+    expect(minRowsForPx('solar', 200)).toBe(WIDGET_CONSTRAINTS.solar!.minH)
+    expect(minRowsForPx('solar', 900)).toBe(WIDGET_CONSTRAINTS.solar!.minH)
+  })
+
+  test('a saved tile is lifted to the floor for its own pixel width, and a taller one stays', () => {
+    expect(liftToFloor('depth-tide', 4, 500)).toBe(rowsForHeight(297))
+    expect(liftToFloor('depth-tide', 4, 300)).toBe(rowsForHeight(333))
+    expect(liftToFloor('generator', 5, 500)).toBe(rowsForHeight(265))
+    expect(liftToFloor('generator', 30, 500)).toBe(30)
+    expect(liftToFloor('generator', 5)).toBe(WIDGET_CONSTRAINTS.generator!.minH)
+  })
+})
+
+/**
+ * The resize handler. react-grid-layout clamps each move to the item's minH
+ * and compacts the layout after calling it, so the handler sets minH to the
+ * floor for the width the drag has reached and raises h to it.
+ */
+describe('liftResizedItem', () => {
+  // A 1007px board, 12 columns.
+  const cellPx = (w: number) => cellWidthPx(1007, w)
+
+  test('narrowing Depth & Tide into a taller layout raises its height and the placeholder', () => {
+    const item = { i: 'depth-tide', w: 4, h: 6, minH: 6 }
+    const placeholder = { h: 6 }
+    liftResizedItem(item, placeholder, cellPx)
+    expect(item.minH).toBe(minRowsForPx('depth-tide', cellPx(4)))
+    expect(item.h).toBe(item.minH)
+    expect(item.h).toBeGreaterThan(6)
+    expect(placeholder).toEqual({ h: item.h, minH: item.minH })
+  })
+
+  test('widening lowers minH so the same drag can shorten the tile, and keeps a taller h', () => {
+    const item = { i: 'depth-tide', w: 6, h: 12, minH: 8 }
+    liftResizedItem(item, null, cellPx)
+    expect(item.minH).toBe(rowsForHeight(297))
+    expect(item.h).toBe(12)
+  })
+
+  test('uses the board\'s row margin', () => {
+    const item = { i: 'generator', w: 6, h: 2, minH: 2 }
+    liftResizedItem(item, null, cellPx, WALL_ROW_MARGIN)
+    expect(gridPixelHeight(item.h, WALL_ROW_MARGIN)).toBeGreaterThanOrEqual(265)
+  })
+
+  test('leaves other tiles and a missing item alone', () => {
+    const item = { i: 'solar', w: 3, h: 5, minH: 5 }
+    liftResizedItem(item, null, cellPx)
+    expect(item).toEqual({ i: 'solar', w: 3, h: 5, minH: 5 })
+    expect(() => liftResizedItem(null, null, cellPx)).not.toThrow()
   })
 })
 

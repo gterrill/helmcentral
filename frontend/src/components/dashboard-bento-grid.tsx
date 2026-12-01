@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import GridLayout, { WidthProvider, type LayoutItem } from 'react-grid-layout/legacy'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
@@ -124,9 +124,65 @@ export { CLUSTER_WIDGET_CONSTRAINTS, WIDGET_CONSTRAINTS }
  */
 const LIFTED_TO_FLOOR: ReadonlySet<string> = new Set(['today-now', 'depth-tide', 'battery-power', 'solar', 'alternator', 'generator', 'hot-water'])
 
-export function liftToFloor(id: string, h: number): number {
-  const floor = LIFTED_TO_FLOOR.has(id) ? WIDGET_CONSTRAINTS[id as BuiltinWidgetId]?.minH : undefined
+/**
+ * The width in px of a cell `w` columns wide on a board `boardWidth` px wide,
+ * worked out the way react-grid-layout does it (no container padding).
+ */
+export function cellWidthPx(boardWidth: number, w: number, cols: number = GRID_COLUMNS, marginX: number = GRID_MARGIN): number {
+  const colWidth = (boardWidth - marginX * (cols - 1)) / cols
+  return colWidth * w + marginX * (w - 1)
+}
+
+/**
+ * The fewest rows that hold a tile whose cell is `cellPx` wide, on a board whose
+ * rows are `rowMargin` apart (a wall page's are closer, so it needs more rows
+ * for the same height). Most tiles have one floor. Depth & Tide and Generator
+ * reflow as they widen, so theirs falls with the width they are drawn at. With
+ * no width (the board not measured yet) they, like every other tile, keep the
+ * static WIDGET_CONSTRAINTS minH.
+ */
+export function minRowsForPx(id: string, cellPx?: number, rowMargin: number = GRID_MARGIN): number | undefined {
+  const steps = WIDTH_FLOORS[id]
+  if (steps && cellPx !== undefined && cellPx > 0) {
+    // Round down: a cell a fraction short of a threshold is drawn in the taller layout.
+    const x = Math.floor(cellPx)
+    const step = [...steps].reverse().find((s) => x >= s.fromPx) ?? steps[0]
+    return rowsForHeight(step.px, rowMargin)
+  }
+  return WIDGET_CONSTRAINTS[id as BuiltinWidgetId]?.minH
+}
+
+export function liftToFloor(id: string, h: number, cellPx?: number, rowMargin: number = GRID_MARGIN): number {
+  if (!LIFTED_TO_FLOOR.has(id)) return h
+  const floor = minRowsForPx(id, cellPx, rowMargin)
   return floor === undefined ? h : Math.max(h, floor)
+}
+
+/**
+ * react-grid-layout's onResize handler for a tile whose floor follows its
+ * width. It mutates the item (a clone RGL has already put in its layout, before
+ * it compacts) and the placeholder: the floor for the width the drag has now
+ * reached becomes the item's minH, which RGL clamps the next move to, so one
+ * drag can both widen and shorten, and h is raised at once when the tile
+ * narrows. Because the layout RGL hands to onResizeStop already carries this
+ * height and has been compacted, nothing needs lifting again at commit.
+ * This holds for the south-east handle, the only one the grid enables.
+ */
+export function liftResizedItem(
+  item: { i: string; w: number; h: number; minH?: number } | null,
+  placeholder: { h: number; minH?: number } | null | undefined,
+  cellPx: (w: number) => number | undefined,
+  rowMargin: number = GRID_MARGIN,
+): void {
+  if (!item || !WIDTH_FLOORS[item.i]) return
+  const floor = minRowsForPx(item.i, cellPx(item.w), rowMargin)
+  if (floor === undefined) return
+  item.minH = floor
+  item.h = Math.max(item.h, floor)
+  if (placeholder) {
+    placeholder.minH = floor
+    placeholder.h = item.h
+  }
 }
 
 /**
@@ -144,10 +200,34 @@ export const SOLAR_TILE_H = 212
  */
 export const BATTERY_POWER_TILE_H = 464
 export const ALTERNATOR_TILE_H = 310
-export const GENERATOR_TILE_H = 297
+export const GENERATOR_TILE_H = 321
 export const HOT_WATER_TILE_H = 176
 /** Depth & Tide at 325px (four columns on a 1280px board) in feet: the 3h trend beside the depth, High over Low. */
 export const DEPTH_TIDE_TILE_H = 333
+
+/*
+ * Depth & Tide and Generator reflow on container queries, so a tile that is
+ * wider needs less height. Each step is the content height from that cell
+ * width up, measured in Chromium (cell width, with the 8px top inset) by
+ * sweeping the cell from 100px to 720px. The queries change at 290px (18rem of
+ * tile), 327px and 386px (24rem). Depth & Tide, in feet with the 3h trend,
+ * estimate line, datum line, High and Low: 362px at 100px, falling to 258px at
+ * 202px, then 333px from 290px, 317px from 327px and 297px from 386px.
+ * Generator, the taller of running (timer, run reason, projected charge) and
+ * stopped with the timed run open: 319px at 100px, 321px from 162px, 309px from
+ * 243px, 305px from 252px, 275px from 290px and 265px from 387px.
+ */
+const WIDTH_FLOORS: Readonly<Record<string, ReadonlyArray<{ fromPx: number; px: number }>>> = {
+  'depth-tide': [
+    { fromPx: 0, px: 362 }, { fromPx: 118, px: 342 }, { fromPx: 143, px: 326 }, { fromPx: 146, px: 310 },
+    { fromPx: 183, px: 290 }, { fromPx: 193, px: 274 }, { fromPx: 202, px: 258 },
+    { fromPx: 290, px: DEPTH_TIDE_TILE_H }, { fromPx: 327, px: 317 }, { fromPx: 386, px: 297 },
+  ],
+  'generator': [
+    { fromPx: 0, px: 319 }, { fromPx: 162, px: GENERATOR_TILE_H }, { fromPx: 243, px: 309 },
+    { fromPx: 252, px: 305 }, { fromPx: 290, px: 275 }, { fromPx: 387, px: 265 },
+  ],
+}
 
 const WIDGET_CONSTRAINTS: Partial<Record<BuiltinWidgetId, { minW?: number; minH?: number }>> = {
   'vessel': { minW: 4, minH: 2 },
@@ -283,6 +363,22 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
   const [dropped, setDropped] = useState<{ revision: number; boxes: ReadonlyMap<string, LayoutItem> } | null>(null)
   const revisionRef = useRef(0)
 
+  // The board's width, measured the way WidthProvider measures it, so a tile's
+  // floor can follow the pixel width it is drawn at (cellWidthPx). Zero until
+  // measured, when the floors stay at their narrowest layout.
+  const boardRef = useRef<HTMLDivElement>(null)
+  const [boardWidth, setBoardWidth] = useState(0)
+  useLayoutEffect(() => {
+    const el = boardRef.current
+    if (!el) return
+    const measure = () => setBoardWidth(el.offsetWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isDesktopGrid])
+  const cellPx = useCallback((w: number) => (boardWidth > 0 ? cellWidthPx(boardWidth, w) : undefined), [boardWidth])
+
   const rglLayout = useMemo<LayoutItem[]>(
     () => widgets.map((w) => {
       const box = isClusterWidgetId(w.id) ? liftClusterBox({ x: w.x, w: w.w }) : { x: w.x, w: w.w }
@@ -292,7 +388,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
         x: box.x,
         y: w.y,
         w: box.w,
-        h: liftToFloor(w.id, rows[w.id] ?? w.h),
+        h: liftToFloor(w.id, rows[w.id] ?? w.h, cellPx(box.w), rowMargin),
         ...(drop ? { x: drop.x, y: drop.y, w: drop.w, h: drop.h } : {}),
         // The hero's grid slot is frozen (ADR 0072): react-grid-layout's own
         // compaction skips `static` items entirely (they neither move nor get
@@ -314,9 +410,12 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
               : isPoiMapWidgetId(w.id)
                 ? { ...POI_MAP_WIDGET_CONSTRAINTS, ...(w.poiMap?.layout === 'split' ? { minW: POI_MAP_SPLIT_MIN_W } : {}) }
                 : WIDGET_CONSTRAINTS[w.id as BuiltinWidgetId]),
+        // react-grid-layout reads minH once per resize, so a tile whose floor
+        // follows its width gets the floor for the width it has now.
+        ...(WIDTH_FLOORS[w.id] ? { minH: minRowsForPx(w.id, cellPx(drop?.w ?? box.w), rowMargin) } : {}),
       }
     }),
-    [widgets, heroId, rows, dropped],
+    [widgets, heroId, rows, dropped, cellPx, rowMargin],
   )
 
   const commit = useCallback((layout: readonly LayoutItem[]) => {
@@ -329,6 +428,10 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
     void Promise.resolve(onLayoutSettle(mergeLayoutGeometry(widgets, layout))).then(clear, clear)
   }, [widgets, onLayoutSettle])
 
+  const liftWhileResizing = useCallback((_layout: readonly LayoutItem[], _old: LayoutItem | null, item: LayoutItem | null, placeholder?: LayoutItem | null) => {
+    liftResizedItem(item, placeholder, cellPx, rowMargin)
+  }, [cellPx, rowMargin])
+
   // Keyboard parity for the drag handle: arrow keys move exactly one grid
   // cell and commit through the same path a mouse drag uses, so persistence
   // and validation behave identically either way. A single-item geometry
@@ -338,8 +441,8 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
     const nextX = Math.min(Math.max(w.x + dx, 0), Math.max(0, GRID_COLUMNS - w.w))
     const nextY = Math.max(w.y + dy, 0)
     if (nextX === w.x && nextY === w.y) return
-    commit([{ i: w.id, x: nextX, y: nextY, w: w.w, h: liftToFloor(w.id, w.h) }])
-  }, [commit])
+    commit([{ i: w.id, x: nextX, y: nextY, w: w.w, h: liftToFloor(w.id, w.h, cellPx(w.w), rowMargin) }])
+  }, [commit, cellPx, rowMargin])
 
   const handleHandleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>, w: DashboardLayoutItem) => {
     switch (e.key) {
@@ -466,6 +569,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
   return (
     <div className="flex flex-col gap-4">
       {heroRow}
+      <div ref={boardRef}>
       <ReactGridLayout
         className="layout"
         layout={rglLayout}
@@ -477,6 +581,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
         isResizable={editing}
         draggableHandle=".bento-drag-handle"
         onDragStop={commit}
+        onResize={liftWhileResizing}
         onResizeStop={commit}
       >
         {widgets.map((w) => (
@@ -552,6 +657,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
           </div>
         ))}
       </ReactGridLayout>
+      </div>
     </div>
   )
 })

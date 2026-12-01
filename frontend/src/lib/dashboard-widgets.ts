@@ -196,7 +196,7 @@ export const DASHBOARD_WIDGET_DEFAULT_SIZE: Record<BuiltinWidgetId, { w: number;
   'battery-power': { w: 4, h: 12 },
   'solar': { w: 4, h: 5 },
   'alternator': { w: 4, h: 7 },
-  'generator': { w: 4, h: 7 },
+  'generator': { w: 4, h: 8 },
   'czone-switches': { w: 4, h: 6 },
   'hot-water': { w: 4, h: 4 },
   // Uncertain: no backend precedent. Estimated from the heading/target
