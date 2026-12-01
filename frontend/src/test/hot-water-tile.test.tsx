@@ -66,6 +66,16 @@ describe('Hot Water tile', () => {
     expect(screen.getByRole('button', { name: '2 h' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('shows the relay reading as On or Off when the heater is unavailable, with the amber dot', () => {
+    const { rerender } = render(<HotWaterTile status={status({ state: 'unavailable', relay_on: true })} />)
+    expect(screen.getByText('On', { selector: 'span.font-semibold' })).toBeInTheDocument()
+    expect(screen.getByTestId('hot-water-dot').className).toContain('bg-amber-500/70')
+    rerender(<HotWaterTile status={status({ state: 'unavailable', relay_on: false })} />)
+    expect(screen.getByText('Off', { selector: 'span.font-semibold' })).toBeInTheDocument()
+    rerender(<HotWaterTile status={status({ state: 'unavailable', relay_on: null })} />)
+    expect(screen.getByText('--', { selector: 'span.font-semibold' })).toBeInTheDocument()
+  })
+
   it('says Starting while the server has no reason yet', () => {
     const { rerender } = render(<HotWaterTile status={status({ state: 'starting', text: '' })} />)
     expect(screen.getByTestId('hot-water-reason')).toHaveTextContent('Starting…')

@@ -746,3 +746,32 @@ func TestRaisedAlarmTextFollowsTheProblem(t *testing.T) {
 		t.Fatalf("stale alarm: %+v", act)
 	}
 }
+
+func TestHotWaterStatusCarriesRelayReading(t *testing.T) {
+	r := newHWRig(t)
+	r.c.writable = func(string) (bool, error) { return false, nil }
+	r.setRelay(true)
+	r.tick()
+	st, err := r.c.status()
+	if err != nil || st.State != "unavailable" {
+		t.Fatalf("a relay that can't be written is unavailable: %+v %v", st, err)
+	}
+	raw, _ := json.Marshal(st)
+	if !strings.Contains(string(raw), `"relay_on":true`) {
+		t.Fatalf("the relay's reading is on the wire: %s", raw)
+	}
+	r.setRelay(false)
+	r.tick()
+	st, _ = r.c.status()
+	raw, _ = json.Marshal(st)
+	if !strings.Contains(string(raw), `"relay_on":false`) {
+		t.Fatalf("an off relay reads false, not missing: %s", raw)
+	}
+	r.samples[hwTestRelay] = telemetrySample{}
+	r.tick()
+	st, _ = r.c.status()
+	raw, _ = json.Marshal(st)
+	if !strings.Contains(string(raw), `"relay_on":null`) {
+		t.Fatalf("an unreadable relay is null: %s", raw)
+	}
+}

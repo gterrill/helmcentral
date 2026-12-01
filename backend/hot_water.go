@@ -695,8 +695,9 @@ func (c *hotWaterController) setSettings(h hotWaterSettings, now time.Time) erro
 
 // hotWaterStatus is what GET /api/hot-water returns.
 type hotWaterStatus struct {
-	// State is "not_set_up", "starting", "on", "off" or "unknown" (the relay
-	// can't be read).
+	// State is "not_set_up", "starting", "on", "off", "unknown" (the relay
+	// can't be read) or "unavailable" (it can't be switched; RelayOn still
+	// says what it is doing).
 	State string `json:"state"`
 	// Want is whether the rules want the relay on right now.
 	Want          bool       `json:"want"`
@@ -711,6 +712,10 @@ type hotWaterStatus struct {
 	Pending         bool            `json:"pending"`
 	Problems        []hwProblem     `json:"problems"`
 	Events          []hotWaterEvent `json:"events"`
+	// RelayOn is the relay's last reading, null when it can't be read. The
+	// tile shows it when the state is "unavailable", where the relay is
+	// readable but not switchable.
+	RelayOn *bool `json:"relay_on"`
 
 	// relayKnown and relayOn are the relay's last reading, kept for Mate,
 	// whose answer must say what the relay is doing even when the heater is
@@ -748,6 +753,10 @@ func (c *hotWaterController) status() (hotWaterStatus, error) {
 	out.OnShore = d.Shore
 	out.Pending = c.pending != nil
 	out.relayKnown, out.relayOn = c.lastIn.Relay.Known, c.lastIn.Relay.On
+	if out.relayKnown {
+		on := out.relayOn
+		out.RelayOn = &on
+	}
 	for _, p := range c.raised {
 		out.Problems = append(out.Problems, p)
 	}
