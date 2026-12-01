@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -36,6 +37,37 @@ type vesselRoles struct {
 	// GeneratorACInstance is the <id> in electrical.ac.<id>, the AC input that
 	// measures the generator's real power.
 	GeneratorACInstance string `yaml:"generator_ac_instance" json:"generator_ac_instance"`
+	// HotWaterRelay is the SignalK path of the switch that powers the hot
+	// water heater, electrical.switches.<...>.state. Like the generator's AC
+	// input it names no equipment item: switches are not items. Nothing acts
+	// until it is chosen, and it must accept a write (hot_water.go).
+	HotWaterRelay string `yaml:"hot_water_relay" json:"hot_water_relay"`
+	// SolarChargersToWatch are the GX solar chargers whose spare charge the
+	// heater's charging rule watches, each an id such as "288" or the path
+	// electrical.solar.<id>.operationMode. The alternators come from their own
+	// roles.
+	SolarChargersToWatch []string `yaml:"solar_chargers_to_watch" json:"solar_chargers_to_watch"`
+}
+
+// hotWaterRelayRe and hotWaterSourceRe are the shapes the two hot water roles
+// take. The relay path is spliced into a URL that carries a write, so each
+// segment is also checked to be a plain name.
+var (
+	hotWaterRelayRe = regexp.MustCompile(`^electrical\.switches\.[A-Za-z0-9_.-]+\.state$`)
+	hotWaterSolarRe = regexp.MustCompile(`^electrical\.solar\.[A-Za-z0-9_-]+\.operationMode$`)
+)
+
+const maxSolarChargersToWatch = 12
+
+// plainPathSegments is true when every dotted segment is a name, never empty
+// or a dot-only segment.
+func plainPathSegments(path string) bool {
+	for _, seg := range strings.Split(path, ".") {
+		if seg == "" || strings.Trim(seg, ".") == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // roleGroup is the kind of item each role accepts.
@@ -73,6 +105,16 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 		*p = strings.TrimSpace(*p)
 	}
 	r.GeneratorACInstance = strings.TrimSpace(r.GeneratorACInstance)
+	r.HotWaterRelay = strings.TrimSpace(r.HotWaterRelay)
+	var sources []string
+	seen := map[string]bool{}
+	for _, p := range r.SolarChargersToWatch {
+		if p = strings.TrimSpace(p); p != "" && !seen[p] {
+			seen[p] = true
+			sources = append(sources, p)
+		}
+	}
+	r.SolarChargersToWatch = sources
 	return r
 }
 
@@ -118,6 +160,17 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 	}
 	if r.GeneratorACInstance != "" && !alternatorInstanceIDRe.MatchString(r.GeneratorACInstance) {
 		return &settingsValidationError{Field: "roles.generator_ac_instance", Message: "the generator's AC input must be an instance id (letters, digits, _ or -)"}
+	}
+	if r.HotWaterRelay != "" && (!hotWaterRelayRe.MatchString(r.HotWaterRelay) || !plainPathSegments(r.HotWaterRelay)) {
+		return &settingsValidationError{Field: "roles.hot_water_relay", Message: "the hot water heater relay must be a switch's state path, such as electrical.switches.<name>.state"}
+	}
+	if len(r.SolarChargersToWatch) > maxSolarChargersToWatch {
+		return &settingsValidationError{Field: "roles.solar_chargers_to_watch", Message: fmt.Sprintf("choose at most %d solar chargers to watch", maxSolarChargersToWatch)}
+	}
+	for _, p := range r.SolarChargersToWatch {
+		if solarOperationModePath(p) == "" {
+			return &settingsValidationError{Field: "roles.solar_chargers_to_watch", Message: fmt.Sprintf("%q is not a solar charger id, such as 288", p)}
+		}
 	}
 	return nil
 }
@@ -206,4 +259,16 @@ func clearRolesForItem(settingsPath, itemID string) ([]string, error) {
 		return nil, fmt.Errorf("roles settings: saving after clearing %v: %w", cleared, err)
 	}
 	return cleared, nil
+}
+
+// solarOperationModePath is the GX path of a watched solar charger, from its
+// id or from the path itself, or "" when the entry is neither.
+func solarOperationModePath(entry string) string {
+	if alternatorInstanceIDRe.MatchString(entry) {
+		return "electrical.solar." + entry + ".operationMode"
+	}
+	if hotWaterSolarRe.MatchString(entry) && plainPathSegments(entry) {
+		return entry
+	}
+	return ""
 }

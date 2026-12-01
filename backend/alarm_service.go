@@ -108,6 +108,12 @@ func evaluateAlarmsOnce(now time.Time) {
 	// publish waits on the SignalK server (ADR 0292).
 	globalEngineSilentStopper.tick(now)
 
+	// The hot water heater: does nothing until the operator chooses its relay
+	// in Roles. Its writes go out on their own goroutine (ADR 0307).
+	for _, event := range globalHotWater.tick(now) {
+		recordAlarmEvent(event, now)
+	}
+
 	// Clears any owned notification left live on the bus with nothing behind
 	// it in this engine — a ghost. Re-reads the snapshot each tick for the
 	// same reason globalBusNotificationWatcher does above.
@@ -208,6 +214,7 @@ func activeAlarms() []alarmStatus {
 	// Helmcentral's own collision profile alarm lives in its syncer, not in the
 	// engine, and the bus copy is dropped as owned, so it is added here.
 	combined = append(combined, globalCollisionProfileSyncer.active()...)
+	combined = append(combined, globalHotWater.active()...)
 	combined = append(combined, attachLoggedOccurrenceTimes(signalKNotifications(globalSignalKSnapshot, helmcentralOwnershipPredicate(), time.Now().UTC()))...)
 
 	// The clock is read here rather than threaded through as a parameter
