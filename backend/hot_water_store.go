@@ -61,14 +61,16 @@ func savedOf(st hwState, w hwWriteRecord) hwSaved {
 }
 
 func (v hwSaved) state() (hwState, hwWriteRecord) {
-	return hwState{
+	st := hwState{
 		Mode: v.Mode, ModeSource: v.ModeSource, OverrideUntil: timeOrZero(v.OverrideUntil),
 		OffSawLow: v.OffSawLow, OffOnShore: v.OffOnShore, LastAutoOff: timeOrZero(v.LastAutoOff),
 		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd),
-	}, hwWriteRecord{
+	}
+	wr := hwWriteRecord{
 		Want: v.WriteWant, At: timeOrZero(v.WriteAt),
 		BackoffUntil: timeOrZero(v.BackoffUntil), BackoffDelay: time.Duration(v.BackoffDelay) * time.Second,
 	}
+	return st, wr
 }
 
 // hotWaterEvent is one line of the log.
