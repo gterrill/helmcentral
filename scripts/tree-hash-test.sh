@@ -309,6 +309,10 @@ cp "$root/scripts/check.sh" "$root/scripts/tree-hash.sh" "$root/scripts/gofmt-ch
 cp -R "$root/scripts/lib" "$chk/scripts/lib"
 printf 'backend/tmp/\n' >"$chk/.gitignore"
 printf 'package x\n' >"$chk/backend/x.go"
+printf 'module x\n\ngo 1.26.0\n\ntoolchain go1.26.11\n' >"$chk/backend/go.mod"
+mkdir -p "$work/goroot/bin"
+printf '#!/bin/sh\nexit 0\n' >"$work/goroot/bin/gofmt"
+chmod +x "$work/goroot/bin/gofmt"
 git -C "$chk" init -q
 git -C "$chk" config user.email test@example.com
 git -C "$chk" config user.name test
@@ -317,6 +321,14 @@ git -C "$chk" commit -q -m first
 cat >"$work/gobin/go" <<'EOF'
 #!/bin/sh
 # Fake go: exits 0. `go test` first does what the test case asks through env.
+# `go env` answers for the pinned gofmt lookup in scripts/gofmt-check.sh.
+if [ "$1" = env ]; then
+	case $2 in
+	GOTOOLCHAIN) echo auto ;;
+	GOROOT) echo "$FAKE_GOROOT" ;;
+	esac
+	exit 0
+fi
 if [ "$1" = test ]; then
 	[ -z "${FAKE_GO_WRITE:-}" ] || echo changed >"$FAKE_GO_WRITE"
 	if [ -n "${FAKE_GO_REWRITE:-}" ]; then
@@ -346,7 +358,7 @@ chmod +x "$work/gobin/caffeinate"
 run_check() {
 	env -u HELMCENTRAL_CHECK_LOCK_HELD -u HELMCENTRAL_CHECK_TREE_OWNER -u HELMCENTRAL_CHECK_LOAD_SAMPLED \
 		-u HELMCENTRAL_CHECK_SLEEP_MARK -u HELMCENTRAL_CHECK_ON_BATTERY \
-		PATH="$work/gobin:$PATH" HELMCENTRAL_CHECK_LOCKFILE="$work/chk.lock" \
+		PATH="$work/gobin:$PATH" FAKE_GOROOT="$work/goroot" HELMCENTRAL_CHECK_LOCKFILE="$work/chk.lock" \
 		sh "$chk/scripts/check.sh" backend >"$work/chk.out" 2>&1
 	code=$?
 }
