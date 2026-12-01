@@ -296,14 +296,14 @@ describe("leg wording", () => {
   it("says closed-off water plainly with both stop names, no coordinates", () => {
     const text = legErrorText({
       ...base,
-      error: "no passage distance for Manly Boat Harbour to The Boat Works: no water route found from -27.4550, 153.1880 to -27.8615, 153.3520 within 50 nm of the straight line: the water between them is closed off by charted shoreline",
-      reason: "no water route found from -27.4550, 153.1880 to -27.8615, 153.3520 within 50 nm of the straight line: the water between them is closed off by charted shoreline",
+      error: "no passage distance for Manly Boat Harbour to The Boat Works: no water route found from -27.4550, 153.1880 to -27.8615, 153.3520 within 50 nm of the straight line: the water between them is closed off by charted shoreline, or the only way through is narrower than about 23 m",
+      reason: "no water route found from -27.4550, 153.1880 to -27.8615, 153.3520 within 50 nm of the straight line: the water between them is closed off by charted shoreline, or the only way through is narrower than about 23 m",
       errorKind: "closed_off",
       errorStop: "Manly Boat Harbour",
       errorTo: "The Boat Works",
     });
     expect(text.summary).toBe(
-      "Can't route: the water between Manly Boat Harbour and The Boat Works is closed off on the chart. Move a stop or add a via place.",
+      "Can't route: the charted shore closes off the water between Manly Boat Harbour and The Boat Works, or the only gap is too narrow. Move a stop or add a via place.",
     );
     expect(text.detail).toContain("-27.4550");
   });
