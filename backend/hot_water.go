@@ -836,6 +836,6 @@ func hotWaterRoutes() []apiRoute {
 		{http.MethodGet, "/api/hot-water", tierRead, getHotWaterHandler},
 		{http.MethodPut, "/api/hot-water/mode", tierWrite, putHotWaterModeHandler},
 		{http.MethodGet, "/api/hot-water/settings", tierRead, getHotWaterSettingsHandler},
-		{http.MethodPut, "/api/hot-water/settings", tierWrite, putHotWaterSettingsHandler},
+		{http.MethodPut, "/api/hot-water/settings", tierAdmin, putHotWaterSettingsHandler},
 	}
 }

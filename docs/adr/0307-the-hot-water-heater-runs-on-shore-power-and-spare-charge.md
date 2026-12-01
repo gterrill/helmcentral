@@ -106,7 +106,9 @@ new install.
 
 **Routes:** `GET /api/hot-water` (state, reason, mode, override end, problems and
 recent events), `PUT /api/hot-water/mode` (`on`, `off`, `auto`), and
-`GET`/`PUT /api/hot-water/settings`. Reads are read tier, writes are write tier.
+`GET`/`PUT /api/hot-water/settings`. Reads are read tier. Changing the mode is write tier, so anyone who can
+use the tile can switch the heater; changing the settings, the battery floor
+among them, is admin tier.
 
 ## Alternatives considered
 
