@@ -142,7 +142,7 @@ export function cellWidthPx(boardWidth: number, w: number, cols: number = GRID_C
  * static WIDGET_CONSTRAINTS minH.
  */
 export function minRowsForPx(id: string, cellPx?: number, rowMargin: number = GRID_MARGIN): number | undefined {
-  const steps = WIDTH_FLOORS[id]
+  const steps = widthFloorSteps(id)
   if (steps && cellPx !== undefined && cellPx > 0) {
     // Round down: a cell a fraction short of a threshold is drawn in the taller layout.
     const x = Math.floor(cellPx)
@@ -174,7 +174,7 @@ export function liftResizedItem(
   cellPx: (w: number) => number | undefined,
   rowMargin: number = GRID_MARGIN,
 ): void {
-  if (!item || !WIDTH_FLOORS[item.i]) return
+  if (!item || !widthFloorSteps(item.i)) return
   const floor = minRowsForPx(item.i, cellPx(item.w), rowMargin)
   if (floor === undefined) return
   item.minH = floor
@@ -227,6 +227,11 @@ const WIDTH_FLOORS: Readonly<Record<string, ReadonlyArray<{ fromPx: number; px: 
     { fromPx: 0, px: 319 }, { fromPx: 162, px: GENERATOR_TILE_H }, { fromPx: 243, px: 309 },
     { fromPx: 252, px: 305 }, { fromPx: 290, px: 275 }, { fromPx: 387, px: 265 },
   ],
+}
+
+/** The steps for a tile id, or undefined: an id such as "constructor" is not a tile with steps. */
+function widthFloorSteps(id: string) {
+  return Object.prototype.hasOwnProperty.call(WIDTH_FLOORS, id) ? WIDTH_FLOORS[id] : undefined
 }
 
 const WIDGET_CONSTRAINTS: Partial<Record<BuiltinWidgetId, { minW?: number; minH?: number }>> = {
@@ -412,7 +417,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
                 : WIDGET_CONSTRAINTS[w.id as BuiltinWidgetId]),
         // react-grid-layout reads minH once per resize, so a tile whose floor
         // follows its width gets the floor for the width it has now.
-        ...(WIDTH_FLOORS[w.id] ? { minH: minRowsForPx(w.id, cellPx(drop?.w ?? box.w), rowMargin) } : {}),
+        ...(widthFloorSteps(w.id) ? { minH: minRowsForPx(w.id, cellPx(drop?.w ?? box.w), rowMargin) } : {}),
       }
     }),
     [widgets, heroId, rows, dropped, cellPx, rowMargin],
