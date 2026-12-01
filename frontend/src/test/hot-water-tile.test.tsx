@@ -28,13 +28,24 @@ describe('Hot Water tile', () => {
     expect(buttons()).toHaveLength(4)
   })
 
-  it('says Not set up and links to Roles when no relay is chosen', () => {
-    const onOpenRoles = vi.fn()
-    render(<HotWaterTile status={status({ state: 'not_set_up', reason: 'not_set_up', text: 'Not set up' })} onOpenRoles={onOpenRoles} />)
+  it('says Not set up and offers Set up when no relay is chosen', () => {
+    const onOpenSetup = vi.fn()
+    render(<HotWaterTile status={status({ state: 'not_set_up', reason: 'not_set_up', text: 'Not set up' })} onOpenSetup={onOpenSetup} />)
     expect(screen.getByText(/Not set up\./)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Settings > SignalK > Roles' }))
-    expect(onOpenRoles).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }))
+    expect(onOpenSetup).toHaveBeenCalled()
     for (const b of buttons()) expect(b).toBeDisabled()
+  })
+
+  it('has no Set up button on the wall display, and says where the setting is', () => {
+    render(<HotWaterTile status={status({ state: 'not_set_up', reason: 'not_set_up', text: 'Not set up' })} />)
+    expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull()
+    expect(screen.getByText('Not set up. Choose the relay under Settings > Hot water.')).toBeInTheDocument()
+  })
+
+  it('offers no Set up once the heater is set up', () => {
+    render(<HotWaterTile status={status()} onOpenSetup={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull()
   })
 
   it('shows Auto pressed, On in the header and the reason', () => {
@@ -192,7 +203,7 @@ describe('Live Hot Water tile', () => {
 
   it('leaves the tile as it was and says why when a press fails', async () => {
     fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
-      if (init?.method === 'PUT') return Promise.resolve({ ok: false, status: 409, json: async () => ({ error: 'Choose the hot water heater relay under Settings > SignalK > Roles first.' }) })
+      if (init?.method === 'PUT') return Promise.resolve({ ok: false, status: 409, json: async () => ({ error: 'Choose the hot water heater relay first, under Settings > Hot water or with Set up on the Hot Water tile.' }) })
       return Promise.resolve({ ok: true, status: 200, json: async () => status() })
     })
     render(<LiveHotWaterTile readOnly={false} />)

@@ -128,7 +128,7 @@ func (d assistantToolDeps) executeHotWaterStatus(ctx context.Context, _ json.Raw
 	switch st.State {
 	case "not_set_up":
 		res.Heater = "not set up"
-		res.Reason = "The heater's relay isn't chosen yet, so Helmcentral leaves the heater alone. The operator chooses it under Settings > SignalK > Roles."
+		res.Reason = "The heater's relay isn't chosen yet, so Helmcentral leaves the heater alone. The operator chooses it under Settings > Hot water, or with Set up on the Hot Water tile."
 		res.Mode = "Auto"
 	case "starting":
 		res.Heater = "starting"

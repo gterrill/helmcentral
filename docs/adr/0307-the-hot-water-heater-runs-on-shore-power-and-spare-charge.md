@@ -4,7 +4,11 @@
 
 Accepted (2026-12-01). The tile (1 h, 2 h, Off and Auto), the Roles fields, the
 Settings section and the help page are built on this. Mate's read-only tool
-comes after them.
+comes after them. Amended by
+[ADR 0309](0309-hot-water-is-set-up-in-one-place.md): the relay and the solar
+chargers are chosen on the hot water setup, beside the timings, not under
+Roles, and `GET`/`PUT /api/hot-water/settings` became
+`GET`/`PUT /api/hot-water/setup`. They are still stored in the roles block.
 
 ## Context
 

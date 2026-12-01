@@ -235,9 +235,10 @@ answered.
 ## Hot Water fields
 
 The Hot Water tile shows the heater as On or Off with the reason under it, and
-has **1 h**, **2 h**, **Off** and **Auto** buttons. Choose the heater's relay
-under Settings, SignalK, Roles. Until you do, the tile says "Not set up" and
-links to the Roles list. Its **Log** button lists the recent changes. The
+has **1 h**, **2 h**, **Off** and **Auto** buttons. Until the heater is set up,
+the tile says "Not set up" and has a **Set up** button that opens the heater's
+setup. The wall display has no button, so its tile says where the setting is.
+Its **Log** button lists the recent changes. The
 [Hot water](../features/hot-water.md) page has the rules.
 
 ## Wall display fields

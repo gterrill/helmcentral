@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +23,9 @@ follows it: until then it is pending, and a relay that never follows raises an
 alarm and backs off. A relay change with no write pending is someone's hand on
 the switch and becomes a manual On or Off.
 
-Nothing acts until the operator chooses the relay in Roles. The agreed rules
-and the reasons are in docs/adr/0307.
+Nothing acts until the operator chooses the relay in the hot water setup
+(Settings > Hot water, or Set up on the tile). The agreed rules and the reasons
+are in docs/adr/0307 and docs/adr/0309.
 */
 
 const (
@@ -218,7 +218,7 @@ func hotWaterRelayWritable(path string) (bool, error) {
 	return false, fmt.Errorf("SignalK has no switch at %s", path)
 }
 
-// hotWaterRelayCheck is how a roles save checks the relay; tests replace it.
+// hotWaterRelayCheck is how a setup save checks the relay; tests replace it.
 var hotWaterRelayCheck = hotWaterRelayWritable
 
 // hotWaterPutRelay writes the relay with the login Helmcentral holds.
@@ -653,7 +653,7 @@ func (c *hotWaterController) ownedPaths() []string {
 // repeats it as MANUAL_MAX_MINUTES in lib/hot-water.ts.
 const hotWaterManualMaxMinutes = 480
 
-var errHotWaterNotSetUp = errors.New("Choose the hot water heater relay under Settings > SignalK > Roles first.")
+var errHotWaterNotSetUp = errors.New("Choose the hot water heater relay first, under Settings > Hot water or with Set up on the Hot Water tile.")
 
 // setMode is a press of On, Off or Auto. For On, minutes is how long it runs;
 // 0 means the manual-On setting.
@@ -821,46 +821,162 @@ func putHotWaterModeHandler(c echo.Context) error {
 	return getHotWaterHandler(c)
 }
 
-func getHotWaterSettingsHandler(c echo.Context) error {
-	if globalHotWater == nil || globalHotWater.store == nil {
-		return c.JSON(http.StatusOK, defaultHotWaterSettings())
-	}
-	h, err := globalHotWater.store.loadSettings()
-	if err != nil {
-		log.Printf("hot water: %v", err)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water settings can't be read. See Settings > Logs."})
-	}
-	return c.JSON(http.StatusOK, h)
+// hotWaterSetup is everything about the heater that the operator chooses, in
+// one body (ADR 0309): the relay and the solar chargers to watch, which are
+// stored in the roles block, and the timings, which the heater's own store
+// holds. The JSON is flat.
+type hotWaterSetup struct {
+	HotWaterRelay        string   `json:"hot_water_relay"`
+	SolarChargersToWatch []string `json:"solar_chargers_to_watch"`
+	hotWaterSettings
 }
 
-func putHotWaterSettingsHandler(c echo.Context) error {
+// rolesUnreadableError says the roles block of settings.yaml doesn't parse, as
+// opposed to the file not being readable at all.
+type rolesUnreadableError struct{ err error }
+
+func (e *rolesUnreadableError) Error() string {
+	return "the roles in settings.yaml can't be read: " + e.err.Error()
+}
+
+func (e *rolesUnreadableError) Unwrap() error { return e.err }
+
+// loadHotWaterSetup reads the saved setup. A store that isn't there reads as
+// the default timings, as the status route does. A roles block that doesn't
+// parse is a *rolesUnreadableError, unless lenient: then it reads as nothing
+// saved, and says so in the log, as the Roles save does.
+func loadHotWaterSetup(settingsPath string, lenient bool) (hotWaterSetup, error) {
+	setup := hotWaterSetup{hotWaterSettings: defaultHotWaterSettings(), SolarChargersToWatch: []string{}}
+	if globalHotWater != nil && globalHotWater.store != nil {
+		h, err := globalHotWater.store.loadSettings()
+		if err != nil {
+			return hotWaterSetup{}, err
+		}
+		setup.hotWaterSettings = h
+	}
+	settings, err := readSettings(settingsPath)
+	if err != nil {
+		return hotWaterSetup{}, fmt.Errorf("reading %s: %w", settingsPath, err)
+	}
+	roles, err := parseRolesBlock(settings)
+	if err != nil {
+		if !lenient {
+			return hotWaterSetup{}, &rolesUnreadableError{err}
+		}
+		log.Printf("hot water: %v; treating the heater's relay and solar chargers as not saved", err)
+		roles = vesselRoles{}
+	}
+	setup.HotWaterRelay = roles.HotWaterRelay
+	if roles.SolarChargersToWatch != nil {
+		setup.SolarChargersToWatch = roles.SolarChargersToWatch
+	}
+	return setup, nil
+}
+
+func getHotWaterSetupHandler(c echo.Context) error {
+	setup, err := loadHotWaterSetup(getEnv("SETTINGS_FILE", "../settings.yaml"), false)
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		var unreadable *rolesUnreadableError
+		if errors.As(err, &unreadable) {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The saved roles can't be read, so the hot water setup can't be shown (" + unreadable.err.Error() + "). Saving the Roles page again replaces them."})
+		}
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be read. See Settings > Logs."})
+	}
+	return c.JSON(http.StatusOK, setup)
+}
+
+// putHotWaterSetupHandler saves the whole setup or none of it: every check runs
+// before the first write.
+func putHotWaterSetupHandler(c echo.Context) error {
 	if globalHotWater == nil || globalHotWater.store == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "The hot water heater isn't available."})
 	}
-	body := new(bytes.Buffer)
-	if _, err := body.ReadFrom(c.Request().Body); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
-	}
+	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
 	// The saved values are the starting point, so a page that leaves one out
 	// keeps it.
-	h, err := globalHotWater.store.loadSettings()
+	setup, err := loadHotWaterSetup(settingsPath, true)
 	if err != nil {
 		log.Printf("hot water: %v", err)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water settings can't be read. See Settings > Logs."})
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be read. See Settings > Logs."})
 	}
-	dec := json.NewDecoder(body)
+	savedRelay := setup.HotWaterRelay
+	savedTimings := setup.hotWaterSettings
+	dec := json.NewDecoder(c.Request().Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&h); err != nil {
+	if err := dec.Decode(&setup); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
 	}
-	if field, msg := h.validate(); field != "" {
+	if field, msg := setup.hotWaterSettings.validate(); field != "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": field, "error": msg})
 	}
-	if err := globalHotWater.setSettings(h, time.Now().UTC()); err != nil {
+	// The same shape rules the Roles page applied to these two fields.
+	picked := normalizeVesselRoles(vesselRoles{HotWaterRelay: setup.HotWaterRelay, SolarChargersToWatch: setup.SolarChargersToWatch})
+	if invalid := validateVesselRoles(picked, nil, nil); invalid != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"field": strings.TrimPrefix(invalid.Field, "roles."), "error": invalid.Message})
+	}
+	// A relay being chosen must take commands. An unchanged one is not asked
+	// again, so an unreachable SignalK doesn't block a change of timing.
+	if picked.HotWaterRelay != "" && picked.HotWaterRelay != savedRelay {
+		writable, err := hotWaterRelayCheck(picked.HotWaterRelay)
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"field": "hot_water_relay", "error": "Couldn't check that switch with SignalK: " + err.Error()})
+		}
+		if !writable {
+			return c.JSON(http.StatusBadRequest, map[string]string{"field": "hot_water_relay", "error": "SignalK doesn't accept commands for that switch, so Helmcentral can't switch the heater with it."})
+		}
+	}
+	setup.HotWaterRelay, setup.SolarChargersToWatch = picked.HotWaterRelay, picked.SolarChargersToWatch
+	if setup.SolarChargersToWatch == nil {
+		setup.SolarChargersToWatch = []string{}
+	}
+
+	// The timings go first and the roles second, so a failure of the second
+	// write can be undone by putting the first back. Either both are saved or
+	// neither is, unless the undo itself fails, which is logged.
+	if err := globalHotWater.setSettings(setup.hotWaterSettings, time.Now().UTC()); err != nil {
 		log.Printf("hot water: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Couldn't save the hot water settings. Try again; if it keeps failing, see Settings > Logs."})
 	}
-	return c.JSON(http.StatusOK, h)
+	if err := writeHotWaterRoles(settingsPath, picked); err != nil {
+		log.Printf("hot water: %v", err)
+		if rerr := globalHotWater.setSettings(savedTimings, time.Now().UTC()); rerr != nil {
+			log.Printf("hot water: could not put the previous timings back after the roles failed to save: %v", rerr)
+		}
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Couldn't save the hot water setup. Try again; if it keeps failing, see Settings > Logs."})
+	}
+	return c.JSON(http.StatusOK, setup)
+}
+
+// writeHotWaterRoles changes the heater's two roles and nothing else in the
+// roles block. Storage stays in roles so that every other reader of them keeps
+// working.
+func writeHotWaterRoles(settingsPath string, picked vesselRoles) error {
+	settingsWriteMu.Lock()
+	defer settingsWriteMu.Unlock()
+	settings, err := readSettings(settingsPath)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", settingsPath, err)
+	}
+	// Read again under the lock, so a settings save that landed since the
+	// handler first looked is not undone. A block that doesn't parse is treated
+	// as nothing saved, as the Roles save does.
+	roles, err := parseRolesBlock(settings)
+	if err != nil {
+		log.Printf("hot water: %v; replacing the roles block with the heater's two fields", err)
+		roles = vesselRoles{}
+	}
+	roles.HotWaterRelay = picked.HotWaterRelay
+	roles.SolarChargersToWatch = picked.SolarChargersToWatch
+	block, err := rolesBlockMap(roles)
+	if err != nil {
+		return err
+	}
+	settings["roles"] = block
+	if err := writeSettings(settingsPath, settings); err != nil {
+		return fmt.Errorf("saving the hot water roles: %w", err)
+	}
+	return nil
 }
 
 // hotWaterRoutes returns the /api routes for the hot water heater.
@@ -868,7 +984,7 @@ func hotWaterRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/api/hot-water", tierRead, getHotWaterHandler},
 		{http.MethodPut, "/api/hot-water/mode", tierWrite, putHotWaterModeHandler},
-		{http.MethodGet, "/api/hot-water/settings", tierRead, getHotWaterSettingsHandler},
-		{http.MethodPut, "/api/hot-water/settings", tierAdmin, putHotWaterSettingsHandler},
+		{http.MethodGet, "/api/hot-water/setup", tierRead, getHotWaterSetupHandler},
+		{http.MethodPut, "/api/hot-water/setup", tierAdmin, putHotWaterSetupHandler},
 	}
 }

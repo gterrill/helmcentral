@@ -17,8 +17,8 @@ interface HotWaterTileProps {
   pending?: HotWaterPress | null
   pressError?: string | null
   onPress?: (press: HotWaterPress) => void
-  /** Opens Settings, SignalK, Roles; absent on the wall display, where it is plain text. */
-  onOpenRoles?: () => void
+  /** Opens the heater's setup dialog; absent on the wall display, where nobody can act on it and the tile says where the setting is. */
+  onOpenSetup?: () => void
   timeZone?: string
   /** Cosmetic only: the server refuses a press from a session that may not write. */
   readOnly?: boolean
@@ -81,7 +81,7 @@ export const HotWaterTile = memo(function HotWaterTile({
   pending = null,
   pressError = null,
   onPress,
-  onOpenRoles,
+  onOpenSetup,
   timeZone,
   readOnly = false,
 }: HotWaterTileProps) {
@@ -144,13 +144,14 @@ export const HotWaterTile = memo(function HotWaterTile({
       <div className="mt-2 space-y-1 text-xs text-muted-foreground">
         {status === null && !loadError && <p>--</p>}
         {status === null && loadError && <p role="alert" className="text-destructive">{loadError}</p>}
-        {notSetUp && (
-          <p>
-            Not set up. Choose the relay under{' '}
-            {onOpenRoles
-              ? <button type="button" className="underline" onClick={onOpenRoles}>Settings &gt; SignalK &gt; Roles</button>
-              : 'Settings > SignalK > Roles'}.
-          </p>
+        {notSetUp && (onOpenSetup
+          ? (
+            <div className="flex items-center justify-between gap-2">
+              <p>Not set up.</p>
+              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onOpenSetup}>Set up</Button>
+            </div>
+          )
+          : <p>Not set up. Choose the relay under Settings &gt; Hot water.</p>
         )}
         {status && !notSetUp && (
           <p data-testid="hot-water-reason">{status.pending ? 'Waiting for the switch…' : status.state === 'starting' ? 'Starting…' : describe(status, timeZone)}</p>
@@ -166,7 +167,7 @@ export const HotWaterTile = memo(function HotWaterTile({
 })
 
 /** The Hot Water tile with its status and controls from the server. */
-export const LiveHotWaterTile = memo(function LiveHotWaterTile({ onOpenRoles, readOnly }: { onOpenRoles?: () => void; readOnly: boolean }) {
+export const LiveHotWaterTile = memo(function LiveHotWaterTile({ onOpenSetup, readOnly }: { onOpenSetup?: () => void; readOnly: boolean }) {
   const hotWater = useHotWater()
   const timeZone = useVesselStateSelector(selectTimeZone)
   return (
@@ -176,7 +177,7 @@ export const LiveHotWaterTile = memo(function LiveHotWaterTile({ onOpenRoles, re
       pending={hotWater.pending}
       pressError={hotWater.pressError}
       onPress={(p) => void hotWater.press(p)}
-      onOpenRoles={onOpenRoles}
+      onOpenSetup={onOpenSetup}
       timeZone={timeZone}
       readOnly={readOnly}
     />

@@ -261,6 +261,33 @@ func clearRolesForItem(settingsPath, itemID string) ([]string, error) {
 	return cleared, nil
 }
 
+// heaterRolesFromRaw reads the hot water heater's two roles straight from the
+// raw roles map, for a block that doesn't decode as a whole. A field of the
+// wrong type reads as not set.
+func heaterRolesFromRaw(settings map[string]any) vesselRoles {
+	var out vesselRoles
+	block, ok := settings["roles"].(map[string]any)
+	if !ok {
+		return out
+	}
+	if relay, ok := block["hot_water_relay"].(string); ok {
+		out.HotWaterRelay = relay
+	}
+	if list, ok := block["solar_chargers_to_watch"].([]any); ok {
+		var chargers []string
+		for _, v := range list {
+			s, ok := v.(string)
+			if !ok {
+				chargers = nil
+				break
+			}
+			chargers = append(chargers, s)
+		}
+		out.SolarChargersToWatch = chargers
+	}
+	return normalizeVesselRoles(out)
+}
+
 // solarOperationModePath is the GX path of a watched solar charger, from its
 // id or from the path itself, or "" when the entry is neither.
 func solarOperationModePath(entry string) string {
