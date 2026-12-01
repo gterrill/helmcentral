@@ -581,3 +581,38 @@ func TestHotWaterOutsideOnReportsTheManualOnSetting(t *testing.T) {
 		t.Fatalf("override_minutes %d", st.OverrideMinutes)
 	}
 }
+
+// TestHotWaterRoutes_OnlyAdminChangesSettings runs the real hot water route
+// tiers with the handlers swapped for a stub: the settings save is admin only,
+// while the tile's mode buttons stay open to a write-tier user.
+func TestHotWaterRoutes_OnlyAdminChangesSettings(t *testing.T) {
+	setupAuthMiddlewareTest(t, "signalk")
+	sessions := newTestSessionStore(t)
+	routes := hotWaterRoutes()
+	for i := range routes {
+		routes[i].Handler = noopOKHandler
+	}
+	e := echo.New()
+	registerAPIRoutes(e, sessions, routes)
+
+	cases := []struct {
+		method, path, role string
+		want               int
+	}{
+		{http.MethodPut, "/api/hot-water/settings", roleReadwrite, http.StatusForbidden},
+		{http.MethodPut, "/api/hot-water/settings", roleReadonly, http.StatusForbidden},
+		{http.MethodPut, "/api/hot-water/settings", roleAdmin, http.StatusOK},
+		{http.MethodPut, "/api/hot-water/mode", roleReadwrite, http.StatusOK},
+		{http.MethodPut, "/api/hot-water/mode", roleReadonly, http.StatusForbidden},
+		{http.MethodGet, "/api/hot-water/settings", roleReadonly, http.StatusOK},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: mustSessionToken(t, sessions, tc.role)})
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("%s %s as %s: got %d, want %d", tc.method, tc.path, tc.role, rec.Code, tc.want)
+		}
+	}
+}
