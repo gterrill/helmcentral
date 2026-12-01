@@ -264,3 +264,16 @@ describe('settings draft fields', () => {
     expect(hydrateDraftFromSettings({ assistant: { reasoning_effort: 'HIGH' } }).assistantReasoningEffort).toBe('')
   })
 })
+
+describe('the solar chargers to watch', () => {
+  const draftWith = (ids: string[]): RegularSettingsDraft => ({
+    ...initialRegularSettingsDraft,
+    roles: { ...emptyVesselRoles, solar_chargers_to_watch: ids },
+  })
+
+  it('are compared as a set, so the order they were ticked in is not an edit', () => {
+    expect(draftsEqual(draftWith(['288', '289']), draftWith(['289', '288']))).toBe(true)
+    expect(draftsEqual(draftWith(['288']), draftWith(['288', '289']))).toBe(false)
+    expect(draftsEqual(draftWith(['288', '289']), draftWith(['288', '290']))).toBe(false)
+  })
+})

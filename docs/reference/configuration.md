@@ -298,7 +298,8 @@ logs the count, so pushes don't fail silently. Back up
 Which equipment item plays each single-choice part is chosen under **Settings →
 SignalK → Roles** and kept in the `roles:` block of `settings.yaml`. Each value
 is an equipment item's id, except the generator AC input, which is the AC
-circuit's instance id.
+circuit's instance id, and the two hot water roles, which name a switch and
+solar chargers rather than equipment items.
 
 | Key | Takes | Optional |
 | --- | --- | --- |
@@ -309,6 +310,8 @@ circuit's instance id.
 | `inverter` | inverter item | yes |
 | `generator` | generator item | yes |
 | `generator_ac_instance` | AC circuit instance id | yes |
+| `hot_water_relay` | the switch's state path, such as `electrical.switches.gx.gxInternalRelay2.state` (SignalK must accept commands for it) | yes |
+| `solar_chargers_to_watch` | a list of GX solar charger ids, such as `288` (at most 12) | yes |
 
 An empty value means the question hasn't been answered. An optional role also
 accepts the value `none`, the **This boat has none** choice. It counts as

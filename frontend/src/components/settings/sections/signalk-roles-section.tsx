@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
 
-import { FormSection } from '@/components/patterns'
+import { ChoiceList, FormSection } from '@/components/patterns'
 import { FieldLabel } from '@/components/ui/field'
 import { useSettingsFormContext } from '@/components/settings/settings-form-context'
 import type { RegularSettingsDraft } from '@/components/settings/settings-draft'
 import { BLANK_DRAFT, createEquipment, useEquipment, type EquipmentItem } from '@/hooks/use-inventory'
+import { useSignalKPaths } from '@/hooks/use-signalk-paths'
+import { isSavableRelayPath } from '@/lib/hot-water'
 import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
@@ -18,6 +20,7 @@ import {
   signatureWarning,
   systemForKind,
   type DiscoveryRow,
+  type ItemRoleField,
   type SourceKind,
   type VesselDetectorStatus,
   type VesselRoles,
@@ -29,7 +32,7 @@ interface SignalKRolesSectionProps {
 }
 
 /** The item-valued roles, in the order they are shown, with the kind of item each takes. */
-const ITEM_ROLES: { field: Exclude<keyof VesselRoles, 'generator_ac_instance'>; label: string; kind: SourceKind }[] = [
+const ITEM_ROLES: { field: ItemRoleField; label: string; kind: SourceKind }[] = [
   { field: 'house_bank', label: 'House bank', kind: 'battery' },
   { field: 'voltage_readout_battery', label: 'Voltage readout battery', kind: 'battery' },
   { field: 'port_alternator', label: 'Port alternator', kind: 'alternator' },
@@ -76,6 +79,7 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
   const { settings: savedSettings, loading: settingsLoading } = useSettingsFormContext()
   const { items } = useEquipment({})
   const { discovery, loading: discoveryLoading } = useVesselDiscovery()
+  const { paths: livePaths, loading: pathsLoading, error: pathsError } = useSignalKPaths(true)
   const timeZone = useVesselStateSelector(selectTimeZone)
   const roles = draft.roles
   // The latest roles, so a choice that waits on creating an item lands on what
@@ -131,7 +135,7 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
   // Choosing a source the boat reports makes the item for it first: an item is
   // what a role holds. If that fails the role stays as it was and the error is
   // shown, so there is never a role without its item.
-  const choose = async (field: Exclude<keyof VesselRoles, 'generator_ac_instance'>, label: string, kind: SourceKind, value: string) => {
+  const choose = async (field: ItemRoleField, label: string, kind: SourceKind, value: string) => {
     setErrors((prev) => ({ ...prev, [field]: '' }))
     if (!value.startsWith(SOURCE_PREFIX)) {
       // No generator means no generator AC input: drop the old choice so a
@@ -164,6 +168,26 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
   }
   const acRows = discoveryRows(discovery, 'ac')
   const noGenerator = roles.generator === ROLE_NONE
+  // The heater's relay is a switch the boat reports, not an item. Whether the
+  // switch takes commands is not in the live paths, so SignalK is asked when
+  // the choice is saved, and the Save bar shows its refusal.
+  const relayPaths = livePaths.map((p) => p.path).filter(isSavableRelayPath).sort()
+  // Called not reporting only once the list has been read.
+  const relayListRead = !pathsLoading && !pathsError
+  const relayMissing = roles.hot_water_relay !== '' && !relayPaths.includes(roles.hot_water_relay)
+  const solarRows = discoveryRows(discovery, 'solar')
+  const watched = roles.solar_chargers_to_watch
+  const solarChoices = [
+    ...solarRows.map((row) => ({
+      value: row.instance,
+      label: row.bus_name !== '' ? row.bus_name : `Solar charger ${row.instance}`,
+      details: [row.source, ...row.metrics.map((m) => m.text), row.reporting ? '' : notReportingText(row, timeZone)].filter((part) => part !== '').join(' · '),
+    })),
+    // A saved choice the boat no longer reports stays on screen, so it can be unticked.
+    ...watched
+      .filter((id) => !solarRows.some((row) => row.instance === id))
+      .map((id) => ({ value: id, label: `Solar charger ${id}`, details: 'not reporting now' })),
+  ]
   const acMissing = roles.generator_ac_instance !== '' && roles.generator_ac_instance !== ROLE_NONE && !acRows.some((r) => r.instance === roles.generator_ac_instance)
 
   return (
@@ -239,7 +263,38 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
           {noGenerator && <p className="text-xs text-muted-foreground">Not needed: this boat has no generator.</p>}
           {!noGenerator && acRows.length === 0 && !acMissing && emptyLine('ac') && <p className="text-xs text-muted-foreground">{emptyLine('ac')}</p>}
         </div>
+
+        <div className="grid min-w-0 gap-1.5">
+          <FieldLabel htmlFor="role-hot_water_relay">Hot water heater relay</FieldLabel>
+          <select
+            id="role-hot_water_relay"
+            className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
+            value={roles.hot_water_relay}
+            onChange={(e) => setRole({ hot_water_relay: e.target.value })}
+          >
+            <option value="">Not set</option>
+            {relayPaths.map((path) => (
+              <option key={path} value={path}>{path}</option>
+            ))}
+            {relayMissing && <option value={roles.hot_water_relay}>{roles.hot_water_relay}{relayListRead ? ' · not reporting' : ''}</option>}
+          </select>
+          <p className="text-xs text-muted-foreground">The switch that powers the heater. SignalK must accept commands for it; Save checks.</p>
+          {pathsError && <p role="alert" className="text-xs text-destructive">Couldn&apos;t list the boat&apos;s switches: {pathsError.message}</p>}
+          {relayPaths.length === 0 && relayListRead && !relayMissing && (
+            <p className="text-xs text-muted-foreground">{discovery.connected ? 'No switches found on the boat.' : "SignalK isn't connected."}</p>
+          )}
+        </div>
       </div>
+
+      <ChoiceList
+        multiple
+        label="Solar chargers to watch"
+        value={watched}
+        onChange={(next) => setRole({ solar_chargers_to_watch: next })}
+        choices={solarChoices}
+        details="The heater counts a charger as spare charge while it is held back because the batteries are full. Leave all unticked to leave solar out."
+        empty={<p className="text-xs text-muted-foreground">{emptyLine('solar') ?? 'Loading…'}</p>}
+      />
 
       <div className="flex flex-col gap-2">
         {detectorLine('Frozen/impossible sensor check', discovery.detectors.frozen)}

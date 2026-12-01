@@ -3,7 +3,7 @@ import { memo, useCallback } from 'react'
 import { EmbedTile } from '@/components/embed-tile'
 import { EngineClusterHost, GaugeGroupHost, LampStripHost } from '@/components/equipment-tile-hosts'
 import { GaugeTile } from '@/components/gauge-tile'
-import { HotWaterTile } from '@/components/hot-water-tile'
+import { LiveHotWaterTile } from '@/components/hot-water-tile'
 import { LiveAlternatorTile } from '@/components/alternator-tile'
 import { LiveAnchorWatchTile } from '@/components/anchor-watch-tile'
 import { LiveAutopilotTile } from '@/components/autopilot-tile'
@@ -51,6 +51,7 @@ export interface WidgetHostActions {
   /** Undefined on the wall display, where nobody can act on a roles link. */
   onOpenHouseBankRoles: (() => void) | undefined
   onOpenGeneratorRoles: (() => void) | undefined
+  onOpenHotWaterRoles: (() => void) | undefined
   onAnchorImageryToggle: (on: boolean) => void
 }
 
@@ -237,7 +238,7 @@ export const WidgetHost = memo(function WidgetHost({
     case 'autopilot':
       return <LiveAutopilotTile readOnly={readOnly} />
     case 'hot-water':
-      return <HotWaterTile />
+      return <LiveHotWaterTile onOpenRoles={actions.onOpenHotWaterRoles} readOnly={readOnly} />
     default:
       return null
   }

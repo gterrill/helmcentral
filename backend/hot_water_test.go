@@ -241,7 +241,7 @@ func TestHotWaterInactiveUntilRelayChosen(t *testing.T) {
 	if st.State != "not_set_up" {
 		t.Fatalf("state %q", st.State)
 	}
-	if err := r.c.setMode(hwModeOn, r.now); !errors.Is(err, errHotWaterNotSetUp) {
+	if err := r.c.setMode(hwModeOn, 0, r.now); !errors.Is(err, errHotWaterNotSetUp) {
 		t.Fatalf("a press with no relay: %v", err)
 	}
 }
@@ -279,7 +279,7 @@ func TestHotWaterOutsideSwitchLoggedAndKept(t *testing.T) {
 func TestHotWaterModeSurvivesRestart(t *testing.T) {
 	r := newHWRig(t)
 	r.tick()
-	if err := r.c.setMode(hwModeOn, r.now); err != nil {
+	if err := r.c.setMode(hwModeOn, 0, r.now); err != nil {
 		t.Fatal(err)
 	}
 	r.tick()
@@ -325,6 +325,21 @@ func TestHotWaterRoutes(t *testing.T) {
 	}
 	if code, out := call(http.MethodPut, "/api/hot-water/mode", `{"mode":"on"}`, putHotWaterModeHandler); code != 200 || out["mode"] != "on" {
 		t.Fatalf("mode on: %d %+v", code, out)
+	}
+	if code, out := call(http.MethodPut, "/api/hot-water/mode", `{"mode":"on","minutes":120}`, putHotWaterModeHandler); code != 200 || out["mode"] != "on" {
+		t.Fatalf("mode on for 2 h: %d %+v", code, out)
+	} else if until, _ := time.Parse(time.RFC3339, out["override_until"].(string)); until.Sub(time.Now()) < 119*time.Minute || until.Sub(time.Now()) > 121*time.Minute {
+		t.Fatalf("override runs from now for the minutes asked: %v", out["override_until"])
+	}
+	for name, body := range map[string]string{
+		"zero":           `{"mode":"on","minutes":0}`,
+		"negative":       `{"mode":"on","minutes":-5}`,
+		"too long":       `{"mode":"on","minutes":481}`,
+		"minutes on off": `{"mode":"off","minutes":60}`,
+	} {
+		if code, out := call(http.MethodPut, "/api/hot-water/mode", body, putHotWaterModeHandler); code != 400 || out["field"] != "minutes" {
+			t.Fatalf("%s: %d %+v", name, code, out)
+		}
 	}
 	if code, out := call(http.MethodGet, "/api/hot-water/settings", "", getHotWaterSettingsHandler); code != 200 || out["morning_time"] != "07:00" || out["floor_percent"] != float64(50) {
 		t.Fatalf("settings defaults: %d %+v", code, out)
@@ -516,5 +531,53 @@ func TestSlowFailedWriteNotCountedTwice(t *testing.T) {
 	r.c.wg.Wait() // the slow failure arrives
 	if d := r.c.write.BackoffDelay; d != hotWaterWriteBackoffFirst {
 		t.Fatalf("backoff counted twice: %s", d)
+	}
+}
+
+func TestHotWaterManualOnDuration(t *testing.T) {
+	r := newHWRig(t)
+	r.tick()
+	if err := r.c.setMode(hwModeOn, 120, r.now); err != nil {
+		t.Fatal(err)
+	}
+	if want := r.now.Add(2 * time.Hour); !r.c.st.OverrideUntil.Equal(want) {
+		t.Fatalf("until %s want %s", r.c.st.OverrideUntil, want)
+	}
+	if err := r.c.setMode(hwModeOn, 0, r.now); err != nil {
+		t.Fatal(err)
+	}
+	if want := r.now.Add(r.c.cfg.ManualRun); !r.c.st.OverrideUntil.Equal(want) {
+		t.Fatalf("omitted minutes use the manual-On setting: %s want %s", r.c.st.OverrideUntil, want)
+	}
+}
+
+func TestHotWaterStatusSaysHowLongTheManualOnIsAfterARestart(t *testing.T) {
+	r := newHWRig(t)
+	r.tick()
+	if err := r.c.setMode(hwModeOn, 120, r.now); err != nil {
+		t.Fatal(err)
+	}
+	r.tick()
+	r.setRelay(true)
+	r.tick()
+	if st, _ := r.c.status(); st.OverrideMinutes != 120 {
+		t.Fatalf("override_minutes %d", st.OverrideMinutes)
+	}
+	restarted := newHotWaterController()
+	restarted.store, restarted.read, restarted.wiring = r.c.store, r.c.read, r.c.wiring
+	restarted.writable, restarted.put, restarted.nameOf, restarted.location = r.c.writable, r.c.put, r.c.nameOf, r.c.location
+	restarted.tick(r.now.Add(time.Second))
+	if st, _ := restarted.status(); st.OverrideMinutes != 120 {
+		t.Fatalf("after a restart override_minutes %d", st.OverrideMinutes)
+	}
+}
+
+func TestHotWaterOutsideOnReportsTheManualOnSetting(t *testing.T) {
+	r := newHWRig(t)
+	r.tick()
+	r.setRelay(true)
+	r.tick()
+	if st, _ := r.c.status(); st.OverrideMinutes != 60 {
+		t.Fatalf("override_minutes %d", st.OverrideMinutes)
 	}
 }

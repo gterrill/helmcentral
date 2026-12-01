@@ -816,8 +816,10 @@ function AppShell() {
   // display shares the tile render, and a kiosk has no Settings to go to.
   const openHouseBankRolesStep = useCallback(() => openSetupStep('signalk', 'role-house_bank'), [openSetupStep])
   const openGeneratorRolesStep = useCallback(() => openSetupStep('signalk', 'role-generator'), [openSetupStep])
+  const openHotWaterRolesStep = useCallback(() => openSetupStep('signalk', 'role-hot_water_relay'), [openSetupStep])
   const openHouseBankRoles = isDisplay ? undefined : openHouseBankRolesStep
   const openGeneratorRoles = isDisplay ? undefined : openGeneratorRolesStep
+  const openHotWaterRoles = isDisplay ? undefined : openHotWaterRolesStep
 
   // Mounted unconditionally (rules of hooks) but a no-op on the wall route
   // (`enabled: !isDisplay`) - see the hook's own doc comment. Never on the
@@ -1184,8 +1186,9 @@ function AppShell() {
     onOpenAnchorWatch: openAnchorWatchPanel,
     onOpenHouseBankRoles: openHouseBankRoles,
     onOpenGeneratorRoles: openGeneratorRoles,
+    onOpenHotWaterRoles: openHotWaterRoles,
     onAnchorImageryToggle: setShowAnchorImagery,
-  }), [openWidgetConfig, openAlarmsPanel, openForecastPanel, openAnchorWatchPanel, openHouseBankRoles, openGeneratorRoles])
+  }), [openWidgetConfig, openAlarmsPanel, openForecastPanel, openAnchorWatchPanel, openHouseBankRoles, openGeneratorRoles, openHotWaterRoles])
   // Maps follow the skin of the page they sit on, not the page on screen: a
   // wall keeps its resting pages mounted (ADR 0217), and a resting map that
   // followed the showing page would swap its style every lap. One stable

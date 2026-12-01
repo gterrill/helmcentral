@@ -11,6 +11,7 @@ export type SettingsSectionId =
   | 'plugins'
   | 'influxdb'
   | 'anchor-watch'
+  | 'hot-water'
   | 'alarms'
   | 'assistant'
   | 'offline-coastline'
@@ -45,6 +46,7 @@ export const SETTINGS_SECTION_GROUPS: Array<SectionNavGroup<SettingsSectionId>> 
     label: 'Features',
     items: [
       { id: 'anchor-watch', label: 'Anchor Watch' },
+      { id: 'hot-water', label: 'Hot water' },
       { id: 'alarms', label: 'Alarms' },
       { id: 'assistant', label: 'Mate' },
       { id: 'saved-places', label: 'Saved places' },
