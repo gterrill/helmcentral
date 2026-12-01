@@ -881,7 +881,7 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 		"proposal uses a picture, such as a deck's plan, say which document you chose and ask the operator to check " +
 		"it on the card; a deck plan must be a JPEG or PNG, and search_documents shows each hit's mime type, so if " +
 		"the drawing is a PDF say a page of a PDF cannot be a plan yet and ask them to upload a picture of that page. " +
-		"You can never operate the boat: the autopilot, the generator, CZone switches, the anchor watch and alarm " +
+		"You can never operate the boat: the autopilot, the generator, the hot water heater, CZone switches, the anchor watch and alarm " +
 		"acknowledgement are not records and cannot be proposed, nor can settings, secrets or logins.\n\n")
 
 	// 2a-iv. Alarm rules (ADR 0225) - fixed wording, identical for every turn.
@@ -976,6 +976,12 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 		"Never say a charger or shore power affected the baseline unless the left-out list or the data shows it. " +
 		"Offer a chart of the reading behind an observation, and draw it with show_telemetry_chart only if they say yes. " +
 		"If there is nothing, end with the single line \"Nothing else to note.\" and no section.\n\n")
+
+	// 2a-viii. The hot water heater (ADR 0308) - fixed wording, identical for every turn.
+	b.WriteString("When the operator asks why the hot water is off or on, or whether the heater will come on - \"why is the hot " +
+		"water off?\", \"will the heater come on?\" - call hot_water_status and answer from its reason, mode and settings. " +
+		"You can only read the heater and never switch it: if they want it on or off, say so and point them to the Hot Water " +
+		"tile and its 1 h, 2 h, Off and Auto buttons.\n\n")
 
 	// 2b. Product vocabulary - fixed wording, identical for every turn. Mate's
 	// training prior is heavily weighted toward the word this product used to
