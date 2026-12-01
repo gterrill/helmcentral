@@ -39,7 +39,7 @@ export interface HotWaterStatus {
   relay_on?: boolean | null
 }
 
-/** What GET and PUT /api/hot-water/settings carry, in the units the page shows. */
+/** The timings of the heater's rules, in the units the page shows. */
 export interface HotWaterSettings {
   on_after_minutes: number
   off_after_minutes: number
@@ -111,8 +111,35 @@ export const HOT_WATER_SETTING_FIELDS: HotWaterSettingField[] = [
   { key: 'stale_after_minutes', label: 'A reading counts as missing after', unit: 'min', min: 1, max: 1440, help: 'How old a reading may be before the heater stops trusting it.' },
 ]
 
+/**
+ * Everything about the heater the operator chooses, as GET and PUT
+ * /api/hot-water/setup carry it: the relay, the solar chargers to watch, and
+ * the timings.
+ */
+export interface HotWaterSetup extends HotWaterSettings {
+  /** A switch's state path; empty until chosen. */
+  hot_water_relay: string
+  solar_chargers_to_watch: string[]
+}
+
+export type HotWaterSetupField = keyof HotWaterSetup
+
 /** The settings as typed: text, so a half-typed number is not rewritten under the cursor. */
 export type HotWaterSettingsDraft = Record<keyof HotWaterSettings, string>
+
+/** The setup as edited: the timings as typed, the relay and the chargers as chosen. */
+export interface HotWaterSetupDraft extends HotWaterSettingsDraft {
+  hot_water_relay: string
+  solar_chargers_to_watch: string[]
+}
+
+export function toSetupDraft(s: HotWaterSetup): HotWaterSetupDraft {
+  return { ...toSettingsDraft(s), hot_water_relay: s.hot_water_relay, solar_chargers_to_watch: [...s.solar_chargers_to_watch] }
+}
+
+export function fromSetupDraft(d: HotWaterSetupDraft): HotWaterSetup {
+  return { ...fromSettingsDraft(d), hot_water_relay: d.hot_water_relay, solar_chargers_to_watch: [...d.solar_chargers_to_watch] }
+}
 
 export function toSettingsDraft(s: HotWaterSettings): HotWaterSettingsDraft {
   return {

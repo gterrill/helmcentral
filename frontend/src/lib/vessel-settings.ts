@@ -44,9 +44,9 @@ export interface VesselRoles {
   generator: string
   /** The <id> in electrical.ac.<id>: an AC meter, which no item owns. */
   generator_ac_instance: string
-  /** The path of the switch that powers the hot water heater, electrical.switches.<name>.state: not an item, so not an item id. '' is not set. */
+  /** The path of the switch that powers the hot water heater, electrical.switches.<name>.state: not an item, so not an item id. '' is not set. Stored here but chosen in the hot water setup; a settings save ignores what it sends. */
   hot_water_relay: string
-  /** The <id> of each GX solar charger whose spare charge the heater watches (electrical.solar.<id>); none by default. */
+  /** The <id> of each GX solar charger whose spare charge the heater watches (electrical.solar.<id>); none by default. Chosen in the hot water setup, like the relay. */
   solar_chargers_to_watch: string[]
 }
 

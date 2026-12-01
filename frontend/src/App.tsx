@@ -122,7 +122,10 @@ import { GaugeGroupConfigDialog } from '@/components/gauge-group-config-dialog'
 import { EngineClusterConfigDialog } from '@/components/engine-cluster-config-dialog'
 import { LampStripHost } from '@/components/equipment-tile-hosts'
 import { useEquipmentTileContext } from '@/hooks/use-equipment-tile-context'
+import { HotWaterSetupDialog } from '@/components/hot-water-setup-dialog'
 import { LampStripConfigDialog } from '@/components/lamp-strip-config-dialog'
+import { apiRequest } from '@/lib/api-query'
+import type { HotWaterStatus } from '@/lib/hot-water'
 import { LoginScreen } from '@/components/login-screen'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -682,6 +685,12 @@ function AppShell() {
   // effectiveWidgets below.
   const { ribbon, saveRibbon } = useDashboardRibbon()
   const [ribbonDialogOpen, setRibbonDialogOpen] = useState(false)
+  // The hot water heater's setup is the boat's, not a tile's: one dialog here
+  // serves every Hot Water tile and the flow that adds one (ADR 0309).
+  const [hotWaterSetupOpen, setHotWaterSetupOpen] = useState(false)
+  // Counts adds and removals of the Hot Water tile, so a status reply that
+  // lands after a later one knows it is out of date.
+  const hotWaterAddRef = useRef(0)
   // The displays-management dialog (ADR 0110 §6): opened from the sidebar's
   // "Wall displays" group and from PageDisplaySelect's "no displays yet"
   // dead-end, not a route - same precedent as the ribbon dialog above
@@ -816,10 +825,12 @@ function AppShell() {
   // display shares the tile render, and a kiosk has no Settings to go to.
   const openHouseBankRolesStep = useCallback(() => openSetupStep('signalk', 'role-house_bank'), [openSetupStep])
   const openGeneratorRolesStep = useCallback(() => openSetupStep('signalk', 'role-generator'), [openSetupStep])
-  const openHotWaterRolesStep = useCallback(() => openSetupStep('signalk', 'role-hot_water_relay'), [openSetupStep])
   const openHouseBankRoles = isDisplay ? undefined : openHouseBankRolesStep
   const openGeneratorRoles = isDisplay ? undefined : openGeneratorRolesStep
-  const openHotWaterRoles = isDisplay ? undefined : openHotWaterRolesStep
+  // The Hot Water tile's Set up opens the boat-wide setup dialog (ADR 0309); the
+  // wall display has none, as it has no Settings to go to.
+  const openHotWaterSetupDialog = useCallback(() => setHotWaterSetupOpen(true), [])
+  const openHotWaterSetup = isDisplay ? undefined : openHotWaterSetupDialog
 
   // Mounted unconditionally (rules of hooks) but a no-op on the wall route
   // (`enabled: !isDisplay`) - see the hook's own doc comment. Never on the
@@ -849,7 +860,7 @@ function AppShell() {
   // is attended too (a reload would drop out of full screen), and so is a
   // Home Screen app on any panel other than the dashboard.
   const overlayOpen =
-    mateSheetOpen || helpOpen || ribbonDialogOpen || layoutEditing || namingPageId !== null ||
+    mateSheetOpen || helpOpen || ribbonDialogOpen || hotWaterSetupOpen || layoutEditing || namingPageId !== null ||
     tiles.draft !== null
   const overlayOpenRef = useRef(false)
   overlayOpenRef.current = overlayOpen
@@ -1134,6 +1145,9 @@ function AppShell() {
   const handleRemoveWidget = useCallback((id: DashboardWidgetId) => {
     const page = activePageRef.current
     if (!page) return
+    // A Hot Water tile taken off the page cancels a setup dialog still waiting
+    // on the status read that its adding started.
+    if (id === 'hot-water') hotWaterAddRef.current += 1
     void updatePage(page.id, { widgets: effectiveWidgetsRef.current.filter((w) => w.id !== id) })
   }, [updatePage])
 
@@ -1143,8 +1157,25 @@ function AppShell() {
   // resize handle.
   const handleAddWidget = useCallback((id: BuiltinWidgetId) => {
     if (!activePage) return
-    void updatePage(activePage.id, { widgets: [...effectiveWidgets, placeBelow({ id, ...DASHBOARD_WIDGET_DEFAULT_SIZE[id] }, effectiveWidgets)] })
-  }, [activePage, effectiveWidgets, updatePage])
+    const saved = updatePage(activePage.id, { widgets: [...effectiveWidgets, placeBelow({ id, ...DASHBOARD_WIDGET_DEFAULT_SIZE[id] }, effectiveWidgets)] })
+    // A Hot Water tile on a boat whose heater isn't set up goes straight to the
+    // setup. If the status can't be read the tile says so itself, so nothing
+    // is opened on a guess. Nothing is read while the dialog is already open,
+    // and a reply that comes after the tile was taken off, or after the page
+    // failed to save it, opens nothing.
+    if (id === 'hot-water' && !hotWaterSetupOpen) {
+      hotWaterAddRef.current += 1
+      const mine = hotWaterAddRef.current
+      void Promise.all([
+        saved,
+        apiRequest<HotWaterStatus>('/api/hot-water').catch(() => null),
+      ]).then(([page, status]) => {
+        if (page !== null && status?.state === 'not_set_up' && hotWaterAddRef.current === mine) setHotWaterSetupOpen(true)
+      })
+    } else {
+      void saved
+    }
+  }, [activePage, effectiveWidgets, updatePage, hotWaterSetupOpen])
 
   // The ribbon (ADR 0082) reuses LampStripConfigDialog under a synthetic
   // { id: 'ribbon' } rather than a real page widget — there is no draft state
@@ -1186,9 +1217,9 @@ function AppShell() {
     onOpenAnchorWatch: openAnchorWatchPanel,
     onOpenHouseBankRoles: openHouseBankRoles,
     onOpenGeneratorRoles: openGeneratorRoles,
-    onOpenHotWaterRoles: openHotWaterRoles,
+    onOpenHotWaterSetup: openHotWaterSetup,
     onAnchorImageryToggle: setShowAnchorImagery,
-  }), [openWidgetConfig, openAlarmsPanel, openForecastPanel, openAnchorWatchPanel, openHouseBankRoles, openGeneratorRoles, openHotWaterRoles])
+  }), [openWidgetConfig, openAlarmsPanel, openForecastPanel, openAnchorWatchPanel, openHouseBankRoles, openGeneratorRoles, openHotWaterSetup])
   // Maps follow the skin of the page they sit on, not the page on screen: a
   // wall keeps its resting pages mounted (ADR 0217), and a resting map that
   // followed the showing page would swap its style every lap. One stable
@@ -1483,6 +1514,8 @@ function AppShell() {
         onSave={handleSaveRibbon}
         onRemove={handleRemoveRibbon}
       />
+
+      <HotWaterSetupDialog open={hotWaterSetupOpen} canAdmin={canAdmin} onClose={() => setHotWaterSetupOpen(false)} />
 
       <EmbedConfigDialog
         widget={tiles.draftOfKind('embed')}

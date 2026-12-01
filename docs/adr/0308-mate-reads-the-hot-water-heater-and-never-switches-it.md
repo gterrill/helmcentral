@@ -5,7 +5,9 @@
 Accepted (2026-12-01). Finishes the plan in
 [ADR 0307](0307-the-hot-water-heater-runs-on-shore-power-and-spare-charge.md)
 and uses the audience rules of
-[ADR 0259](0259-a-mate-tool-says-who-may-call-it.md).
+[ADR 0259](0259-a-mate-tool-says-who-may-call-it.md). Amended by
+[ADR 0309](0309-hot-water-is-set-up-in-one-place.md): with no relay chosen, the
+tool names Settings > Hot water and the tile's Set up button, not Roles.
 
 ## Context
 
@@ -46,7 +48,8 @@ never disagree.
   heater.
 - Before the first controller pass, the heater is "starting" and the mode is
   "not known yet", never Auto.
-- With no relay chosen, the tool says so and names Settings > SignalK > Roles.
+- With no relay chosen, the tool says so and names Settings > Hot water, or the
+  tile's Set up button.
 
 ## Rejected
 

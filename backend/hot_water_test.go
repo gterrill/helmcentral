@@ -341,21 +341,6 @@ func TestHotWaterRoutes(t *testing.T) {
 			t.Fatalf("%s: %d %+v", name, code, out)
 		}
 	}
-	if code, out := call(http.MethodGet, "/api/hot-water/settings", "", getHotWaterSettingsHandler); code != 200 || out["morning_time"] != "07:00" || out["floor_percent"] != float64(50) {
-		t.Fatalf("settings defaults: %d %+v", code, out)
-	}
-	if code, out := call(http.MethodPut, "/api/hot-water/settings", `{"morning_time":"25:00"}`, putHotWaterSettingsHandler); code != 400 || out["field"] != "morning_time" {
-		t.Fatalf("bad settings: %d %+v", code, out)
-	}
-	if code, out := call(http.MethodPut, "/api/hot-water/settings", `{"floor_percent":40,"morning_time":"06:30"}`, putHotWaterSettingsHandler); code != 200 || out["floor_percent"] != float64(40) || out["manual_run_minutes"] != float64(60) {
-		t.Fatalf("settings save: %d %+v", code, out)
-	}
-	if r.c.cfg.FloorPct != 40 || r.c.cfg.MorningMinutes != 6*60+30 {
-		t.Fatalf("saved settings reach the rules: %+v", r.c.cfg)
-	}
-	if code, _ := call(http.MethodPut, "/api/hot-water/settings", `{"bogus":1}`, putHotWaterSettingsHandler); code != 400 {
-		t.Fatalf("unknown field: %d", code)
-	}
 }
 
 func TestHotWaterRolesValidation(t *testing.T) {
@@ -582,10 +567,10 @@ func TestHotWaterOutsideOnReportsTheManualOnSetting(t *testing.T) {
 	}
 }
 
-// TestHotWaterRoutes_OnlyAdminChangesSettings runs the real hot water route
-// tiers with the handlers swapped for a stub: the settings save is admin only,
-// while the tile's mode buttons stay open to a write-tier user.
-func TestHotWaterRoutes_OnlyAdminChangesSettings(t *testing.T) {
+// TestHotWaterRoutes_ModeNeedsWrite runs the real hot water route tiers with
+// the handlers swapped for a stub: the tile's mode buttons are write tier and
+// need a sign-in that can write. The setup's tiers are in hot_water_setup_test.go.
+func TestHotWaterRoutes_ModeNeedsWrite(t *testing.T) {
 	setupAuthMiddlewareTest(t, "signalk")
 	sessions := newTestSessionStore(t)
 	routes := hotWaterRoutes()
@@ -599,12 +584,8 @@ func TestHotWaterRoutes_OnlyAdminChangesSettings(t *testing.T) {
 		method, path, role string
 		want               int
 	}{
-		{http.MethodPut, "/api/hot-water/settings", roleReadwrite, http.StatusForbidden},
-		{http.MethodPut, "/api/hot-water/settings", roleReadonly, http.StatusForbidden},
-		{http.MethodPut, "/api/hot-water/settings", roleAdmin, http.StatusOK},
 		{http.MethodPut, "/api/hot-water/mode", roleReadwrite, http.StatusOK},
 		{http.MethodPut, "/api/hot-water/mode", roleReadonly, http.StatusForbidden},
-		{http.MethodGet, "/api/hot-water/settings", roleReadonly, http.StatusOK},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, nil)

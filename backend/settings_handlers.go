@@ -291,6 +291,21 @@ func updateSettingsHandler(c echo.Context) error {
 	if saved, err := parseRolesBlock(settings); err == nil {
 		current.Roles = &saved
 	}
+	// The heater's relay and solar chargers are set up on the hot water setup
+	// (PUT /api/hot-water/setup), not here: whatever arrives for them is
+	// dropped, so a Roles save cannot undo the setup's (ADR 0309).
+	if normalized.Roles != nil {
+		var kept vesselRoles
+		if current.Roles != nil {
+			kept = *current.Roles
+		} else {
+			// The block doesn't parse, but the heater's two fields may still be
+			// readable in it, and a save that repairs the block must not blank them.
+			kept = heaterRolesFromRaw(settings)
+		}
+		normalized.Roles.HotWaterRelay = kept.HotWaterRelay
+		normalized.Roles.SolarChargersToWatch = kept.SolarChargersToWatch
+	}
 
 	if invalid := validateSettingsChange(current, normalized); invalid != nil {
 		return c.JSON(http.StatusBadGateway, map[string]string{
@@ -615,17 +630,6 @@ func validateSettingsChange(current, next settingsPayload) *settingsValidationEr
 		}
 		if invalid := validateVesselRoles(*next.Roles, items, current.Roles); invalid != nil {
 			return invalid
-		}
-		// A relay being chosen must take commands. An unchanged one is not
-		// asked again, so an unreachable server does not block other saves.
-		if relay := next.Roles.HotWaterRelay; relay != "" && (current.Roles == nil || current.Roles.HotWaterRelay != relay) {
-			writable, err := hotWaterRelayCheck(relay)
-			if err != nil {
-				return &settingsValidationError{Field: "roles.hot_water_relay", Message: "Couldn't check that switch with SignalK: " + err.Error()}
-			}
-			if !writable {
-				return &settingsValidationError{Field: "roles.hot_water_relay", Message: "SignalK doesn't accept commands for that switch, so Helmcentral can't switch the heater with it."}
-			}
 		}
 	}
 

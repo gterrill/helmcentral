@@ -131,7 +131,7 @@ func TestHotWaterStatusToolNotSetUpSaysSo(t *testing.T) {
 	if res.Heater != "not set up" {
 		t.Fatalf("heater: %q", res.Heater)
 	}
-	if !strings.Contains(res.Reason, "Settings > SignalK > Roles") {
+	if !strings.Contains(res.Reason, "Settings > Hot water") || strings.Contains(res.Reason, "Roles") {
 		t.Fatalf("reason names where to set it up: %q", res.Reason)
 	}
 }

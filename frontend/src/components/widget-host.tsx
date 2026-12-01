@@ -51,7 +51,8 @@ export interface WidgetHostActions {
   /** Undefined on the wall display, where nobody can act on a roles link. */
   onOpenHouseBankRoles: (() => void) | undefined
   onOpenGeneratorRoles: (() => void) | undefined
-  onOpenHotWaterRoles: (() => void) | undefined
+  /** Opens the heater's setup dialog; undefined on the wall display. */
+  onOpenHotWaterSetup: (() => void) | undefined
   onAnchorImageryToggle: (on: boolean) => void
 }
 
@@ -238,7 +239,7 @@ export const WidgetHost = memo(function WidgetHost({
     case 'autopilot':
       return <LiveAutopilotTile readOnly={readOnly} />
     case 'hot-water':
-      return <LiveHotWaterTile onOpenRoles={actions.onOpenHotWaterRoles} readOnly={readOnly} />
+      return <LiveHotWaterTile onOpenSetup={actions.onOpenHotWaterSetup} readOnly={readOnly} />
     default:
       return null
   }

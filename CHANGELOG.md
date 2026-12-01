@@ -11,7 +11,29 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Breaking
+
+- **The hot water heater's relay and solar chargers moved to Settings, Hot
+  water.** They used to sit under Settings, SignalK, Roles. Now you choose
+  them in the hot water form, with the timings, or with **Set up** on the Hot
+  Water tile. Your choices carry over, so there's nothing to enter again, but
+  the Roles page no longer shows them and saving it leaves them alone.
+
+### Added
+
+- **Set up the hot water heater from its tile.** The Hot Water tile now has a
+  **Set up** button while the heater isn't set up, and adding a Hot Water tile
+  to such a boat opens the same form straight away. The form has the heater's
+  relay, the solar chargers to watch and every timing in one place, and you
+  save it there. The wall display's tile says where the setting is. If you're
+  signed in with write access but aren't an admin, you can look at the form
+  and it says only an admin can change it.
+
 ### Changed
+
+- **Saving the hot water heater's settings is all or nothing.** A save that
+  finds a bad timing or a switch SignalK won't take commands for changes
+  nothing at all, and the message appears under the field it's about.
 
 - **Depth & Tide and Generator can be made shorter when they are wider.** Both
   tiles used to stop at the height their narrowest layout needs, which left

@@ -105,8 +105,8 @@ beforeEach(() => {
     if (u.endsWith('/api/alarms/tank-levels')) {
       return Promise.resolve({ ok: true, json: async () => ({ fuel: { warn: 20, alarm: 10 }, water: { warn: 20, alarm: 10 }, waste: { warn: 80, alarm: 90 } }) })
     }
-    if (u.endsWith('/api/hot-water/settings')) {
-      return Promise.resolve({ ok: true, json: async () => ({ on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60, floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10 }) })
+    if (u.endsWith('/api/hot-water/setup')) {
+      return Promise.resolve({ ok: true, json: async () => ({ hot_water_relay: '', solar_chargers_to_watch: [], on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60, floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10 }) })
     }
     return Promise.resolve({ ok: true, json: async () => ({}) })
   })

@@ -299,7 +299,9 @@ Which equipment item plays each single-choice part is chosen under **Settings �
 SignalK → Roles** and kept in the `roles:` block of `settings.yaml`. Each value
 is an equipment item's id, except the generator AC input, which is the AC
 circuit's instance id, and the two hot water roles, which name a switch and
-solar chargers rather than equipment items.
+solar chargers rather than equipment items. The two hot water roles are kept
+here but chosen under **Settings → Hot water**, or with **Set up** on the Hot
+Water tile, and saving the Roles page leaves them as they were.
 
 | Key | Takes | Optional |
 | --- | --- | --- |
