@@ -186,6 +186,9 @@ type hwDecision struct {
 	// heater, whatever the mode. Shore says the boat is on shore power.
 	Wants bool
 	Shore bool
+	// ScheduleSeen says Wants was worked out this tick. The early returns for
+	// an unreadable relay or shore charger leave it false.
+	ScheduleSeen bool
 	// Events are things that happened this tick: a mode change, a morning
 	// run, an outside switch.
 	Events   []hwEvent
@@ -418,7 +421,7 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 	morning := !s.MorningEnd.IsZero() && now.Before(s.MorningEnd)
 
 	wants := s.ShoreOn || morning || s.ChargeOn
-	d.Wants = wants
+	d.Wants, d.ScheduleSeen = wants, true
 	wantReason, wantText := "idle", "Off: nothing is charging"
 	switch {
 	case s.ShoreOn:
@@ -541,7 +544,10 @@ func applyHotWaterMode(st hwState, mode string, last hwDecision, cfg hwConfig, n
 		return st, hwEvent{"manual_on", "Switched on by hand for " + hwDuration(cfg.ManualRun) + "."}
 	case hwModeOff:
 		st.Mode, st.OverrideUntil = hwModeOff, time.Time{}
-		st.OffOnShore, st.OffSawLow = last.Shore, !last.Wants
+		// An unreadable relay stops the decision before it works out the
+		// schedule, so the carried shore state stands in and the schedule is
+		// not seen low unless this decision worked it out: the Off holds until it next turns on.
+		st.OffOnShore, st.OffSawLow = st.ShoreOn, last.ScheduleSeen && !last.Wants
 		return st, hwEvent{"manual_off", "Switched off by hand."}
 	}
 	st.Mode, st.ModeSource, st.OverrideUntil = hwModeAuto, "", time.Time{}

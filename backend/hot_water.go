@@ -385,10 +385,14 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		return nil
 	}
 	if w.RelayPath != c.relayPath {
-		// Another relay: nothing sent or waited for belongs to this one.
+		// Another relay: nothing sent or waited for belongs to this one. The
+		// first tick after a load has no relay yet, so it only adopts the path
+		// and keeps the saved write record.
+		if c.relayPath != "" {
+			c.pending, c.timedOut, c.ctlProblem = nil, nil, nil
+			c.write = hwWriteRecord{}
+		}
 		c.relayPath = w.RelayPath
-		c.pending, c.timedOut, c.ctlProblem = nil, nil, nil
-		c.write = hwWriteRecord{}
 	}
 	t := c.read()
 	in := c.readInput(t, w, now)
@@ -407,9 +411,9 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 
 	// The write in flight: confirmed when the relay follows, lost when it
 	// doesn't within the timeout.
-	if c.pending != nil && in.Relay.Known {
+	if c.pending != nil {
 		switch {
-		case in.Relay.On == c.pending.want:
+		case in.Relay.Known && in.Relay.On == c.pending.want:
 			word := "off"
 			if c.pending.want {
 				word = "on"
@@ -417,6 +421,11 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 			c.event(now, word, "Heater switched "+word+". "+c.pending.text)
 			c.pending, c.ctlProblem = nil, nil
 			c.write.BackoffUntil, c.write.BackoffDelay = time.Time{}, 0
+		case !in.Relay.Known && now.Sub(c.pending.at) > hotWaterEchoTimeout:
+			// Nothing can be read to judge the write by: let go of it, keep it
+			// as a possible late echo, and leave the alarm to the missing relay.
+			c.timedOut = &hwTimedOut{path: w.RelayPath, want: c.pending.want, at: now}
+			c.pending = nil
 		case now.Sub(c.pending.at) > hotWaterEchoTimeout:
 			c.timedOut = &hwTimedOut{path: w.RelayPath, want: c.pending.want, at: now}
 			c.failWriteLocked(now, hwProblem{
@@ -505,12 +514,19 @@ func (c *hotWaterController) doPut(path string, want bool, sent *hwPending, now 
 		return
 	}
 	c.pending = nil
+	refused := strings.Contains(err.Error(), "status 401") || strings.Contains(err.Error(), "status 403")
+	if !refused {
+		// The outcome is unknown: the GX may have switched despite the error
+		// (an HTTP timeout, say), so the relay following is this write's echo,
+		// not an outside switch. A refusal is definite, so it sets nothing.
+		c.timedOut = &hwTimedOut{path: path, want: want, at: now}
+	}
 	problem := hwProblem{
 		ID:    hotWaterPutProblemID,
 		Title: "Hot Water Switch Not Responding",
 		Body:  "The hot water heater switch didn't take the command from Helmcentral.",
 	}
-	if strings.Contains(err.Error(), "status 401") || strings.Contains(err.Error(), "status 403") {
+	if refused {
 		problem.Title = "Hot Water Switch Refused"
 		problem.Body = "SignalK refused Helmcentral's command to the hot water heater switch. Check the login under Settings > SignalK."
 	}
@@ -572,7 +588,15 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 		if p.ID == hotWaterPutProblemID {
 			dwell = 0
 		}
-		if _, up := c.raised[p.ID]; !up && now.Sub(c.problemSince[p.ID]) >= dwell {
+		if up, ok := c.raised[p.ID]; ok {
+			// Same alarm, new words: the standing text follows the problem.
+			if up.Title != p.Title || up.Body != p.Body {
+				c.raised[p.ID] = p
+				ev := hotWaterAlarmEvent(alarmEventChanged, p, c.raisedAt[p.ID])
+				ev.Status.RaisedAt = c.raisedAt[p.ID]
+				events = append(events, ev)
+			}
+		} else if now.Sub(c.problemSince[p.ID]) >= dwell {
 			c.raised[p.ID], c.raisedAt[p.ID] = p, now
 			c.owned[hotWaterNotifyPath(p.ID)] = true
 			events = append(events, hotWaterAlarmEvent(alarmEventRaised, p, now))

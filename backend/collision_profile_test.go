@@ -470,14 +470,14 @@ func TestCollisionProfileRefusalShowsAsActiveUntilItClears(t *testing.T) {
 	if len(got) != 1 || got[0].Label != collisionProfileLabel || got[0].Phase != alarmPhaseActive || !got[0].RaisedAt.Equal(alarmNow) || got[0].Message == "" {
 		t.Fatalf("a standing refusal is an active alarm: %+v", got)
 	}
-	if !liveAlarmPaths()[collisionProfilePath] {
+	if !liveAlarmPaths()[strings.TrimPrefix(collisionProfilePath, "notifications.")] {
 		t.Error("the reconciler must not clear the bus copy as a ghost")
 	}
 	syncer.resolve()
 	if got := collisionProfileActive(); len(got) != 0 {
 		t.Fatalf("resolved: %+v", got)
 	}
-	if liveAlarmPaths()[collisionProfilePath] {
+	if liveAlarmPaths()[strings.TrimPrefix(collisionProfilePath, "notifications.")] {
 		t.Error("a resolved refusal holds no path")
 	}
 }

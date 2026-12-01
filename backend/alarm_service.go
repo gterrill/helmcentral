@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -606,11 +607,16 @@ func alarmTransportRoutes() []apiRoute {
 // reconciler clears any owned notification not in this set as a ghost.
 func liveAlarmPaths() map[string]bool {
 	paths := map[string]bool{}
+	// The reconciler compares bare paths, so strip the notifications prefix
+	// the syncers' own paths carry.
 	for _, status := range globalAlarmEngine.active() {
-		paths[status.Path] = true
+		paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
 	}
 	for _, status := range globalCollisionProfileSyncer.active() {
-		paths[status.Path] = true
+		paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
+	}
+	for _, status := range globalHotWater.active() {
+		paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
 	}
 	return paths
 }
