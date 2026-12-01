@@ -47,11 +47,20 @@ the bearing of its first leg.
    headland.
 3. Each headland corner becomes a node, pushed seaward by the clearance along
    the bisector of its two segments, capped at three clearances on a sharp
-   corner. A node squeezed against other shore is dropped.
+   corner. A ray along the bisector finds the far shore, and the bend goes at
+   most halfway across the water in front of it, so a node in a narrow gap sits
+   near the middle. The router measures each node's real distance to the
+   nearest shore, however long the nudge came out, and keeps the smaller of
+   that and the clearance. A node closer than an eighth of the clearance (about
+   12 m) is dropped.
 4. Two nodes join when the straight line between them crosses no shoreline and
-   stays at least half the clearance off every segment. A start or destination
-   already closer to shore than that is allowed its own distance, less ten
-   percent.
+   stays at least half the clearance off every segment. Near a node in narrow
+   water the node's own distance governs instead, at 0.6 of it: the router
+   tests an edge in three pieces, the first and last two clearances at their
+   node's threshold and the middle at half the clearance, or at the wider of
+   the two thresholds when both ends are in narrow water. A leg leaving a creek
+   therefore keeps open-water clearance past its mouth. A start or destination
+   already closer to shore than that is allowed 0.6 of its own distance.
 5. A* searches the graph without building it. A candidate edge is queued
    untested and checked only when it reaches the front, using a grid of the
    shoreline segments near the line. Clear water is tried first and returns the
@@ -60,6 +69,38 @@ the bearing of its first leg.
 The clearance is 0.05 nm, about 90 m. It keeps a path off a charted edge that
 may be a few tens of metres out, and it leaves the passages cruisers use open.
 At 0.1 nm a 0.2 nm gap between islands closes. It is a constant, not a setting.
+
+A node's clearance used to be recorded as the full clearance unless its nudge
+had been shortened. A bend in a channel 93 to 185 m wide landed 4 to 44 m from
+the far bank and still claimed 90 m, so the half-clearance rule shut every edge
+leaving it. The Coomera River, with a pinch about 77 m wide beside Coomera
+Island, had no route from a berth to the Seaway or to Ballina for that reason.
+
+A headland rule alone leaves a straight river or canal with no node inside
+it, so nothing carries a threshold below the open-water half-clearance. Centre-line
+nodes fill that gap. Every thinned shoreline vertex casts a ray along its
+inward normal, the water side by the same winding rule, checked that the nudge crosses no wall lying along it. Where the facing shore
+is under 2.5 clearances away, a node goes halfway along the ray, with its
+measured clearance and the same floor. A vertex whose midpoint falls within a
+quarter of that width, or half a clearance, of a centre-line node already
+placed adds none, so a creek's vertices do not each become a node. The
+Whitsundays runs grow by under 5 percent, and Tin Can Bay to Urangan through
+the Great Sandy Strait, the densest creek coast tried, by about a third
+(1500 nodes to 2000, 0.24 s to 0.37 s).
+The factor began at 0.9. A gap between two points of shore, such as a pier
+tip and a wall in the Bundaberg Port basin, is crossed at a slant, so a path
+through the middle passes closer than half the gap and 0.9 shut it. 0.6 opens
+it and still keeps a channel path in its middle half.
+
+Two consecutive centre-line nodes carry a threshold near 0.6 of the channel's
+half-width, so the path runs down the middle, while a leg in open water keeps
+46 m.
+
+The minimum width the router will pass is twice the floor, about 23 m. A canal
+or creek charted as coastline and wider than that is routable, provided the
+thinned bank keeps a vertex along it. The shoreline is thinned to 0.01 nm
+first, so against the charted line itself a route can come a few metres closer
+than the thresholds say.
 
 ### Corridor and coverage
 
@@ -111,7 +152,10 @@ Nothing masks a missing input. The router returns an error, and the tool says
   error names it, as "21°S 148°E (not downloaded)". An all-land square holds no
   coastline by definition and is not required.
 - The start or destination is on land beyond 1.5 nm, or in an inland square.
-- No water connects the two inside the widest margin.
+- No water connects the two inside the widest margin. The error says the water
+  is closed off by charted shoreline, or that the only way through is narrower
+  than about 23 m, so the operator knows a narrow gap may be the cause. It names
+  no clearance the edges don't keep.
 - The run is longer than 300 nm, or the corridor holds more than 3000 corners.
   The tool asks for shorter legs. ([ADR 0223](0223-water-routing-bounds-the-queue-not-the-corners.md)
   replaces the corner limit, which the code held at 2000, with a bound on the

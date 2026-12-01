@@ -692,14 +692,14 @@ func TestPlanLegs_ClosedOffWaterGetsAKindAndTheTwoPlaceNames(t *testing.T) {
 	prev := planRouteSegment
 	t.Cleanup(func() { planRouteSegment = prev })
 	planRouteSegment = func(_ context.Context, aLat, aLon, bLat, bLon float64) (waterRoute, error) {
-		return waterRoute{}, fmt.Errorf("%w from -27.4550, 153.1880 to -27.8615, 153.3520 within 50 nm of the straight line: the water between them is closed off by charted shoreline", errNoWaterRoute)
+		return waterRoute{}, fmt.Errorf("%w from -27.4550, 153.1880 to -27.8615, 153.3520 within 50 nm of the straight line: the water between them is closed off by charted shoreline, or the only way through is narrower than about 23 m", errNoWaterRoute)
 	}
 	p := planAt(t, "2026-11-14", 1, 1, 0)
 	legs := planLegs(context.Background(), p)
 	if legs[0].ErrorKind != "closed_off" || legs[0].ErrorStop != "Great Sandy Straits Marina" || legs[0].ErrorTo != "Pelican Bay" {
 		t.Fatalf("leg 0 = %+v", legs[0])
 	}
-	if !strings.Contains(legs[0].Error, "closed off by charted shoreline") {
+	if !strings.Contains(legs[0].Error, "the water between them is closed off by charted shoreline, or the only way through is narrower than about 23 m") {
 		t.Fatalf("the router's wording must stay: %q", legs[0].Error)
 	}
 }

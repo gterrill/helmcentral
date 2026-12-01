@@ -530,3 +530,259 @@ func TestRouteOverWater_FarInsideLandIsTheTypedOnLandError(t *testing.T) {
 		t.Fatalf("want an on-land error at the destination, got %T %v", err, err)
 	}
 }
+
+// ── narrow rivers and channels ────────────────────────────────────────────
+
+// channelKnots are where the test channel bends: longitude and how many
+// metres north of latitude -20 the middle of the channel lies there. Both banks
+// have a vertex at every knot, so the thinning cannot remove one.
+var channelKnots = [][2]float64{{149.1, 0}, {149.15, 300}, {149.2, 0}, {149.25, -300}, {149.3, 0}}
+
+// channelCentreLat is the middle of the test channel at a longitude.
+func channelCentreLat(lon float64) float64 {
+	for i := 1; i < len(channelKnots); i++ {
+		a, b := channelKnots[i-1], channelKnots[i]
+		if lon <= b[0] {
+			f := (lon - a[0]) / (b[0] - a[0])
+			return -20 + (a[1]*(1-f)+b[1]*f)/metersPerNauticalMile/60
+		}
+	}
+	return -20
+}
+
+// channelBlocks is two long blocks of land with a channel of the given width
+// in metres between them, bending along channelKnots. They are wound
+// counter-clockwise, land on the left, as OpenStreetMap winds them.
+func channelBlocks(widthM float64) []shorelineLine {
+	halfDeg := widthM / 2 / metersPerNauticalMile / 60
+	w, e := channelKnots[0][0], channelKnots[len(channelKnots)-1][0]
+	var north, south []shorelinePoint
+	for _, k := range channelKnots {
+		north = append(north, shorelinePoint{channelCentreLat(k[0]) + halfDeg, k[0]})
+	}
+	top := north[0].Lat + 0.5
+	north = append(north, shorelinePoint{top + 0.5, e}, shorelinePoint{top + 0.5, w}, north[0])
+	south = append(south, shorelinePoint{-20 - halfDeg - 0.5, w}, shorelinePoint{-20 - halfDeg - 0.5, e})
+	for i := len(channelKnots) - 1; i >= 0; i-- {
+		k := channelKnots[i]
+		south = append(south, shorelinePoint{channelCentreLat(k[0]) - halfDeg, k[0]})
+	}
+	south = append(south, south[0])
+	return []shorelineLine{
+		{ID: "way/north", Kind: "coastline", Closed: true, Points: north},
+		{ID: "way/south", Kind: "coastline", Closed: true, Points: south},
+	}
+}
+
+func routeChannel(widthM float64) (waterRoute, []shorelineLine, error) {
+	lines := channelBlocks(widthM)
+	// The ends sit inside the channel, a little way in from each mouth, as a
+	// berth up a river does.
+	from := shorelinePoint{channelCentreLat(149.101), 149.101}
+	to := shorelinePoint{channelCentreLat(149.299), 149.299}
+	r, err := routeOverWater(context.Background(), from, to, lines, 5)
+	return r, lines, err
+}
+
+func TestRouteOverWater_ChannelsWideEnoughAreRouted(t *testing.T) {
+	for _, w := range []float64{77, 110, 150, 185, 250} {
+		r, lines, err := routeChannel(w)
+		if err != nil {
+			t.Errorf("%.0f m channel: %v", w, err)
+			continue
+		}
+		if routePolylineCrossesShore(r, lines) {
+			t.Errorf("%.0f m channel: route crosses the shore: %+v", w, r.Points)
+		}
+		if r.DistanceNm > r.StraightLineNm*1.02 {
+			t.Errorf("%.0f m channel: routed %.3f nm, straight %.3f: it went round", w, r.DistanceNm, r.StraightLineNm)
+		}
+	}
+}
+
+func TestRouteOverWater_NarrowChannelPathStaysNearTheMiddle(t *testing.T) {
+	const width = 77.0
+	r, _, err := routeChannel(width)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Walk the route through the channel and find its worst offset from the
+	// middle of the channel, in metres.
+	worst := 0.0
+	for i := 1; i < len(r.Points); i++ {
+		a, b := r.Points[i-1], r.Points[i]
+		for k := 0; k <= 20; k++ {
+			f := float64(k) / 20
+			lon := a.Lon + (b.Lon-a.Lon)*f
+			if lon < 149.1 || lon > 149.3 {
+				continue
+			}
+			lat := a.Lat + (b.Lat-a.Lat)*f
+			worst = math.Max(worst, math.Abs(lat-channelCentreLat(lon))*60*metersPerNauticalMile)
+		}
+	}
+	t.Logf("worst offset from the middle of a %.0f m channel: %.1f m, %d points", width, worst, len(r.Points))
+	if worst > width/2*0.9 {
+		t.Errorf("route comes %.1f m off the middle of a %.0f m channel", worst, width)
+	}
+}
+
+func TestRouteOverWater_DitchesBelowTheFloorAreClosed(t *testing.T) {
+	floor := waterRouteClearanceNm / 8 * metersPerNauticalMile // about 11.6 m a side
+	for _, c := range []struct {
+		width float64
+		open  bool
+	}{{5, false}, {20, false}, {30, true}} {
+		_, _, err := routeChannel(c.width)
+		if c.open && err != nil {
+			t.Errorf("%.0f m channel (floor %.1f m a side): %v", c.width, floor, err)
+		}
+		if !c.open && !errors.Is(err, errNoWaterRoute) {
+			t.Errorf("%.0f m channel (floor %.1f m a side): got %v, want no route", c.width, floor, err)
+		}
+	}
+}
+
+func TestRouteOverWater_NoRouteMessageSaysHowFarOffTheShore(t *testing.T) {
+	_, _, err := routeChannel(5)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if !strings.Contains(err.Error(), "the water between them is closed off by charted shoreline, or the only way through is narrower than about 23 m") {
+		t.Errorf("message: %v", err)
+	}
+}
+
+// ── real shoreline: the Coomera River ─────────────────────────────────────
+//
+// testdata/water_route/coomera.json.gz is OpenStreetMap natural=coastline as
+// held by the boat's offline coastline, 2026-11, for the ways touching
+// 28.95°S-27.80°S, 153.30°E-153.65°E. A berth up the Coomera River could not
+// reach the Seaway or Ballina: the narrowest pinch is about 77 m wide, near
+// -27.8539, 153.3733, between Coomera Island and the south bank.
+
+func TestRouteOverWater_CoomeraBerthRoutesOutOfTheRiver(t *testing.T) {
+	lines := loadShorelineFile(t, "testdata/water_route/coomera.json.gz")
+	berth := shorelinePoint{-27.8682, 153.3366}
+	for _, c := range []struct {
+		name         string
+		to           shorelinePoint
+		margin       float64
+		minNm, maxNm float64
+	}{
+		{"Seaway", shorelinePoint{-27.94, 153.48}, 8, 11, 13},
+		{"Ballina", shorelinePoint{-28.8657, 153.5659}, 8, 66, 72},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			start := time.Now()
+			r, err := routeOverWater(context.Background(), berth, c.to, lines, c.margin)
+			took := time.Since(start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			floor := waterRouteClearanceNm / 8 * metersPerNauticalMile
+			clr := routeMinShoreClearanceMeters(r, lines)
+			t.Logf("%s: %.2f nm routed, %.2f straight, %d points, start moved %.3f end moved %.3f nm, min clearance %.1f m, %v",
+				c.name, r.DistanceNm, r.StraightLineNm, len(r.Points), r.StartMovedNm, r.EndMovedNm, clr, took)
+			if r.DistanceNm < c.minNm || r.DistanceNm > c.maxNm {
+				t.Errorf("routed %.2f nm outside %.0f-%.0f", r.DistanceNm, c.minNm, c.maxNm)
+			}
+			if routePolylineCrossesShore(r, lines) {
+				t.Errorf("route crosses the shoreline: %+v", r.Points)
+			}
+			// The router keeps the floor off the shoreline as thinned for the
+			// search (Douglas-Peucker at waterRouteSimplifyNm), so against the
+			// charted line itself a route can come that much closer.
+			thin := waterRouteSimplifyNm * metersPerNauticalMile
+			if minClr := floor - thin; clr < minClr {
+				t.Errorf("route comes within %.1f m of the shore, floor %.1f m (allowing %.1f m)", clr, floor, minClr)
+			}
+			// Open water keeps its half-clearance. Below -28.0 the coast is
+			// open, so every point there should hold about 0.9 of c/2.
+			var coast []shorelinePoint
+			var river []shorelinePoint
+			for _, p := range r.Points {
+				if p.Lat < -28.0 {
+					coast = append(coast, p)
+				} else {
+					river = append(river, p)
+				}
+			}
+			t.Logf("%s: minimum clearance %.1f m in the river and Broadwater (%d points), %.1f m on the open coast (%d points)", c.name,
+				routeMinShoreClearanceMeters(waterRoute{Points: river}, lines), len(river), routeMinShoreClearanceMeters(waterRoute{Points: coast}, lines), len(coast))
+			if len(coast) > 1 {
+				want := 0.9*waterRouteClearanceNm/2*metersPerNauticalMile - thin
+				if got := routeMinShoreClearanceMeters(waterRoute{Points: coast}, lines); got < want {
+					t.Errorf("open coast comes within %.1f m of the shore, want at least %.1f m", got, want)
+				}
+			}
+		})
+	}
+}
+
+// A node in a narrow creek keeps a lowered threshold only for the first
+// clearance of an edge. Past the creek mouth the edge is in open water and keeps
+// half the clearance, so a leg leaving the creek does not skim a headland.
+func TestRouteOverWater_LeavingACreekKeepsOpenWaterClearance(t *testing.T) {
+	const creekM = 30.0
+	half := creekM / 2 / metersPerNauticalMile / 60
+	rect := func(id string, lo, hi float64) shorelineLine {
+		return shorelineLine{ID: id, Kind: "coastline", Closed: true, Points: []shorelinePoint{
+			{lo, 148.9995}, {lo, 149.0005}, {hi, 149.0005}, {hi, 148.9995}, {lo, 148.9995},
+		}}
+	}
+	// A square headland island whose south face is 20 m north of the straight
+	// line from the creek to the destination.
+	const isl = 0.0015
+	islandLat := -20 + 20/metersPerNauticalMile/60 + isl
+	lines := []shorelineLine{
+		rect("way/north", -20+half, -20+half+0.5),
+		rect("way/south", -20-half-0.5, -20-half),
+		islandRing("way/headland", islandLat, 149.15, isl),
+	}
+	r, err := routeOverWater(context.Background(), shorelinePoint{-20, 149.0}, shorelinePoint{-20, 149.3}, lines, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headland := lines[2:]
+	clr := routeMinShoreClearanceMeters(r, headland)
+	want := 0.9*waterRouteClearanceNm/2*metersPerNauticalMile - waterRouteSimplifyNm*metersPerNauticalMile
+	t.Logf("routed %.3f nm, %d points, closest to the headland %.1f m (want at least %.1f m)", r.DistanceNm, len(r.Points), clr, want)
+	if routePolylineCrossesShore(r, lines) {
+		t.Errorf("route crosses the shore: %+v", r.Points)
+	}
+	if clr < want {
+		t.Errorf("route passes the headland at %.1f m, want at least %.1f m", clr, want)
+	}
+}
+
+// ── real shoreline: the Great Sandy Strait ────────────────────────────────
+//
+// testdata/water_route/great-sandy-strait.json.gz is OpenStreetMap
+// natural=coastline as held by the boat's offline coastline, 2026-11, for
+// square 26°S 152°E: mangrove creeks and channels in the Strait, the densest
+// narrow water on the boat's coast. Tin Can Bay to Urangan must route at every
+// margin without the search growing past what the bound allows.
+func TestRouteOverWater_GreatSandyStraitStaysFastAmongCreeks(t *testing.T) {
+	lines := loadShorelineFile(t, "testdata/water_route/great-sandy-strait.json.gz")
+	tinCanBay := shorelinePoint{-25.91, 153.00}
+	urangan := shorelinePoint{-25.29, 152.91}
+	for _, margin := range []float64{3, 20, 50} {
+		start := time.Now()
+		r, err := routeOverWater(context.Background(), tinCanBay, urangan, lines, margin)
+		took := time.Since(start)
+		if err != nil {
+			t.Fatalf("margin %.0f: %v", margin, err)
+		}
+		t.Logf("margin %.0f: %.2f nm routed, %.2f straight, %d points, %v", margin, r.DistanceNm, r.StraightLineNm, len(r.Points), took)
+		if r.DistanceNm < 36 || r.DistanceNm > 41 {
+			t.Errorf("margin %.0f: routed %.2f nm, want 36-41", margin, r.DistanceNm)
+		}
+		if routePolylineCrossesShore(r, lines) {
+			t.Errorf("margin %.0f: route crosses the shoreline", margin)
+		}
+		if took > 3*time.Second {
+			t.Errorf("margin %.0f: took %v", margin, took)
+		}
+	}
+}

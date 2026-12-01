@@ -169,8 +169,10 @@ the chart.
 
 - **What it says:** The distance by water, the straight-line distance beside it
   for comparison, the course of the longest leg, each leg, and the bends it rounds.
-- **Clearance:** The route keeps about 90 m (0.05 nm) off the charted shore. A
-  gap between islands narrower than that counts as closed.
+- **Clearance:** In open water the route keeps about 90 m (0.05 nm) off the
+  charted shore. In a narrow river, creek or canal it runs down the middle
+  instead, so it can use water down to about 23 m wide. Anything narrower
+  counts as closed, and Mate says so when it can't find a way through.
 - **A place on the shore:** A town, jetty or marina is often charted a few
   metres inland. A marina up a river can sit further back, because the charts
   close the river mouth, and an island's marked point sits in its middle. Mate
