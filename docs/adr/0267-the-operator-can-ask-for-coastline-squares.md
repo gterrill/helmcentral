@@ -41,8 +41,9 @@ and the worker downloads them ahead of the top-up around the boat.
 - `POST /api/offline-coastline/request` stores a request. With `dry_run` it
   counts what it would do and stores nothing, so the confirm can state how many
   all-land squares it will skip before the operator agrees.
-  `POST /api/offline-coastline/remove` deletes held squares. Both are admin
-  tier, like Update and Clear.
+  `POST /api/offline-coastline/remove` deletes held squares. It has no dry
+  run, and it refuses a body that sets `dry_run` rather than ignore the flag
+  and delete. Both are admin tier, like Update and Clear.
 - One request adds at most 100 squares, counting only the ones to download.
   Held squares, all-land squares and squares already waiting do not count. The
   server refuses the whole request over the cap and stores nothing.

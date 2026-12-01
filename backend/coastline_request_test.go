@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -402,6 +404,40 @@ func TestCoastlineRequestHandlers_StatusCodes(t *testing.T) {
 	h.setEnabled(false)
 	if rec := call(requestOfflineCoastlineHandler, `{"squares":["-31,160"]}`); rec.Code != http.StatusConflict {
 		t.Errorf("off: %d", rec.Code)
+	}
+}
+
+func TestCoastlineRemoveHandler_RefusesADryRun(t *testing.T) {
+	h := newCoastlineHarness(t)
+	far := farSquares(t, h)
+	if err := h.store.SaveSquareAsOf(far[0], nil, h.now, coastlineTestDataAsOf); err != nil {
+		t.Fatal(err)
+	}
+	prev := globalCoastlineManager
+	globalCoastlineManager = h.m
+	t.Cleanup(func() { globalCoastlineManager = prev })
+	e := echo.New()
+	body := fmt.Sprintf(`{"squares":[%q],"dry_run":true}`, fmt.Sprintf("%d,%d", far[0].Lat, far[0].Lon))
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	ctx := e.NewContext(req, rec)
+	if err := removeOfflineCoastlineSquaresHandler(ctx); err != nil {
+		e.HTTPErrorHandler(err, ctx)
+	}
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d %s", rec.Code, rec.Body)
+	}
+	var out map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out["error"] == "" {
+		t.Errorf("body %s %v", rec.Body, err)
+	}
+	_, ok, err := h.store.Record(far[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Error("a dry run removed the square")
 	}
 }
 
