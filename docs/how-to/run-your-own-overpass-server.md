@@ -12,7 +12,7 @@ weighs the benefit against the cost.
 You need three things:
 
 - **A home server:** One that runs Docker apps (these steps use ZimaOS).
-- **Disk space:** Tens of gigabytes free for a whole country. See [How much
+- **Disk space:** About 15 GB free for all of Australia. See [How much
   disk it needs](#how-much-disk-it-needs).
 - **Internet:** A connection for the first import, then for a few minutes
   once a day to apply the map's updates.
@@ -76,14 +76,19 @@ coast in them.
 
 ## How much disk it needs
 
-Keeping element timestamps makes the database bigger than one without them.
-The Overpass documentation says a database without them is the smallest kind.
-It doesn't say by how much, and the only sizes it gives are for the whole
-world. The Queensland coast alone, cropped, took about 4.4 GB with timestamps.
-All of Australia is roughly four to five times that much map data, so expect
-about 20 GB. That's an estimate, not a measured figure. The import also needs
-room for the downloaded extract and a converted copy of it while it runs,
-about three times the download. Leave room beyond your estimate, and look at the size of the `db` folder once the import
+Here's one measured import, all of Australia with element timestamps, in
+November 2026:
+
+- **Download:** about 1 GB. The import deletes it once it's converted.
+- **Converted copy during the import:** about 1.9 GB. The import deletes it
+  when it finishes.
+- **Finished database:** 9.1 GB, about nine times the download.
+- **Time:** about 2 hours 15 minutes on one processor core.
+
+The database size goes with the size of the download, not the size of the
+country. Allow about 15 times the download free before you start, which is
+15 GB for Australia. That covers the finished database, the converted copy
+and some room to spare. Look at the size of the `db` folder once the import
 finishes so you know your own figure. The daily updates grow it slowly after
 that.
 
@@ -116,7 +121,8 @@ imported. The server has to import again, with both set:
    import. The server doesn't answer until the import finishes, so lookups and
    the weekly check wait until then.
 
-Check that the disk has room for the larger database before you start.
+Check that the disk has room before you start. [How much disk it
+needs](#how-much-disk-it-needs) has the figures.
 
 If the stale-data message comes back on a server you've already re-imported,
 the server isn't applying its updates. Check that `OVERPASS_DIFF_URL` is set to
