@@ -105,6 +105,7 @@ func clearOfflineCoastlineHandler(c echo.Context) error {
 type coastlineSquaresBody struct {
 	Squares []string `json:"squares"`
 	// DryRun asks what a request would do (counts only) and stores nothing.
+	// Remove has no dry run and refuses a body that sets it with a 400.
 	DryRun bool `json:"dry_run,omitempty"`
 }
 
@@ -172,9 +173,12 @@ func removeOfflineCoastlineSquaresHandler(c echo.Context) error {
 	if globalCoastlineManager == nil {
 		return coastlineUnavailable(c)
 	}
-	_, squares, err := bindCoastlineSquares(c)
+	body, squares, err := bindCoastlineSquares(c)
 	if err != nil {
 		return err
+	}
+	if body.DryRun {
+		return badCoastlineBody("Remove has no dry run. Leave dry_run out to remove the squares.")
 	}
 	n, err := globalCoastlineManager.Remove(squares)
 	if err != nil {
