@@ -11,6 +11,22 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-02
+
+### Breaking
+
+- **Import your own Overpass server again if it was cropped to a box, and
+  refresh the coastline beyond the old edge.** The Overpass server app file
+  now imports the whole region. With a crop, nothing warned you when the boat
+  sailed past its edge: place names and Mate found nothing there, and the
+  offline coastline saved those squares as open water. What to do:
+  - If your server imports the whole region, or you never cruise near its
+    edge, nothing.
+  - Otherwise, import it again with the new file, then remove the coastline
+    squares beyond the old edge and download them again. [Run your own
+    Overpass server](docs/how-to/run-your-own-overpass-server.md) has the
+    steps.
+
 ### Added
 
 - **Helmcentral can now run the hot water heater for you.** It switches the
@@ -28,18 +44,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   it on for their token in Settings > Outside assistants. See
   [Hot water](docs/features/hot-water.md).
 
-### Changed
-
-- **The Overpass server app file now imports the whole region, not a cropped
-  box.** With a crop, nothing warned you when the boat sailed past its edge.
-  Place names and Mate found nothing there, and the offline coastline saved
-  those squares as open water. If your own server is cropped and you cruise
-  near its edge, import it again with the new file, then remove the coastline
-  squares beyond the old edge and download them again. [Run your own Overpass
-  server](docs/how-to/run-your-own-overpass-server.md) has the steps.
-
 ### Fixed
 
+- **A refused collision profile stays on your SignalK displays while it
+  stands.** Helmcentral cleared its own Collision Profile Not Changed alarm
+  from SignalK moments after raising it, so a plotter or buzzer listening on
+  SignalK lost it. It now stays until the problem clears.
 - **Passage distances now route through narrow rivers and channels, such as
   the Coomera River.** A berth up a river could be told there was no way
   through to open water, even though boats use it every day. Rivers, canals and
@@ -4318,7 +4328,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - Everything on a dashboard page is called a tile.
 
-[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.69.0...HEAD
+[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/gterrill/helmcentral/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/gterrill/helmcentral/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/gterrill/helmcentral/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/gterrill/helmcentral/compare/v0.66.0...v0.67.0
