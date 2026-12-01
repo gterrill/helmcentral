@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -165,7 +166,7 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := vesselRoles{HouseBank: f.bank, Generator: f.gen, GeneratorACInstance: "5"}
-	if roles != want {
+	if !reflect.DeepEqual(roles, want) {
 		t.Errorf("roles = %+v, want %+v (no alternator, charger, inverter or readout item existed to choose)", roles, want)
 	}
 

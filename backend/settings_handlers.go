@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -523,7 +524,7 @@ func normalInputsChangedBySave(current, next settingsPayload) bool {
 	if current.Roles != nil {
 		before = *current.Roles
 	}
-	return normalRolesRead(before) != normalRolesRead(*next.Roles)
+	return !reflect.DeepEqual(normalRolesRead(before), normalRolesRead(*next.Roles))
 }
 
 // normalRolesRead is the roles the learned normal is made from: the house bank and
@@ -614,6 +615,17 @@ func validateSettingsChange(current, next settingsPayload) *settingsValidationEr
 		}
 		if invalid := validateVesselRoles(*next.Roles, items, current.Roles); invalid != nil {
 			return invalid
+		}
+		// A relay being chosen must take commands. An unchanged one is not
+		// asked again, so an unreachable server does not block other saves.
+		if relay := next.Roles.HotWaterRelay; relay != "" && (current.Roles == nil || current.Roles.HotWaterRelay != relay) {
+			writable, err := hotWaterRelayCheck(relay)
+			if err != nil {
+				return &settingsValidationError{Field: "roles.hot_water_relay", Message: "Couldn't check that switch with SignalK: " + err.Error()}
+			}
+			if !writable {
+				return &settingsValidationError{Field: "roles.hot_water_relay", Message: "SignalK doesn't accept commands for that switch, so Helmcentral can't switch the heater with it."}
+			}
 		}
 	}
 

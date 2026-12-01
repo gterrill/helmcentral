@@ -303,6 +303,9 @@ func busNotificationEvent(kind string, status alarmStatus) alarmEvent {
 // the right way round: a missed duplicate beats a self-inflicted alarm loop.
 func ownedNotificationPaths() map[string]bool {
 	owned := map[string]bool{watchdogPath: true, collisionProfilePath: true}
+	for _, path := range globalHotWater.ownedPaths() {
+		owned[path] = true
+	}
 	for _, rule := range listAlarmRules() {
 		owned[notificationsRoot+"."+strings.TrimPrefix(rule.Path, notificationsRoot+".")] = true
 	}

@@ -304,6 +304,14 @@ func main() {
 	}
 	globalChargerInputMarks = chargerMarks
 
+	// The hot water heater's state, settings and log, in the same file. The
+	// controller does nothing until the operator chooses its relay in Roles.
+	hotWater, err := newHotWaterStore(helmcentralDBPath())
+	if err != nil {
+		log.Fatalf("failed to open the hot water store: %v", err)
+	}
+	globalHotWater.store = hotWater
+
 	// Offline coastline (ADR 0203): the coverage squares Mate's shelter
 	// estimate reads, in the same file. The worker starts with the others
 	// below and does nothing while the switch is off.
@@ -802,6 +810,7 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, profileRoutes()...)
 	routes = append(routes, czoneRoutes()...)
 	routes = append(routes, generatorRoutes()...)
+	routes = append(routes, hotWaterRoutes()...)
 	routes = append(routes, autopilotRoutes()...)
 	routes = append(routes, mapRoutes(tileFetchClient)...)
 	routes = append(routes, assistantRoutes()...)
