@@ -33,7 +33,7 @@ func TestHotWaterStateRoundTrip(t *testing.T) {
 	s := newTestHotWaterStore(t)
 	at := time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC)
 	st := hwState{
-		Mode: hwModeOff, ModeSource: "outside", OverrideUntil: at.Add(time.Hour), OffSawLow: true, OffOnShore: true,
+		Mode: hwModeOff, ModeSource: "outside", OverrideUntil: at.Add(time.Hour), OverrideMinutes: 120, OffSawLow: true, OffOnShore: true,
 		LastAutoOff: at, MorningDate: "2026-12-01", MorningEnd: at.Add(time.Hour),
 	}
 	w := hwWriteRecord{Want: true, At: at, BackoffUntil: at.Add(time.Minute), BackoffDelay: time.Minute}
@@ -104,5 +104,29 @@ func TestHotWaterSettingsValidateAndRoundTrip(t *testing.T) {
 		if f, _ := bad.validate(); f != field {
 			t.Fatalf("%s: validate named %q", field, f)
 		}
+	}
+}
+
+func TestHotWaterStoreAddsOverrideMinutesToAnOlderTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hw.sqlite")
+	s, err := newHotWaterStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`ALTER TABLE hot_water_state DROP COLUMN override_minutes`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = newHotWaterStore(path)
+	if err != nil {
+		t.Fatalf("reopen an older table: %v", err)
+	}
+	defer s.Close()
+	if err := s.saveState(hwSaved{Mode: hwModeOn, OverrideUntil: 100, OverrideMinutes: 60}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.loadState()
+	if err != nil || got.OverrideMinutes != 60 {
+		t.Fatalf("got %+v %v", got, err)
 	}
 }

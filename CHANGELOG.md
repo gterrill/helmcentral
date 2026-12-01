@@ -11,6 +11,17 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Added
+
+- **Helmcentral can now run the hot water heater for you.** It switches the
+  heater on while shore power is on and when the batteries are charging with
+  power to spare, runs it for an hour each morning, and cuts it off if the house
+  bank falls to the floor. The Hot Water tile shows whether it's on and why, and
+  has **1 h**, **2 h**, **Off** and **Auto** buttons. Nothing happens until you
+  choose the heater's relay and the solar chargers to watch under Settings >
+  SignalK > Roles. Every time and limit is under Settings > Hot water. See
+  [Hot water](docs/features/hot-water.md).
+
 ### Changed
 
 - **The Overpass server app file now imports the whole region, not a cropped

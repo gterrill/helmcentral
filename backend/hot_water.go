@@ -623,10 +623,16 @@ func (c *hotWaterController) ownedPaths() []string {
 
 // ----- operator requests -----
 
+// hotWaterManualMaxMinutes is the longest a press of On may run. The
+// manual-On setting and the press itself both check against it; the frontend
+// repeats it as MANUAL_MAX_MINUTES in lib/hot-water.ts.
+const hotWaterManualMaxMinutes = 480
+
 var errHotWaterNotSetUp = errors.New("Choose the hot water heater relay under Settings > SignalK > Roles first.")
 
-// setMode is a press of On, Off or Auto.
-func (c *hotWaterController) setMode(mode string, now time.Time) error {
+// setMode is a press of On, Off or Auto. For On, minutes is how long it runs;
+// 0 means the manual-On setting.
+func (c *hotWaterController) setMode(mode string, minutes int, now time.Time) error {
 	if c == nil || c.store == nil {
 		return errors.New("The hot water heater isn't available.")
 	}
@@ -640,7 +646,11 @@ func (c *hotWaterController) setMode(mode string, now time.Time) error {
 	if c.lastAt.IsZero() || c.last.Inactive {
 		return errHotWaterNotSetUp
 	}
-	st, ev := applyHotWaterMode(c.st, mode, c.last, c.cfg, now)
+	cfg := c.cfg
+	if mode == hwModeOn && minutes > 0 {
+		cfg.ManualRun = time.Duration(minutes) * time.Minute
+	}
+	st, ev := applyHotWaterMode(c.st, mode, c.last, cfg, now)
 	c.st = st
 	c.event(now, ev.Kind, ev.Text)
 	c.persistLocked()
@@ -664,16 +674,18 @@ type hotWaterStatus struct {
 	// can't be read).
 	State string `json:"state"`
 	// Want is whether the rules want the relay on right now.
-	Want          bool            `json:"want"`
-	Reason        string          `json:"reason"`
-	Text          string          `json:"text"`
-	Mode          string          `json:"mode"`
-	ModeSource    string          `json:"mode_source,omitempty"`
-	OverrideUntil *time.Time      `json:"override_until"`
-	OnShore       bool            `json:"on_shore"`
-	Pending       bool            `json:"pending"`
-	Problems      []hwProblem     `json:"problems"`
-	Events        []hotWaterEvent `json:"events"`
+	Want          bool       `json:"want"`
+	Reason        string     `json:"reason"`
+	Text          string     `json:"text"`
+	Mode          string     `json:"mode"`
+	ModeSource    string     `json:"mode_source,omitempty"`
+	OverrideUntil *time.Time `json:"override_until"`
+	// OverrideMinutes is the length of the manual On, 0 when none is running.
+	OverrideMinutes int             `json:"override_minutes"`
+	OnShore         bool            `json:"on_shore"`
+	Pending         bool            `json:"pending"`
+	Problems        []hwProblem     `json:"problems"`
+	Events          []hotWaterEvent `json:"events"`
 }
 
 func (c *hotWaterController) status() (hotWaterStatus, error) {
@@ -700,6 +712,7 @@ func (c *hotWaterController) status() (hotWaterStatus, error) {
 	if out.Mode == hwModeOn && !c.st.OverrideUntil.IsZero() {
 		u := c.st.OverrideUntil
 		out.OverrideUntil = &u
+		out.OverrideMinutes = c.st.OverrideMinutes
 	}
 	out.OnShore = d.Shore
 	out.Pending = c.pending != nil
@@ -734,7 +747,8 @@ func getHotWaterHandler(c echo.Context) error {
 
 func putHotWaterModeHandler(c echo.Context) error {
 	var req struct {
-		Mode string `json:"mode"`
+		Mode    string `json:"mode"`
+		Minutes *int   `json:"minutes"`
 	}
 	dec := json.NewDecoder(c.Request().Body)
 	dec.DisallowUnknownFields()
@@ -746,7 +760,15 @@ func putHotWaterModeHandler(c echo.Context) error {
 	default:
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": "mode", "error": "The mode must be on, off or auto."})
 	}
-	if err := globalHotWater.setMode(req.Mode, time.Now().UTC()); err != nil {
+	minutes := 0
+	if req.Minutes != nil {
+		// The same range the manual-On setting allows.
+		if req.Mode != hwModeOn || *req.Minutes < 1 || *req.Minutes > hotWaterManualMaxMinutes {
+			return c.JSON(http.StatusBadRequest, map[string]string{"field": "minutes", "error": fmt.Sprintf("A press of On must run 1 to %d minutes, and only On takes a time.", hotWaterManualMaxMinutes)})
+		}
+		minutes = *req.Minutes
+	}
+	if err := globalHotWater.setMode(req.Mode, minutes, time.Now().UTC()); err != nil {
 		if errors.Is(err, errHotWaterNotSetUp) {
 			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}

@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-01). Backend only: nothing the operator sees changes yet. The
-tile, the Settings section, the help page and the CHANGELOG entry arrive in the
-next change, and Mate's read-only tool after that.
+Accepted (2026-12-01). The tile (1 h, 2 h, Off and Auto), the Roles fields, the
+Settings section and the help page are built on this. Mate's read-only tool
+comes after them.
 
 ## Context
 
@@ -123,10 +123,12 @@ recent events), `PUT /api/hot-water/mode` (`on`, `off`, `auto`), and
 
 ## Consequences
 
-- A boat with no relay chosen sees nothing change. The tile, when it lands,
-  says "Not set up".
+- A boat with no relay chosen sees nothing change. The tile says "Not set up".
 - A marginal solar day can cycle the heater about every half hour, bounded by the
   rest period. The log shows it, and the times are settings.
+- A press of On on the tile carries its own length, 1 h or 2 h, which the
+  server accepts from one minute to eight hours. A press with no length, and a
+  relay switched on outside Helmcentral, run for the manual-On setting.
 - A relay switched by hand is believed. The heater doesn't undo it, and the next
   morning's run or Auto takes it back.
 - Before Helmcentral has seen a position fix, the boat's clock is UTC, and so is

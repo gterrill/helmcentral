@@ -117,7 +117,12 @@ function passageLimitsEqual(a: PassageLimitsDraft, b: PassageLimitsDraft): boole
 
 function rolesEqual(a: VesselRoles | null, b: VesselRoles | null): boolean {
   if (a === null || b === null) return a === b
-  return (Object.keys(emptyVesselRoles) as Array<keyof VesselRoles>).every((key) => a[key] === b[key])
+  return (Object.keys(emptyVesselRoles) as Array<keyof VesselRoles>).every((key) => {
+    const x = a[key]
+    const y = b[key]
+    // A list of chosen ids is a set: the order they were ticked in is no edit.
+    return Array.isArray(x) && Array.isArray(y) ? x.length === y.length && x.every((v) => y.includes(v)) : x === y
+  })
 }
 
 function normalizeModelPatterns(values: string[] | undefined): string[] {
@@ -443,7 +448,8 @@ export function hydrateDraftFromSettings(settings: SettingsPayload): RegularSett
     if (value !== undefined) draft[field.key] = value
   }
 
-  if (settings.roles) draft.roles = { ...emptyVesselRoles, ...settings.roles }
+  // The server sends no list when none are chosen.
+  if (settings.roles) draft.roles = { ...emptyVesselRoles, ...settings.roles, solar_chargers_to_watch: settings.roles.solar_chargers_to_watch ?? [] }
 
   return draft as RegularSettingsDraft
 }

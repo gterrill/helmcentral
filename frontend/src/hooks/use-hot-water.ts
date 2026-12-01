@@ -1,0 +1,134 @@
+import { useEffect, useRef } from 'react'
+
+import { apiRequest, setQueryData, useApiQuery } from '@/lib/api-query'
+import type { HotWaterSettings, HotWaterStatus } from '@/lib/hot-water'
+import { useSelection } from '@/lib/selection'
+import { onTelemetryTestReset } from '@/lib/test-reset'
+
+const STATUS_PATH = '/api/hot-water'
+const SETTINGS_PATH = '/api/hot-water/settings'
+const POLL_MS = 5_000
+
+/** A press of the tile: the key is also what the pressed button shows as pending. */
+export type HotWaterPress = '1h' | '2h' | 'off' | 'auto'
+
+const PRESS_BODY: Record<HotWaterPress, { mode: 'on' | 'off' | 'auto'; minutes?: number }> = {
+  '1h': { mode: 'on', minutes: 60 },
+  '2h': { mode: 'on', minutes: 120 },
+  off: { mode: 'off' },
+  auto: { mode: 'auto' },
+}
+
+// ── the controls ─────────────────────────────────────────────────────────────
+//
+// As the autopilot's (hooks/use-autopilot.ts): the press in flight and the last
+// error belong to the heater, not to one tile, so a tile on the dashboard and
+// one on the wall agree about them. The tile shows what the server last said,
+// never what a press asked for: the PUT answers with the new status, which is
+// the confirmation, and a failed press changes nothing on screen.
+
+interface Controls {
+  pending: HotWaterPress | null
+  error: string | null
+  /** When the error was set, so only a poll that began after it can clear it. */
+  errorAt: number
+}
+
+const NO_CONTROLS: Controls = { pending: null, error: null, errorAt: 0 }
+let controls = NO_CONTROLS
+const listeners = new Set<() => void>()
+
+function setControls(patch: Partial<Controls>): void {
+  controls = { ...controls, ...patch }
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+const getControls = () => controls
+
+onTelemetryTestReset(() => {
+  controls = NO_CONTROLS
+})
+
+/** How long a press may wait for the server before the tile gives up on it. */
+export const PRESS_TIMEOUT_MS = 15_000
+
+async function press(which: HotWaterPress): Promise<void> {
+  if (controls.pending !== null) return
+  setControls({ pending: which, error: null })
+  const abort = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      abort.abort()
+      reject(new Error("The hot water heater didn't answer. Check the heater, then press again."))
+    }, PRESS_TIMEOUT_MS)
+  })
+  try {
+    const status = await Promise.race([
+      apiRequest<HotWaterStatus>('/api/hot-water/mode', { method: 'PUT', json: PRESS_BODY[which], signal: abort.signal }),
+      timedOut,
+    ])
+    setQueryData<HotWaterStatus>([STATUS_PATH], status)
+    setControls({ pending: null })
+  } catch (err) {
+    setControls({ pending: null, error: err instanceof Error ? err.message : 'The hot water heater did not answer.', errorAt: Date.now() })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * The heater's status and its controls. The status is polled; nothing here
+ * flips before the server has answered.
+ */
+export function useHotWater(enabled = true) {
+  const { data, error, isLoading, isFetching } = useApiQuery<HotWaterStatus>({
+    queryKey: [STATUS_PATH],
+    path: STATUS_PATH,
+    enabled,
+    refetchInterval: POLL_MS,
+    pauseWhenHidden: true,
+    trackFetching: true,
+  })
+  const state = useSelection({ subscribe, getSnapshot: getControls })
+
+  // A press error stays until a status poll that began after it succeeds: the
+  // tile has then heard from the server again.
+  const fetchStarted = useRef(0)
+  const wasFetching = useRef(false)
+  useEffect(() => {
+    if (isFetching && !wasFetching.current) fetchStarted.current = Date.now()
+    if (!isFetching && wasFetching.current && !error && data !== undefined
+      && controls.error !== null && fetchStarted.current >= controls.errorAt) {
+      setControls({ error: null })
+    }
+    wasFetching.current = isFetching
+  }, [isFetching, error, data])
+
+  return {
+    status: data ?? null,
+    loading: isLoading,
+    loadError: error?.message ?? null,
+    pending: state.pending,
+    pressError: state.error,
+    press,
+  }
+}
+
+// ── settings ─────────────────────────────────────────────────────────────────
+
+export async function saveHotWaterSettings(settings: HotWaterSettings): Promise<HotWaterSettings> {
+  const saved = await apiRequest<HotWaterSettings>(SETTINGS_PATH, { method: 'PUT', json: settings })
+  setQueryData<HotWaterSettings>([SETTINGS_PATH], saved)
+  return saved
+}
+
+export function useHotWaterSettings() {
+  const { data, error } = useApiQuery<HotWaterSettings>({ queryKey: [SETTINGS_PATH], path: SETTINGS_PATH })
+  return { settings: data ?? null, error: error?.message ?? null }
+}

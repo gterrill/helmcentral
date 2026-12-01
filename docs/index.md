@@ -43,6 +43,9 @@ Helmcentral suits your boat.
 - [Offline coastline](features/offline-coastline.md): charted coastline and
   reefs for the waters around the boat, stored aboard. Mate uses it to judge
   anchorage shelter without an internet connection.
+- [Hot water](features/hot-water.md): the hot water heater runs on shore power
+  and spare charge, with a morning run, a floor that protects the house bank,
+  and 1 h, 2 h, Off and Auto buttons on its tile.
 - [Documents](features/documents.md): a searchable library for manuals,
   receipts and logs. Once Mate reads a scan or a photo, it adds the text, a
   summary and tags. There's no Documents tile for the dashboard yet.

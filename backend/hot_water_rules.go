@@ -129,6 +129,9 @@ type hwState struct {
 	Mode          string
 	ModeSource    string // "operator" or "outside"
 	OverrideUntil time.Time
+	// OverrideMinutes is the length asked for when the manual On began, so the
+	// tile can say which button it was after a reload.
+	OverrideMinutes int
 	// OffSawLow and OffOnShore belong to a manual Off. OffOnShore says it was
 	// pressed on shore. OffSawLow says the schedule has been seen not wanting
 	// the heater since the press, so its next want is the edge that ends the
@@ -321,7 +324,7 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 		}
 		s.ModeSource = "outside"
 		if in.Relay.On {
-			s.Mode, s.OverrideUntil = hwModeOn, now.Add(cfg.ManualRun)
+			s.Mode, s.OverrideUntil, s.OverrideMinutes = hwModeOn, now.Add(cfg.ManualRun), int(cfg.ManualRun/time.Minute)
 			d.Events = append(d.Events, hwEvent{"outside", "The heater was switched on outside Helmcentral. It stays on for " + hwDuration(cfg.ManualRun) + "."})
 		} else {
 			s.Mode, s.OverrideUntil = hwModeOff, time.Time{}
@@ -533,7 +536,7 @@ func applyHotWaterMode(st hwState, mode string, last hwDecision, cfg hwConfig, n
 	st.ModeSource = "operator"
 	switch mode {
 	case hwModeOn:
-		st.Mode, st.OverrideUntil = hwModeOn, now.Add(cfg.ManualRun)
+		st.Mode, st.OverrideUntil, st.OverrideMinutes = hwModeOn, now.Add(cfg.ManualRun), int(cfg.ManualRun/time.Minute)
 		st.OffSawLow, st.OffOnShore = false, false
 		return st, hwEvent{"manual_on", "Switched on by hand for " + hwDuration(cfg.ManualRun) + "."}
 	case hwModeOff:
