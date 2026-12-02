@@ -323,6 +323,11 @@ func vesselDiscovery(snapshot *signalKSnapshot, vessel vesselView, items []sourc
 
 	groups := make([]discoveryGroup, 0, len(sourceGroupOrder)+1)
 	for _, group := range sourceGroupOrder {
+		// Switches are never listed here: a CZone bus carries dozens. The hot
+		// water setup offers them, where the heater role asks for one.
+		if group == sourceSwitch {
+			continue
+		}
 		// An instance is offered only when it carries its kind's signature,
 		// now or in the record; an instance an item owns is always
 		// listed, with a verdict on whether it carries the signature.

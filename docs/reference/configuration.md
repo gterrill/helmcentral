@@ -298,10 +298,11 @@ logs the count, so pushes don't fail silently. Back up
 Which equipment item plays each single-choice part is chosen under **Settings →
 SignalK → Roles** and kept in the `roles:` block of `settings.yaml`. Each value
 is an equipment item's id, except the generator AC input, which is the AC
-circuit's instance id, and the two hot water roles, which name a switch and
-solar chargers rather than equipment items. The two hot water roles are kept
-here but chosen under **Settings → Hot water**, or with **Set up** on the Hot
-Water tile, and saving the Roles page leaves them as they were.
+circuit's instance id, and the solar chargers to watch, which are a list of
+charger ids. The two hot water roles, the heater's switch item and the solar
+chargers, are kept here but chosen under **Settings → Hot water**, or with
+**Set up** on the Hot Water tile, and saving the Roles page leaves them as they
+were.
 
 | Key | Takes | Optional |
 | --- | --- | --- |
@@ -312,7 +313,7 @@ Water tile, and saving the Roles page leaves them as they were.
 | `inverter` | inverter item | yes |
 | `generator` | generator item | yes |
 | `generator_ac_instance` | AC circuit instance id | yes |
-| `hot_water_relay` | the switch's state path, such as `electrical.switches.gx.gxInternalRelay2.state` (SignalK must accept commands for it) | yes |
+| `hot_water_heater` | switch item, whose source is such as `electrical.switches.gx.gxInternalRelay2` (SignalK must accept commands for it). Chosen under Settings, Hot water, not on the Roles page. An older `hot_water_relay` path is ignored | yes |
 | `solar_chargers_to_watch` | a list of GX solar charger ids, such as `288` (at most 12) | yes |
 
 An empty value means the question hasn't been answered. An optional role also

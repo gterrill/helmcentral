@@ -11,8 +11,8 @@ import (
 // (ADR 0187). A source is the one SignalK node an item owns, written as the
 // path of the instance, for example propulsion.port or
 // electrical.batteries.1. Only the multi-instance groups have one: engines,
-// batteries, alternators, solar controllers, tanks, generators, chargers and
-// inverters. The group a source belongs to is what the rest of the backend
+// batteries, alternators, solar controllers, tanks, generators, chargers,
+// inverters and switches. The group a source belongs to is what the rest of the backend
 // calls the item's kind, so no separate kind column exists to disagree with
 // it.
 
@@ -27,13 +27,17 @@ const (
 	sourceGenerator  sourceGroup = "generator"
 	sourceCharger    sourceGroup = "charger"
 	sourceInverter   sourceGroup = "inverter"
+	// sourceSwitch is a SignalK switch, electrical.switches.<id>, whose id may
+	// hold dots. It is not listed in Discovery (a CZone bus has dozens); the
+	// hot water heater role is where one is offered (ADR 0310).
+	sourceSwitch sourceGroup = "switch"
 )
 
 // sourceGroupOrder is the order groups are listed in, in Discovery and
-// anywhere else a list of kinds is shown.
+// anywhere else a list of kinds is shown. Discovery skips sourceSwitch.
 var sourceGroupOrder = []sourceGroup{
 	sourceEngine, sourceBattery, sourceAlternator, sourceSolar,
-	sourceTank, sourceGenerator, sourceCharger, sourceInverter,
+	sourceTank, sourceGenerator, sourceCharger, sourceInverter, sourceSwitch,
 }
 
 // sourceKindNouns is how a kind is worded in a sentence to the operator. The
@@ -42,6 +46,7 @@ var sourceGroupOrder = []sourceGroup{
 var sourceKindNouns = map[sourceGroup]string{
 	sourceEngine: "engine", sourceBattery: "battery", sourceAlternator: "alternator", sourceSolar: "solar controller",
 	sourceTank: "tank", sourceGenerator: "generator", sourceCharger: "charger", sourceInverter: "inverter",
+	sourceSwitch: "switch",
 }
 
 type sourceShape struct {
@@ -49,8 +54,9 @@ type sourceShape struct {
 	re    *regexp.Regexp
 }
 
-// Instance ids are plain: letters, digits, _ and -, no dots or slashes, since
-// the id is spliced into SignalK paths.
+// Instance ids are plain: letters, digits, _ and -, no slashes, since the id is
+// spliced into SignalK paths. Only a switch's id may hold dots (gx.relay2,
+// bank.1.3), each part plain and none empty.
 var sourceShapes = []sourceShape{
 	{sourceEngine, regexp.MustCompile(`^propulsion\.([A-Za-z0-9_-]+)$`)},
 	{sourceBattery, regexp.MustCompile(`^electrical\.batteries\.([A-Za-z0-9_-]+)$`)},
@@ -60,18 +66,38 @@ var sourceShapes = []sourceShape{
 	{sourceGenerator, regexp.MustCompile(`^electrical\.generator\.([A-Za-z0-9_-]+)$`)},
 	{sourceCharger, regexp.MustCompile(`^electrical\.chargers\.([A-Za-z0-9_-]+)$`)},
 	{sourceInverter, regexp.MustCompile(`^electrical\.inverters\.([A-Za-z0-9_-]+)$`)},
+	{sourceSwitch, regexp.MustCompile(`^electrical\.switches\.([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$`)},
 }
 
 // parseSource splits a source into its group and instance. For a tank the
 // instance is "<category>.<id>" (fuel.2), the key the tank tile has always
-// used. ok is false for anything that is not one of the eight shapes.
+// used; for a switch it is the whole id after electrical.switches., dots
+// included. ok is false for anything that is not one of the nine shapes.
 func parseSource(source string) (group sourceGroup, instance string, ok bool) {
 	for _, shape := range sourceShapes {
 		if m := shape.re.FindStringSubmatch(source); m != nil {
+			// A switch's own leaves are .state and .name, so an id ending in one
+			// is a leaf of another switch, not a switch.
+			if shape.group == sourceSwitch && switchIDEndsInALeaf(m[1]) {
+				return "", "", false
+			}
 			return shape.group, m[1], true
 		}
 	}
 	return "", "", false
+}
+
+// switchIDEndsInALeaf reports whether a switch id's last segment is state or name.
+func switchIDEndsInALeaf(id string) bool {
+	last := id[strings.LastIndex(id, ".")+1:]
+	return last == "state" || last == "name"
+}
+
+// switchSourcesOverlap reports whether two switch sources are one a dotted
+// prefix of the other (bank.1 and bank.1.3). A path under the shorter one could
+// then be read as the longer switch's, so no two items may own such a pair.
+func switchSourcesOverlap(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+".") || strings.HasPrefix(b, a+".")
 }
 
 // sourcePath builds the source of an instance in a group.
@@ -93,11 +119,13 @@ func sourcePath(group sourceGroup, instance string) string {
 		return "electrical.chargers." + instance
 	case sourceInverter:
 		return "electrical.inverters." + instance
+	case sourceSwitch:
+		return "electrical.switches." + instance
 	}
 	return ""
 }
 
-// validSourceGroup reports whether g is one of the eight groups.
+// validSourceGroup reports whether g is one of the nine groups.
 func validSourceGroup(g sourceGroup) bool {
 	for _, known := range sourceGroupOrder {
 		if g == known {
@@ -107,14 +135,14 @@ func validSourceGroup(g sourceGroup) bool {
 	return false
 }
 
-// validateSource checks that a non-blank source is one of the eight shapes.
+// validateSource checks that a non-blank source is one of the nine shapes.
 // A blank source means the item owns none and is always valid.
 func validateSource(source string) error {
 	if source == "" {
 		return nil
 	}
 	if _, _, ok := parseSource(source); !ok {
-		return fmt.Errorf("%q is not a SignalK source an item can own (an engine, battery, alternator, solar controller, tank, generator, charger or inverter)", source)
+		return fmt.Errorf("%q is not a SignalK source an item can own (an engine, battery, alternator, solar controller, tank, generator, charger, inverter or switch)", source)
 	}
 	return nil
 }

@@ -37,11 +37,12 @@ type vesselRoles struct {
 	// GeneratorACInstance is the <id> in electrical.ac.<id>, the AC input that
 	// measures the generator's real power.
 	GeneratorACInstance string `yaml:"generator_ac_instance" json:"generator_ac_instance"`
-	// HotWaterRelay is the SignalK path of the switch that powers the hot
-	// water heater, electrical.switches.<...>.state. Like the generator's AC
-	// input it names no equipment item: switches are not items. Nothing acts
-	// until it is chosen, and it must accept a write (hot_water.go).
-	HotWaterRelay string `yaml:"hot_water_relay" json:"hot_water_relay"`
+	// HotWaterHeater is the switch item that powers the hot water heater. The
+	// item owns electrical.switches.<id>; the controller reads and writes its
+	// .state. Nothing acts until it is chosen, and the switch must accept a
+	// write (hot_water.go). An older block held the switch's path under
+	// hot_water_relay; that key is ignored (ADR 0310).
+	HotWaterHeater string `yaml:"hot_water_heater" json:"hot_water_heater"`
 	// SolarChargersToWatch are the GX solar chargers whose spare charge the
 	// heater's charging rule watches, each an id such as "288" or the path
 	// electrical.solar.<id>.operationMode. The alternators come from their own
@@ -49,9 +50,9 @@ type vesselRoles struct {
 	SolarChargersToWatch []string `yaml:"solar_chargers_to_watch" json:"solar_chargers_to_watch"`
 }
 
-// hotWaterRelayRe and hotWaterSourceRe are the shapes the two hot water roles
-// take. The relay path is spliced into a URL that carries a write, so each
-// segment is also checked to be a plain name.
+// hotWaterRelayRe and hotWaterSolarRe are the shapes of the heater's switch
+// path and of a watched solar charger. The relay path is spliced into a URL
+// that carries a write, so each segment is also checked to be a plain name.
 var (
 	hotWaterRelayRe = regexp.MustCompile(`^electrical\.switches\.[A-Za-z0-9_.-]+\.state$`)
 	hotWaterSolarRe = regexp.MustCompile(`^electrical\.solar\.[A-Za-z0-9_-]+\.operationMode$`)
@@ -97,6 +98,8 @@ var roleSpecs = []roleSpec{
 	{"shore_charger", "the shore charger", "Shore charger", sourceCharger, func(r *vesselRoles) *string { return &r.ShoreCharger }, true},
 	{"inverter", "the inverter", "Inverter", sourceInverter, func(r *vesselRoles) *string { return &r.Inverter }, true},
 	{"generator", "the generator", "Generator", sourceGenerator, func(r *vesselRoles) *string { return &r.Generator }, true},
+	// The heater has no "none": a boat with no heater simply doesn't set it up.
+	{"hot_water_heater", "the hot water heater", "Hot water heater", sourceSwitch, func(r *vesselRoles) *string { return &r.HotWaterHeater }, false},
 }
 
 func normalizeVesselRoles(r vesselRoles) vesselRoles {
@@ -105,7 +108,6 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 		*p = strings.TrimSpace(*p)
 	}
 	r.GeneratorACInstance = strings.TrimSpace(r.GeneratorACInstance)
-	r.HotWaterRelay = strings.TrimSpace(r.HotWaterRelay)
 	var sources []string
 	seen := map[string]bool{}
 	for _, p := range r.SolarChargersToWatch {
@@ -160,9 +162,6 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 	}
 	if r.GeneratorACInstance != "" && !alternatorInstanceIDRe.MatchString(r.GeneratorACInstance) {
 		return &settingsValidationError{Field: "roles.generator_ac_instance", Message: "the generator's AC input must be an instance id (letters, digits, _ or -)"}
-	}
-	if r.HotWaterRelay != "" && (!hotWaterRelayRe.MatchString(r.HotWaterRelay) || !plainPathSegments(r.HotWaterRelay)) {
-		return &settingsValidationError{Field: "roles.hot_water_relay", Message: "the hot water heater relay must be a switch's state path, such as electrical.switches.<name>.state"}
 	}
 	if len(r.SolarChargersToWatch) > maxSolarChargersToWatch {
 		return &settingsValidationError{Field: "roles.solar_chargers_to_watch", Message: fmt.Sprintf("choose at most %d solar chargers to watch", maxSolarChargersToWatch)}
@@ -270,8 +269,8 @@ func heaterRolesFromRaw(settings map[string]any) vesselRoles {
 	if !ok {
 		return out
 	}
-	if relay, ok := block["hot_water_relay"].(string); ok {
-		out.HotWaterRelay = relay
+	if heater, ok := block["hot_water_heater"].(string); ok {
+		out.HotWaterHeater = heater
 	}
 	if list, ok := block["solar_chargers_to_watch"].([]any); ok {
 		var chargers []string

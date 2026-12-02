@@ -206,7 +206,8 @@ func normalHouseSubjects(vessel vesselView) []normalSubject {
 func houseEquipmentIDs(vessel vesselView) []string {
 	var out []string
 	for _, spec := range roleSpecs {
-		if spec.field == "voltage_readout_battery" {
+		// Neither a display choice nor the heater's switch charges the bank.
+		if spec.field == "voltage_readout_battery" || spec.field == "hot_water_heater" {
 			continue
 		}
 		if id := vessel.RoleItems[spec.field]; id != "" {

@@ -344,18 +344,14 @@ func TestHotWaterRoutes(t *testing.T) {
 }
 
 func TestHotWaterRolesValidation(t *testing.T) {
-	good := vesselRoles{HotWaterRelay: hwTestRelay, SolarChargersToWatch: []string{"288", "electrical.solar.289.operationMode"}}
+	good := vesselRoles{SolarChargersToWatch: []string{"288", "electrical.solar.289.operationMode"}}
 	if err := validateVesselRoles(normalizeVesselRoles(good), nil, nil); err != nil {
 		t.Fatalf("good roles refused: %v", err)
 	}
 	for name, r := range map[string]vesselRoles{
-		"traversal":    {HotWaterRelay: "electrical.switches.gx..state"},
-		"dotdot":       {HotWaterRelay: "electrical.switches...x.state"},
-		"not a switch": {HotWaterRelay: "electrical.batteries.1.voltage"},
-		"bad solar":    {SolarChargersToWatch: []string{"propulsion.0.state"}},
-		"old stage":    {SolarChargersToWatch: []string{"electrical.converter.36.0.operatingState"}},
-		"too many":     {SolarChargersToWatch: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"}},
-		"slash":        {HotWaterRelay: "electrical.switches.a/b.state"},
+		"bad solar": {SolarChargersToWatch: []string{"propulsion.0.state"}},
+		"old stage": {SolarChargersToWatch: []string{"electrical.converter.36.0.operatingState"}},
+		"too many":  {SolarChargersToWatch: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"}},
 	} {
 		if err := validateVesselRoles(normalizeVesselRoles(r), nil, nil); err == nil {
 			t.Errorf("%s: accepted", name)

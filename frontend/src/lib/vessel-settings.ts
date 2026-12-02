@@ -30,9 +30,8 @@ export const OPTIONAL_ROLE_FIELDS: readonly (keyof VesselRoles)[] = [
 
 /**
  * Every role is an equipment item id except the generator's AC input (an instance
- * id), the hot water relay (a switch's state path) and the solar chargers to
- * watch (a list of solar charger ids). '' is not set; ROLE_NONE is "this boat
- * has none", and only the item roles take it.
+ * id) and the solar chargers to watch (a list of solar charger ids). '' is not
+ * set; ROLE_NONE is "this boat has none", and only the optional item roles take it.
  */
 export interface VesselRoles {
   house_bank: string
@@ -44,14 +43,14 @@ export interface VesselRoles {
   generator: string
   /** The <id> in electrical.ac.<id>: an AC meter, which no item owns. */
   generator_ac_instance: string
-  /** The path of the switch that powers the hot water heater, electrical.switches.<name>.state: not an item, so not an item id. '' is not set. Stored here but chosen in the hot water setup; a settings save ignores what it sends. */
-  hot_water_relay: string
-  /** The <id> of each GX solar charger whose spare charge the heater watches (electrical.solar.<id>); none by default. Chosen in the hot water setup, like the relay. */
+  /** The switch item that powers the hot water heater; '' is not set. Stored here but chosen in the hot water setup, not on the Roles page; a settings save ignores what it sends. */
+  hot_water_heater: string
+  /** The <id> of each GX solar charger whose spare charge the heater watches (electrical.solar.<id>); none by default. Chosen in the hot water setup, like the heater. */
   solar_chargers_to_watch: string[]
 }
 
-/** The roles that hold an equipment item id, which the item dropdowns fill. */
-export type ItemRoleField = Exclude<keyof VesselRoles, 'generator_ac_instance' | 'hot_water_relay' | 'solar_chargers_to_watch'>
+/** The roles that hold an equipment item id, which the Roles page's item dropdowns fill. The heater's switch is chosen in the hot water setup instead. */
+export type ItemRoleField = Exclude<keyof VesselRoles, 'generator_ac_instance' | 'hot_water_heater' | 'solar_chargers_to_watch'>
 
 export const emptyVesselRoles: VesselRoles = {
   house_bank: '',
@@ -62,14 +61,17 @@ export const emptyVesselRoles: VesselRoles = {
   inverter: '',
   generator: '',
   generator_ac_instance: '',
-  hot_water_relay: '',
+  hot_water_heater: '',
   solar_chargers_to_watch: [],
 }
 
 /** The kinds of source an item can own; also the `source_kind` an item reports. */
-export type SourceKind = 'engine' | 'battery' | 'alternator' | 'solar' | 'tank' | 'generator' | 'charger' | 'inverter'
+export type SourceKind = 'engine' | 'battery' | 'alternator' | 'solar' | 'tank' | 'generator' | 'charger' | 'inverter' | 'switch'
 
-export const SOURCE_KINDS: readonly SourceKind[] = ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator', 'charger', 'inverter']
+export const SOURCE_KINDS: readonly SourceKind[] = ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator', 'charger', 'inverter', 'switch']
+
+/** The kinds Discovery lists: every kind but the switch, which the boat has dozens of and which is offered only where the hot water heater asks for one. */
+export const DISCOVERY_KINDS: readonly SourceKind[] = SOURCE_KINDS.filter((kind) => kind !== 'switch')
 
 export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   engine: 'Engines',
@@ -80,6 +82,7 @@ export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   generator: 'Generators',
   charger: 'Chargers',
   inverter: 'Inverters',
+  switch: 'Switches',
 }
 
 /** The singular, for a button or a sentence: "Create engine item". */
@@ -92,6 +95,7 @@ export const SOURCE_KIND_NOUNS: Record<SourceKind, string> = {
   generator: 'generator',
   charger: 'charger',
   inverter: 'inverter',
+  switch: 'switch',
 }
 
 /** The inventory system a new item for a kind starts in; mirrors sourceSystem in the backend. */
@@ -241,11 +245,16 @@ const SOURCE_SHAPES: { kind: SourceKind; re: RegExp }[] = [
   { kind: 'generator', re: /^electrical\.generator\.[A-Za-z0-9_-]+$/ },
   { kind: 'charger', re: /^electrical\.chargers\.[A-Za-z0-9_-]+$/ },
   { kind: 'inverter', re: /^electrical\.inverters\.[A-Za-z0-9_-]+$/ },
+  // A switch's id may hold dots: gx.gxInternalRelay2, bank.1.3.
+  { kind: 'switch', re: /^electrical\.switches\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/ },
 ]
 
-/** The kind of item a source belongs to, or null for '' or anything that is not one of the eight shapes. */
+/** The kind of item a source belongs to, or null for '' or anything that is not one of the nine shapes. */
 export function sourceKindOf(source: string): SourceKind | null {
-  return SOURCE_SHAPES.find((shape) => shape.re.test(source))?.kind ?? null
+  const kind = SOURCE_SHAPES.find((shape) => shape.re.test(source))?.kind ?? null
+  // A switch id ending in state or name is a leaf of another switch (backend switchIDEndsInALeaf).
+  if (kind === 'switch' && /\.(state|name)$/.test(source)) return null
+  return kind
 }
 
 /**

@@ -117,7 +117,8 @@ export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrit
                 </optgroup>
               )
             })}
-            {draft.signalk_source !== '' && !known && <option value={draft.signalk_source}>{draft.signalk_source} · not reporting now</option>}
+            {/* Discovery never lists a switch, so a switch item's own source is shown as it is. */}
+            {draft.signalk_source !== '' && !known && <option value={draft.signalk_source}>{kind === 'switch' ? draft.signalk_source : `${draft.signalk_source} · not reporting now`}</option>}
           </select>
           {noData ? (
             <FieldDescription>Helmcentral has no data from SignalK yet, so there is nothing to pick from. Check the connection in Settings.</FieldDescription>

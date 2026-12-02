@@ -40,7 +40,7 @@ describe('Hot Water tile', () => {
   it('has no Set up button on the wall display, and says where the setting is', () => {
     render(<HotWaterTile status={status({ state: 'not_set_up', reason: 'not_set_up', text: 'Not set up' })} />)
     expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull()
-    expect(screen.getByText('Not set up. Choose the relay under Settings > Hot water.')).toBeInTheDocument()
+    expect(screen.getByText("Not set up. Choose the heater's switch under Settings > Hot water.")).toBeInTheDocument()
   })
 
   it('offers no Set up once the heater is set up', () => {

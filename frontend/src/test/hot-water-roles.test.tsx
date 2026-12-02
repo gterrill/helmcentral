@@ -19,18 +19,19 @@ beforeEach(() => {
 })
 
 describe('Settings -> SignalK -> Roles: the hot water heater', () => {
-  it('no longer holds the heater: its relay and solar chargers are set up under Settings > Hot water', async () => {
-    const draft = hydrateDraftFromSettings({ roles: { ...emptyVesselRoles, hot_water_relay: 'electrical.switches.a.state', solar_chargers_to_watch: ['288'] } as never })
+  it('no longer holds the heater: its switch item and solar chargers are set up under Settings > Hot water', async () => {
+    const draft = hydrateDraftFromSettings({ roles: { ...emptyVesselRoles, hot_water_heater: 'item-1', solar_chargers_to_watch: ['288'] } as never })
     render(
       <SettingsFormProvider>
         <SignalKRolesSection draft={draft} onChange={() => {}} />
       </SettingsFormProvider>,
     )
     expect(await screen.findByLabelText('House bank')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Hot water heater relay')).toBeNull()
+    expect(screen.queryByLabelText('Hot water heater switch')).toBeNull()
+    expect(screen.queryByLabelText('Hot water heater')).toBeNull()
     expect(screen.queryByText('Solar chargers to watch')).toBeNull()
     expect(screen.getByText(/set up under Settings > Hot water/)).toBeInTheDocument()
     // What the page held for the heater still travels, unchanged: the server drops it.
-    expect(buildRegularSettingsPatch(draft).roles?.hot_water_relay).toBe('electrical.switches.a.state')
+    expect(buildRegularSettingsPatch(draft).roles?.hot_water_heater).toBe('item-1')
   })
 })

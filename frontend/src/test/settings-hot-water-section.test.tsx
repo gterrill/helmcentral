@@ -9,7 +9,7 @@ const saveMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 
 vi.mock('@/hooks/use-hot-water', () => {
   const setup = {
-    hot_water_relay: 'electrical.switches.gx.gxInternalRelay2.state', solar_chargers_to_watch: ['288'],
+    hot_water_heater: 'item-2', heater_name: 'Immersion heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', solar_chargers_to_watch: ['288'],
     on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
     floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
   }
@@ -18,6 +18,15 @@ vi.mock('@/hooks/use-hot-water', () => {
     saveHotWaterSetup: saveMock,
   }
 })
+vi.mock('@/hooks/use-inventory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-inventory')>()),
+  useEquipment: () => ({
+    items: [
+      { id: 'item-1', name: 'Hot water heater', signalk_source: 'electrical.switches.gx.gxInternalRelay1', source_kind: 'switch' },
+      { id: 'item-2', name: 'Immersion heater', signalk_source: 'electrical.switches.gx.gxInternalRelay2', source_kind: 'switch' },
+    ],
+  }),
+}))
 vi.mock('@/hooks/use-signalk-paths', () => ({
   useSignalKPaths: () => ({
     paths: [{ path: 'electrical.switches.gx.gxInternalRelay1.state' }, { path: 'electrical.switches.gx.gxInternalRelay2.state' }],
@@ -82,9 +91,9 @@ describe('Settings -> Hot water', () => {
     expect(input('stale_after_minutes')).toHaveValue(10)
   })
 
-  it('holds the relay and the solar chargers beside the timings', () => {
+  it('holds the heater switch and the solar chargers beside the timings', () => {
     renderSection()
-    expect(screen.getByLabelText('Hot water heater relay')).toHaveValue('electrical.switches.gx.gxInternalRelay2.state')
+    expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('item-2')
     expect(screen.getByRole('checkbox', { name: 'BlueSolar port' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Solar charger 289' })).not.toBeChecked()
   })
@@ -94,7 +103,7 @@ describe('Settings -> Hot water', () => {
     expect(screen.getByTestId('dirty')).toHaveTextContent('false')
     fireEvent.change(input('floor_percent'), { target: { value: '40' } })
     fireEvent.change(input('morning_time'), { target: { value: '06:30' } })
-    fireEvent.change(screen.getByLabelText('Hot water heater relay'), { target: { value: 'electrical.switches.gx.gxInternalRelay1.state' } })
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'item-1' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'Solar charger 289' }))
     expect(screen.getByTestId('dirty')).toHaveTextContent('true')
     fireEvent.click(screen.getByText('save'))
@@ -103,7 +112,7 @@ describe('Settings -> Hot water', () => {
       floor_percent: 40,
       morning_time: '06:30',
       on_after_minutes: 5,
-      hot_water_relay: 'electrical.switches.gx.gxInternalRelay1.state',
+      hot_water_heater: 'item-1',
       solar_chargers_to_watch: ['288', '289'],
     })
     await waitFor(() => expect(screen.getByTestId('dirty')).toHaveTextContent('false'))
@@ -120,12 +129,12 @@ describe('Settings -> Hot water', () => {
   })
 
   it('shows a field the server refused under that field, and lets the next save try again', async () => {
-    saveMock.mockRejectedValueOnce(new ApiError("SignalK doesn't accept commands for that switch.", 400, undefined, { field: 'hot_water_relay', error: "SignalK doesn't accept commands for that switch." }))
+    saveMock.mockRejectedValueOnce(new ApiError("SignalK doesn't accept commands for that switch.", 400, undefined, { field: 'hot_water_heater', error: "SignalK doesn't accept commands for that switch." }))
     renderSection()
-    fireEvent.change(screen.getByLabelText('Hot water heater relay'), { target: { value: 'electrical.switches.gx.gxInternalRelay1.state' } })
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'item-1' } })
     fireEvent.click(screen.getByText('save'))
     expect(await screen.findByText("SignalK doesn't accept commands for that switch.")).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Hot water heater relay'), { target: { value: 'electrical.switches.gx.gxInternalRelay2.state' } })
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'item-2' } })
     expect(screen.queryByText("SignalK doesn't accept commands for that switch.")).toBeNull()
   })
 

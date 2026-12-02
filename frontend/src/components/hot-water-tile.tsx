@@ -87,7 +87,7 @@ export const HotWaterTile = memo(function HotWaterTile({
 }: HotWaterTileProps) {
   const notSetUp = status?.state === 'not_set_up'
   const unavailable = status?.state === 'unavailable'
-  // Nothing to press until the relay is chosen and the server has read it.
+  // Nothing to press until the heater's switch is chosen and the server has read it.
   const locked = status === null || notSetUp || unavailable || status.state === 'starting'
   // An unavailable heater can still have a readable relay, so say what it is doing.
   const stateWord = status?.state === 'on' ? 'On'
@@ -151,7 +151,7 @@ export const HotWaterTile = memo(function HotWaterTile({
               <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onOpenSetup}>Set up</Button>
             </div>
           )
-          : <p>Not set up. Choose the relay under Settings &gt; Hot water.</p>
+          : <p>Not set up. Choose the heater&apos;s switch under Settings &gt; Hot water.</p>
         )}
         {status && !notSetUp && (
           <p data-testid="hot-water-reason">{status.pending ? 'Waiting for the switch…' : status.state === 'starting' ? 'Starting…' : describe(status, timeZone)}</p>
