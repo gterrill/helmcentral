@@ -44,6 +44,27 @@ func heaterItemRefusalForDelete(c echo.Context, settingsPath, itemID string) *he
 	return nil
 }
 
+// heaterProposalRefusal refuses applying a pending Mate changeset that deletes
+// the heater's item, unless the caller is an admin. A proposal that can't be
+// read is left for the apply to report.
+func heaterProposalRefusal(c echo.Context, settingsPath string, assistant *assistantStore, id string) *heaterSaveRefusal {
+	if assistant == nil || callerIsAdmin(c, settingsPath) {
+		return nil
+	}
+	p, err := assistant.GetProposal(id)
+	if err != nil || p.Status != assistantProposalPending {
+		return nil
+	}
+	for _, op := range p.Ops {
+		if op.Type == recordTypeEquipment && op.Action == changeDelete && op.ID != "" {
+			if refusal := heaterItemRefusalForDelete(c, settingsPath, op.ID); refusal != nil {
+				return refusal
+			}
+		}
+	}
+	return nil
+}
+
 // itemSourceChange is one item's source before and after a save.
 type itemSourceChange struct {
 	ID        string
