@@ -38,11 +38,16 @@ needs to reach the boat.
    shows progress. It settles to the exact size once they're done. If even the
    estimate is over 3 MB, the menu says so before you choose. See
    [Film a passage replay](film-a-passage-replay.md) for adding signs.
-7. Choose **Copy blog embed**. The embed opens in a box, already selected.
+7. Tick or untick **Open from a map button**. It's unticked to start with, and
+   the map then sits in the post as a card. When it's ticked, the post shows a
+   single row with a map icon, the title and the dates instead. The map opens
+   over the page when a reader presses it. That suits a long post with
+   the map as an aside, or several passages in one post.
+8. Choose **Copy blog embed**. The embed opens in a box, already selected.
    Press **Copy**. If the box says to press ⌘C (Ctrl+C), the browser wouldn't
    copy for Helmcentral, which can happen over a plain `http` address. The text
    is still selected, so press the keys yourself.
-8. In your Ghost post, add an **HTML** card and paste.
+9. In your Ghost post, add an **HTML** card and paste.
 
 To look at it before it goes into a post, choose **Download embed as HTML** and
 open the saved file in a browser.
@@ -100,6 +105,14 @@ on. On a cruise or a selection, each stay between passages holds the map for a
 moment with a label such as "2 nights · Scawfell Island", using the place the
 passage before it ended at, and each passage is named as it sets sail. At the
 end the button changes to **Replay**.
+
+With **Open from a map button** ticked, readers see the map button in the post
+instead. Pressing it opens the map over the page, nearly full size, or the whole
+screen on a phone, and the replay starts straight away with no **Play** to
+press. Escape, the **×** in the corner or a tap outside the map closes it, and
+the replay pauses. Opening it again carries on from where it stopped. The map
+isn't drawn until a reader opens it. Inside the open map, a reader scrolls to zoom without holding a
+key, since there's no page behind it to scroll.
 
 With **3D** ticked, the land stands up, the sea stays flat, and the sky shows
 above the horizon. A model of your boat replaces the glow on the track. It's the

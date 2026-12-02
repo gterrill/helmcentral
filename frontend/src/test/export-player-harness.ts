@@ -43,6 +43,7 @@ export class FakeMap {
   off(evt: string, fn: (e?: unknown) => void) { this.handlers[evt] = (this.handlers[evt] ?? []).filter((h) => h !== fn) }
   fire(evt: string, arg?: unknown) { for (const fn of [...(this.handlers[evt] ?? [])]) fn(arg) }
   addControl() {}
+  resize() { this.calls.push(['resize']); this.fire('resize') }
   setProjection(p: unknown) { this.calls.push(['setProjection', p]) }
   addSource(id: string, spec: unknown) { this.sources.set(id, { setData: vi.fn(), spec }); this.calls.push(['addSource', { id, spec }]) }
   removeSource(id: string) { this.sources.delete(id) }

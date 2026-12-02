@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { saveInsetPreference } from '@/lib/passage-inset-preference'
 import { saveImageryPreference } from '@/lib/passage-imagery-preference'
+import { saveModalPreference } from '@/lib/passage-modal-preference'
 import { PassageExportMenu } from '@/components/passages/passage-export-menu'
 import type { PassageDetail, PassageStats } from '@/lib/passages'
 
@@ -49,7 +50,7 @@ function openMenu() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks(); saveImageryPreference(true); localStorage.clear()
+  vi.clearAllMocks(); saveImageryPreference(true); saveModalPreference(false); localStorage.clear()
   shotsHook.value = { shots: [], loading: false, error: null }
   insetHook.value = { view: { corner: 'top-right', zoomOffset: 0 }, loading: false, error: null }
   signsHook.value = { signs: [], loading: false, error: null }
@@ -118,6 +119,30 @@ describe('PassageExportMenu, cinematic card', () => {
     render(<PassageExportMenu kind="passage" title="Out and back" passages={[passage(TRACK)]} units="metric" />)
     openMenu()
     expect((await screen.findByRole('menuitemcheckbox', { name: '3D' })).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('offers Open from a map button, off, and makes the snippet a launcher with a dialog when on', async () => {
+    render(<PassageExportMenu kind="passage" title="Out and back" passages={[passage(TRACK)]} units="metric" />)
+    openMenu()
+    const box = await screen.findByRole('menuitemcheckbox', { name: 'Open from a map button' })
+    expect(box.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(box)
+    await vi.waitFor(() => expect(screen.getByRole('menuitemcheckbox', { name: 'Open from a map button' }).getAttribute('aria-checked')).toBe('true'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy blog embed' }))
+    const html = await embedText()
+    expect(html).toContain('id="hcp-')
+    expect(html).toMatch(/class="hcp-launch"/)
+    expect(html).toContain('<dialog')
+    expect(html).toContain('initModal(')
+  })
+
+  it('keeps the inline card when the option is off', async () => {
+    render(<PassageExportMenu kind="passage" title="Out and back" passages={[passage(TRACK)]} units="metric" />)
+    openMenu()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy blog embed' }))
+    const html = await embedText()
+    expect(html).not.toContain('<dialog')
+    expect(html).not.toMatch(/class="hcp-launch"/)
   })
 
   it('starts with 3D off when the passage map has it off', async () => {

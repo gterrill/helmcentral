@@ -27,6 +27,8 @@ export interface SignLayer {
   update(view: SignView): void
   /** Tell the layer the map's size has just been measured: cards are placed again for it. MapLibre fires 'move' before 'resize', so the move places them for the old size. */
   resized(): void
+  /** Close the full-size photo if one is open, and let go of its page-wide key handler. */
+  closePhoto(): void
 }
 
 export interface SignLayerOptions {
@@ -307,5 +309,6 @@ export function createSignLayer(o: SignLayerOptions): SignLayer {
     resized() {
       place(slots)
     },
+    closePhoto: closeDialog,
   }
 }

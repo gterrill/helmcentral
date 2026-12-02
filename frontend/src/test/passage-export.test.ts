@@ -11,6 +11,7 @@ import { VIDEO_SIZES } from '@/lib/passage-video/schedule'
 import {
   dateRangeLabel,
   combinedTitle,
+  embedSize,
   escapeHtml,
   exportablePassages,
   exportZone,
@@ -522,6 +523,71 @@ describe('generateEmbed', () => {
     const html = generateEmbed(input())
     expect(html).toContain('class="hcp hcp-idle"')
     expect(html).toContain('<button type="button" class="hcp-btn">')
+  })
+})
+
+describe('generateEmbed, opened from a map button', () => {
+  it('is the inline card, with no launcher or dialog, unless asked', () => {
+    for (const html of [generateEmbed(input()), generateEmbed(input({ modal: false }))]) {
+      expect(html).not.toContain('hcp-launch')
+      expect(html).not.toContain('<dialog')
+      expect(html).not.toContain('HcPlayer.initModal(')
+      expect(html).toContain('HcPlayer.initCard("hcp-test"')
+    }
+    expect(generateEmbed(input({ modal: false }))).toBe(generateEmbed(input()))
+  })
+
+  it('shows a launcher with the title and dates as escaped text, and a labelled dialog around the card', () => {
+    const html = generateEmbed(input({ modal: true, title: 'Trip <b>&</b> back' }))
+    expect(html).toMatch(/<button type="button" id="hcp-test-launch" class="hcp-launch">/)
+    expect(html).toContain('Trip &lt;b&gt;&amp;&lt;/b&gt; back')
+    expect(html).not.toContain('Trip <b>')
+    expect(html).toContain('14 Sep 2026')
+    expect(html).toContain('Play the passage')
+    const launcher = html.match(/<button type="button" id="hcp-test-launch"[\s\S]*?<\/button>/)?.[0] ?? ''
+    expect(launcher).toContain('<svg')
+    expect(launcher).toContain('aria-hidden="true"')
+    const dialog = html.match(/<dialog id="hcp-test-dialog" class="hcp-modal" aria-label="Passage map">([\s\S]*)<\/dialog>/)?.[1] ?? ''
+    expect(dialog).toContain('<div id="hcp-test" class="hcp hcp-idle">')
+    expect(dialog).toContain('aria-label="Close"')
+    expect(dialog).toContain('hcp-btn')
+    expect(html.indexOf('hcp-test-launch')).toBeLessThan(html.indexOf('<dialog'))
+  })
+
+  it('opens through initModal instead of initCard', () => {
+    const html = generateEmbed(input({ modal: true }))
+    expect(html).toContain('HcPlayer.initModal("hcp-test", window.maplibregl, document)')
+    expect(html).not.toContain('HcPlayer.initCard(')
+    expect(playerScript('x', true)).toContain('initModal("x"')
+  })
+
+  it('scopes the launcher and dialog styles to the card id and resets the theme', () => {
+    const html = generateEmbed(input({ modal: true, cardId: 'hcp-one' }))
+    const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    expect(css).not.toContain('HCP_ID')
+    expect(css).toContain('#hcp-one-launch')
+    expect(css).toContain('#hcp-one-dialog')
+    expect(css).toContain('#hcp-one-dialog::backdrop')
+    const selectors = css.split('}').map((r) => r.split('{')[0].trim()).filter((s) => s && !s.startsWith('@'))
+    for (const sel of selectors) for (const one of sel.split(',')) expect(one.trim()).toMatch(/^#hcp-one/)
+  })
+
+  it('keeps the page safe from a malicious title', () => {
+    const evil = '</script><img src=x onerror=alert(1)>'
+    const html = generateEmbed(input({ modal: true, title: evil }))
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain(evil)
+    expect(html.match(/<script/g)).toHaveLength(3)
+  })
+
+  it('counts the extra markup in the size', () => {
+    expect(embedSize(input({ modal: true }))).toBeGreaterThan(embedSize(input()))
+  })
+
+  it('goes in the standalone page unchanged', () => {
+    const page = generateStandalonePage(input({ modal: true }))
+    expect(page).toContain('id="hcp-test-launch"')
+    expect(page).toContain('<dialog')
   })
 })
 
