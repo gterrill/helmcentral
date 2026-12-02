@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+
+	"github.com/labstack/echo/v4"
 )
 
 // The item that holds the hot water heater role is the heater's switch, so any
@@ -12,6 +14,35 @@ import (
 // switches. It gets the check the setup endpoint gives a newly chosen switch:
 // SignalK must accept commands for it (ADR 0310). An item edit, a swap and a
 // move all end up here.
+
+const heaterAdminOnlyMessage = "This item is the hot water heater's switch, and only an admin can change or remove it."
+
+// callerIsAdmin reports whether the request may do what only an admin may. A
+// session's role is set by the auth middleware; with no role on the request the
+// boat has auth switched off, so everyone is trusted as the routes already do.
+func callerIsAdmin(c echo.Context, settingsPath string) bool {
+	if role, ok := c.Get("hc_session_role").(string); ok {
+		return role == roleAdmin
+	}
+	return resolveAuthMode(settingsPath) == authModeNone
+}
+
+// heaterItemRefusalForDelete refuses deleting the heater's item unless the
+// caller is an admin. It reads only the heater's id from the settings.
+func heaterItemRefusalForDelete(c echo.Context, settingsPath, itemID string) *heaterSaveRefusal {
+	if callerIsAdmin(c, settingsPath) {
+		return nil
+	}
+	settings, err := readSettings(settingsPath)
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		return &heaterSaveRefusal{http.StatusInternalServerError, "The settings can't be read, so Helmcentral can't tell whether this item is the hot water heater's switch. See Settings > Logs."}
+	}
+	if heaterRolesFromRaw(settings).HotWaterHeater == itemID {
+		return &heaterSaveRefusal{http.StatusForbidden, heaterAdminOnlyMessage}
+	}
+	return nil
+}
 
 // itemSourceChange is one item's source before and after a save.
 type itemSourceChange struct {
@@ -29,7 +60,11 @@ type heaterSaveRefusal struct {
 // heaterItemSaveCheck judges the changes of one equipment save. It asks
 // nothing, and reads no roles, unless a source really changes. An item that is
 // not the heater's is never judged.
-func heaterItemSaveCheck(settingsPath string, changes []itemSourceChange) *heaterSaveRefusal {
+//
+// Changing the heater is admin only, so a change to the heater item's source
+// from a session that isn't an admin is refused with a 403 before SignalK is
+// asked anything.
+func heaterItemSaveCheck(settingsPath string, admin bool, changes []itemSourceChange) *heaterSaveRefusal {
 	var moved []itemSourceChange
 	for _, ch := range changes {
 		if strings.TrimSpace(ch.OldSource) != strings.TrimSpace(ch.NewSource) {
@@ -54,6 +89,9 @@ func heaterItemSaveCheck(settingsPath string, changes []itemSourceChange) *heate
 	for _, ch := range moved {
 		if ch.ID != heater {
 			continue
+		}
+		if !admin {
+			return &heaterSaveRefusal{http.StatusForbidden, heaterAdminOnlyMessage}
 		}
 		source := strings.TrimSpace(ch.NewSource)
 		if group, _, ok := parseSource(source); !ok || group != sourceSwitch {

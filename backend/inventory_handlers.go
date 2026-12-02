@@ -467,7 +467,8 @@ func updateEquipmentHandler(c echo.Context) error {
 			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: owner.SignalKSource, NewSource: handedOver})
 		}
 	}
-	if refusal := heaterItemSaveCheck(getEnv("SETTINGS_FILE", "../settings.yaml"), changes); refusal != nil {
+	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
+	if refusal := heaterItemSaveCheck(settingsPath, callerIsAdmin(c, settingsPath), changes); refusal != nil {
 		return c.JSON(refusal.Status, map[string]string{"field": "signalk_source", "message": refusal.Message})
 	}
 
@@ -570,6 +571,9 @@ func reseedAnomalyRulesAfterItemSave(equipmentIDs ...string) {
 func deleteEquipmentHandler(c echo.Context) error {
 	id := c.Param("id")
 	deletePhotos := c.QueryParam("delete_photos") == "true"
+	if refusal := heaterItemRefusalForDelete(c, getEnv("SETTINGS_FILE", "../settings.yaml"), id); refusal != nil {
+		return c.JSON(refusal.Status, map[string]string{"error": refusal.Message})
+	}
 
 	existing, err := globalDocumentStore.GetEquipment(id)
 	if err != nil {

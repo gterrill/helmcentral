@@ -101,6 +101,12 @@ store's transaction. A swap changes two items, so both are judged: the one that
 takes the source and the one that is handed the old source. Only a save that
 really changes a source asks anything, so a rename works with SignalK down.
 
+**Only an admin changes the heater's switch through its item.** Choosing the
+heater is admin only (ADR 0309), so an item save that changes the heater item's
+source, a swap or move that touches it, and deleting it are refused with a 403
+for any other session, before SignalK is asked. Saves and deletes of other
+items, and a rename of the heater item, stay open to anyone who can write.
+
 **The heater item keeps a switch.** A save that would leave the heater item with
 a source that isn't a switch, or with none (a move that takes its switch away),
 is refused with a line saying to choose another item for the heater first. An
