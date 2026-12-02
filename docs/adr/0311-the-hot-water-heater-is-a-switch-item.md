@@ -9,6 +9,9 @@ groups, and an id that may hold dots),
 (switches are now items, and the relay leaves the roles block as a path) and
 [ADR 0309](0309-hot-water-is-set-up-in-one-place.md) (the setup carries an item
 id, and a swap or an edit of that item's source is checked).
+Amended by [ADR 0312](0312-the-czone-switches-tile-is-removed.md): the switch
+reader now lives in `signalk_switches.go`, and the CZone tile that shared it
+is gone.
 
 ## Context
 

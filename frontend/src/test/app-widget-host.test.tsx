@@ -16,7 +16,6 @@ const PAGE_WIDGETS = [
   { id: 'forecast-conditions', x: 4, y: 4, w: 4, h: 6 },
   { id: 'route', x: 8, y: 4, w: 4, h: 4 },
   { id: 'battery-power', x: 0, y: 10, w: 4, h: 6 },
-  { id: 'czone-switches', x: 4, y: 10, w: 4, h: 6 },
   { id: 'gauge:a', x: 8, y: 10, w: 4, h: 4, gauge: { path: 'a.path', label: 'Gauge A', display: 'numeric', quantity: 'raw', unit: 'raw' } },
   { id: 'gauge:b', x: 0, y: 16, w: 4, h: 4, gauge: { path: 'b.path', label: 'Gauge B', display: 'numeric', quantity: 'raw', unit: 'raw' } },
 ]
@@ -37,7 +36,6 @@ const BASE_ANSWERS: Record<string, unknown> = {
   '/api/routes/active': polls.ROUTE_ACTIVE,
   '/api/depth-trend': polls.DEPTH_TREND,
   '/api/barometer-trend': polls.BAROMETER_TREND,
-  '/api/czone/switches': polls.CZONE_SWITCHES,
   '/api/electrical/overnight': polls.OVERNIGHT,
   '/api/alarm-rules': polls.ALARM_RULES,
   '/api/dashboard-pages': PAGES,
@@ -147,7 +145,7 @@ vi.mock('@/hooks/use-dark-mode', () => ({
   useDarkMode: () => [false, vi.fn()],
 }))
 
-const TITLES = ['Depth & Tide', 'Today & Now', 'Clock', 'Current Conditions', 'Forecast Conditions', 'Route', 'Battery & Power', 'CZone', 'Gauge A', 'Gauge B']
+const TITLES = ['Depth & Tide', 'Today & Now', 'Clock', 'Current Conditions', 'Forecast Conditions', 'Route', 'Battery & Power', 'Gauge A', 'Gauge B']
 
 function rendersOf(title: string): number {
   return tileTitleSpy.mock.calls.filter(([t]) => t === title).length

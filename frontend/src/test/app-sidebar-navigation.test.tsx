@@ -160,10 +160,6 @@ vi.mock('@/hooks/use-tide-settings', () => ({
   }),
 }))
 
-vi.mock('@/hooks/use-czone-switches', () => ({
-  useCZoneSwitches: () => ({ switches: [], loading: false, pending: {}, toggleSwitch: vi.fn() }),
-}))
-
 vi.mock('@/hooks/use-depth-trend', () => ({ useDepthTrend: () => ({ points: [], since: 'window' }) }))
 
 vi.mock('@/hooks/use-app-config', () => ({
@@ -200,7 +196,6 @@ const mockDashboardPages: DashboardPage[] = [{
     { id: 'battery-power', x: 8, y: 3, w: 4, h: 14 },
     { id: 'alternator', x: 8, y: 17, w: 4, h: 6 },
     { id: 'generator', x: 8, y: 23, w: 4, h: 5 },
-    { id: 'czone-switches', x: 8, y: 28, w: 4, h: 6 },
   ],
   created_at: '',
   updated_at: '',

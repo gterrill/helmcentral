@@ -881,7 +881,7 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 		"proposal uses a picture, such as a deck's plan, say which document you chose and ask the operator to check " +
 		"it on the card; a deck plan must be a JPEG or PNG, and search_documents shows each hit's mime type, so if " +
 		"the drawing is a PDF say a page of a PDF cannot be a plan yet and ask them to upload a picture of that page. " +
-		"You can never operate the boat: the autopilot, the generator, the hot water heater, CZone switches, the anchor watch and alarm " +
+		"You can never operate the boat: the autopilot, the generator, the hot water heater, the anchor watch and alarm " +
 		"acknowledgement are not records and cannot be proposed, nor can settings, secrets or logins.\n\n")
 
 	// 2a-iv. Alarm rules (ADR 0225) - fixed wording, identical for every turn.

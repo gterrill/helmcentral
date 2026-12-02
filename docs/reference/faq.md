@@ -157,7 +157,7 @@ The boat needs an internet connection for any of these to work.
 
 **Login is off by default.** On a fresh install, anyone on the boat's network
 can use Helmcentral. That includes starting and stopping the generator and
-switching CZone circuits, if you have them. It's off so that an upgrade can
+switching the hot water heater, if you have one set up. It's off so that an upgrade can
 never lock you out of a running boat, but you should turn it on.
 
 Here's how Helmcentral keeps the boat safe:

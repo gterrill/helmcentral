@@ -50,9 +50,6 @@ vi.mock('@/hooks/use-weather-forecast', () => ({
 vi.mock('@/hooks/use-wave-forecast', () => ({
   useWaveForecast: () => ({ days: [], seaTemperatureF: null, provider: null, loading: false, error: null, refetch: vi.fn() }),
 }))
-vi.mock('@/hooks/use-czone-switches', () => ({
-  useCZoneSwitches: () => ({ switches: [], loading: false, pending: {}, toggleSwitch: vi.fn() }),
-}))
 vi.mock('@/hooks/use-depth-trend', () => ({ useDepthTrend: () => ({ points: [], since: 'window' }) }))
 vi.mock('@/hooks/use-route-activation', () => {
   const result = { status: { state: 'inactive', destination: null } }

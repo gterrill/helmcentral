@@ -252,7 +252,6 @@ const WIDGET_CONSTRAINTS: Partial<Record<BuiltinWidgetId, { minW?: number; minH?
   'nearby-vessels': { minW: 2, minH: 3 },
   'alternator': { minW: 2, minH: rowsForHeight(ALTERNATOR_TILE_H) },
   'generator': { minW: 2, minH: rowsForHeight(GENERATOR_TILE_H) },
-  'czone-switches': { minW: 2, minH: 3 },
   // Three columns: at two (112-155px) the four buttons need a row each.
   'hot-water': { minW: 3, minH: rowsForHeight(HOT_WATER_TILE_H) },
   // The control pad needs finger-sized hold-to-confirm targets (ADR 0041).

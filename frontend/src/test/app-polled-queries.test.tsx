@@ -29,7 +29,6 @@ const PAGE_WIDGETS = [
   { id: 'forecast-conditions', x: 4, y: 4, w: 4, h: 6 },
   { id: 'route', x: 8, y: 4, w: 4, h: 4 },
   { id: 'battery-power', x: 0, y: 10, w: 4, h: 6 },
-  { id: 'czone-switches', x: 4, y: 10, w: 4, h: 6 },
   { id: 'gauge:a', x: 8, y: 10, w: 4, h: 4, gauge: { path: 'a.path', label: 'Gauge A', display: 'numeric', quantity: 'raw', unit: 'raw' } },
 ]
 
@@ -49,7 +48,6 @@ const BASE_ANSWERS: Record<string, unknown> = {
   '/api/routes/active': polls.ROUTE_ACTIVE,
   '/api/depth-trend': polls.DEPTH_TREND,
   '/api/barometer-trend': polls.BAROMETER_TREND,
-  '/api/czone/switches': polls.CZONE_SWITCHES,
   '/api/electrical/overnight': polls.OVERNIGHT,
   '/api/alarm-rules': polls.ALARM_RULES,
   '/api/dashboard-pages': PAGES,
@@ -144,7 +142,7 @@ vi.mock('@/hooks/use-dark-mode', () => ({
   useDarkMode: () => [false, vi.fn()],
 }))
 
-const TITLES = ['Depth & Tide', 'Today & Now', 'Clock', 'Current Conditions', 'Forecast Conditions', 'Route', 'Battery & Power', 'CZone', 'Gauge A']
+const TITLES = ['Depth & Tide', 'Today & Now', 'Clock', 'Current Conditions', 'Forecast Conditions', 'Route', 'Battery & Power', 'Gauge A']
 
 function rendersOf(title: string): number {
   return tileTitleSpy.mock.calls.filter(([t]) => t === title).length
@@ -171,7 +169,7 @@ async function mountApp() {
 const POLLED = [
   '/api/weather-forecast', '/api/weather-today', '/api/tide-today', '/api/forecast-warnings',
   '/api/wave-forecast', '/api/upper-air', '/api/routes/active', '/api/depth-trend', '/api/barometer-trend',
-  '/api/czone/switches', '/api/electrical/overnight', '/api/alarm-rules',
+  '/api/electrical/overnight', '/api/alarm-rules',
   '/api/dashboard-pages', '/api/displays', '/api/dashboard-ribbon',
 ]
 
@@ -230,11 +228,6 @@ describe('App polled queries (ADR 0215 phase 6)', () => {
       // The barometer row polls for itself, so the tile around it (which the
       // spy counts) does not re-render.
       shows: [],
-    },
-    {
-      key: '/api/czone/switches',
-      answer: { switches: polls.CZONE_SWITCHES.switches.map((s, i) => (i === 0 ? { ...s, state: s.state === 1 ? 0 : 1 } : s)) },
-      shows: ['CZone'],
     },
     {
       key: '/api/electrical/overnight',

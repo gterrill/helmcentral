@@ -19,7 +19,7 @@ import (
 const (
 	// signalKSelfAPIPath is the v1 REST prefix every read and write of the
 	// self vessel's data model goes through. Reads default to it through
-	// SIGNALK_VESSEL_PATH; writes (czone switches, generatorPut, alarm
+	// SIGNALK_VESSEL_PATH; writes (the hot water heater's switch, generatorPut, alarm
 	// notifications) hard-code the same prefix, because a PUT to a path
 	// outside it reaches no endpoint the server serves.
 	signalKSelfAPIPath = "/signalk/v1/api/vessels/self"

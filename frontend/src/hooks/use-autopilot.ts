@@ -225,11 +225,10 @@ const clearDodge = () => send('dodge-clear', '/api/autopilot/dodge', 'DELETE')
  * itself last reported on the stream, so a failed command can't leave the
  * tile lying about whether the boat is under autopilot.
  *
- * `pending` follows use-czone-switches.ts's precedent (a set keyed by action,
- * so a tapped control disables itself until the server answers), but without
- * that hook's optimistic local-state update, which the safety requirements
- * here explicitly rule out. It is shared by every tile, as is the error, and
- * the commands are stable module functions.
+ * `pending` is a set keyed by action, so a tapped control disables itself
+ * until the server answers. There is no optimistic local-state update: the
+ * safety requirements here rule it out. It is shared by every tile, as is the
+ * error, and the commands are stable module functions.
  */
 export function useAutopilot() {
   const state = useAutopilotState()

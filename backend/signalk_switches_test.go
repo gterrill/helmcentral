@@ -68,7 +68,7 @@ func TestFetchSignalKSwitches_SurfacesBankVenusAndGxSwitches(t *testing.T) {
 	// the venus-0 leaf switch.
 	assertSwitchIDOrder(t, switches, []string{"bank.0.2", "bank.0.3", "gx.gxInternalRelay1", "venus-0"})
 
-	byID := make(map[string]czoneSwitch, len(switches))
+	byID := make(map[string]signalKSwitch, len(switches))
 	for _, sw := range switches {
 		byID[sw.ID] = sw
 	}
@@ -261,7 +261,7 @@ func TestFetchSignalKSwitches_WritableReflectsSupportsPut(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	byID := make(map[string]czoneSwitch, len(switches))
+	byID := make(map[string]signalKSwitch, len(switches))
 	for _, sw := range switches {
 		byID[sw.ID] = sw
 	}
@@ -304,7 +304,7 @@ func TestFetchSignalKSwitches_WritableDefaultsFalseWhenSupportsPutAbsent(t *test
 }
 
 // switchIDs extracts the ID field in returned order, for asserting sequence.
-func switchIDs(switches []czoneSwitch) []string {
+func switchIDs(switches []signalKSwitch) []string {
 	ids := make([]string, len(switches))
 	for i, sw := range switches {
 		ids[i] = sw.ID
@@ -312,7 +312,7 @@ func switchIDs(switches []czoneSwitch) []string {
 	return ids
 }
 
-func assertSwitchIDOrder(t *testing.T, got []czoneSwitch, want []string) {
+func assertSwitchIDOrder(t *testing.T, got []signalKSwitch, want []string) {
 	t.Helper()
 	gotIDs := switchIDs(got)
 	if len(gotIDs) != len(want) {
@@ -421,39 +421,4 @@ func TestFetchSignalKSwitches_SortsBankIDsNumerically(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	assertSwitchIDOrder(t, switches, []string{"bank.2.1", "bank.10.1"})
-}
-
-// TestValidSwitchIDRegexp_AcceptsRealWireIDs covers the ID shapes the generic
-// walk actually produces, including the hyphenated venus-*/gx shapes that
-// required loosening the regexp.
-func TestValidSwitchIDRegexp_AcceptsRealWireIDs(t *testing.T) {
-	valid := []string{"bank.0.2", "bank.10.11", "venus-0", "venus-1", "gx.gxInternalRelay1", "gx.gxInternalRelay2"}
-	for _, id := range valid {
-		if !validSwitchIDRegexp.MatchString(id) {
-			t.Errorf("expected %q to be accepted as a switch id", id)
-		}
-	}
-}
-
-// TestValidSwitchIDRegexp_RejectsTraversalAfterAllowingHyphens is the safety
-// net for loosening the regexp to permit hyphens (needed for "venus-0"):
-// confirms the wider charset did not also open a path-traversal hole. Path
-// segments must stay non-empty and alphanumeric-plus-hyphen, so a bare ".."
-// segment remains structurally impossible.
-func TestValidSwitchIDRegexp_RejectsTraversalAfterAllowingHyphens(t *testing.T) {
-	invalid := []string{
-		"../etc/passwd",
-		"a/b",
-		"..",
-		".bank",
-		"bank.",
-		"a..b",
-		"",
-		"bank.0.2/../../etc/passwd",
-	}
-	for _, id := range invalid {
-		if validSwitchIDRegexp.MatchString(id) {
-			t.Errorf("expected %q to be rejected as a switch id", id)
-		}
-	}
 }

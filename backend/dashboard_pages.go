@@ -31,7 +31,6 @@ var validDashboardWidgetIDs = map[string]bool{
 	"solar":               true,
 	"alternator":          true,
 	"generator":           true,
-	"czone-switches":      true,
 	"hot-water":           true,
 	"autopilot":           true,
 	"clock":               true,
@@ -53,6 +52,8 @@ var retiredDashboardWidgetIDs = map[string]bool{
 	"sea-state":     true,
 	// The Radar Targets tile left with the radar integration (ADR 0270).
 	"radar-targets": true,
+	// The CZone Switches tile was removed (ADR 0312).
+	"czone-switches": true,
 }
 
 const dashboardLayoutMaxCoord = 1000
@@ -469,8 +470,7 @@ var defaultDashboardLayout = []dashboardLayoutItem{
 	{ID: "solar", X: 8, Y: 15, W: 4, H: 5},
 	{ID: "alternator", X: 8, Y: 20, W: 4, H: 7},
 	{ID: "generator", X: 8, Y: 27, W: 4, H: 8},
-	{ID: "czone-switches", X: 8, Y: 35, W: 4, H: 6},
-	{ID: "hot-water", X: 8, Y: 41, W: 4, H: 4},
+	{ID: "hot-water", X: 8, Y: 35, W: 4, H: 4},
 }
 
 type dashboardPageData struct {
@@ -725,6 +725,7 @@ func stripRetiredWidgets(widgets []dashboardLayoutItem) ([]dashboardLayoutItem, 
 	kept := make([]dashboardLayoutItem, 0, len(widgets))
 	for _, w := range widgets {
 		if retiredDashboardWidgetIDs[w.ID] {
+			log.Printf("dashboard pages: dropped the retired %q tile from a page", w.ID)
 			changed = true
 			continue
 		}
@@ -1078,6 +1079,12 @@ func createDashboardPageHandler(c echo.Context) error {
 	if body.Widgets == nil {
 		body.Widgets = []dashboardLayoutItem{}
 	}
+	// A client holding a retired tile (a tab opened before an upgrade) saves
+	// without it rather than failing the whole layout.
+	body.Widgets, _ = stripRetiredWidgets(body.Widgets)
+	if retiredDashboardWidgetIDs[body.Hero] {
+		body.Hero = ""
+	}
 
 	if msg := validateDashboardWidgets(body.Widgets, corsOwnOrigin(c.Request())); msg != "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": msg})
@@ -1174,7 +1181,13 @@ func patchDashboardPageHandler(c echo.Context) error {
 	if body.Skin != nil && !validPageSkins[*body.Skin] {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "unknown page skin: " + *body.Skin})
 	}
+	if body.Hero != nil && retiredDashboardWidgetIDs[*body.Hero] {
+		cleared := ""
+		body.Hero = &cleared
+	}
 	if body.Widgets != nil {
+		kept, _ := stripRetiredWidgets(*body.Widgets)
+		body.Widgets = &kept
 		if msg := validateDashboardWidgets(*body.Widgets, corsOwnOrigin(c.Request())); msg != "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": msg})
 		}

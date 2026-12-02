@@ -53,7 +53,7 @@ Docker, manual binaries and upgrading:
 > [!WARNING]
 > **Login is off by default** (`auth.mode: none`). On a fresh install, anyone
 > on the network can use the API, and it can control connected equipment,
-> including generator start and stop and CZone switching. Run it on a trusted
+> including generator start and stop and the hot water heater. Run it on a trusted
 > boat network and don't port-forward it to the internet. Setting
 > `auth.mode: signalk` makes everyone log in with their SignalK account; see
 > [Authentication](#authentication). For access from ashore, put it behind a VPN
@@ -114,7 +114,7 @@ rest of Helmcentral works without any of it.
 ## What it does
 
 **[The dashboard](docs/features/dashboard.md).** You build pages of tiles for
-each job: anchored, under way, an engine watch. Twenty tiles come built in,
+each job: anchored, under way, an engine watch. Nineteen tiles come built in,
 from Vessel and Wind through Current, Battery & Power, Autopilot and Forecast
 Conditions. You can add gauges for any reading the boat publishes, an
 [Engine Cluster](docs/features/engine-cluster.md) tile per engine, and embed
@@ -371,7 +371,7 @@ keep working when another plugin misbehaves.
 
 NMEA 2000 has no device authentication: any device on the bus can claim an
 address and send anything. Software can't make that data trustworthy, but it
-can control who sends commands. Engaging an autopilot or switching a CZone
+can control who sends commands. Engaging an autopilot or switching a
 breaker needs access control, and the boat's network needs a boundary
 between it and the internet.
 

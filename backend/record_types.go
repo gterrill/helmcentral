@@ -11,7 +11,7 @@ import (
 
 // Record types (ADR 0158). Helmcentral's write surface is two things: records
 // the operator keeps (equipment, locations, rules, documents) and vessel
-// controls (the autopilot, the generator, CZone switches). Only records are
+// controls (the autopilot, the generator, the hot water heater). Only records are
 // registered here, and only types whose rows live in helmcentral.sqlite, so
 // that one changeset can be one SQLite transaction. A type registers once:
 // its fields, how to list and read it, and transaction-taking commands to

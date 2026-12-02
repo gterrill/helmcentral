@@ -1797,6 +1797,117 @@ func TestValidateDashboardWidgets_RadarTargetsIsRetired(t *testing.T) {
 	}
 }
 
+// The CZone switches tile is gone (ADR 0312). A page saved before that still
+// holds it: it is dropped on load, the rest of the page is intact, and the
+// file is rewritten without it.
+func TestDashboardPages_CZoneSwitchesDroppedOnLoad(t *testing.T) {
+	pagesPath := filepath.Join(t.TempDir(), "dashboard-pages.json")
+	t.Setenv("DASHBOARD_PAGES_FILE", pagesPath)
+
+	pageID := uuid.NewString()
+	now := time.Now().UTC()
+	saved := dashboardPagesFile{Pages: []*dashboardPageData{{
+		ID:   pageID,
+		Name: "Anchored",
+		Hero: "tanks",
+		Widgets: []dashboardLayoutItem{
+			{ID: "generator", X: 8, Y: 27, W: 4, H: 8},
+			{ID: "czone-switches", X: 8, Y: 35, W: 4, H: 6},
+			{ID: "hot-water", X: 8, Y: 41, W: 4, H: 4},
+			{ID: "tanks", X: 4, Y: 17, W: 4, H: 4},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}}}
+	savedBytes, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if err := os.WriteFile(pagesPath, savedBytes, 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	loadDashboardPagesForTest(t)
+
+	dashboardPagesMu.RLock()
+	page := dashboardPagesState[pageID]
+	dashboardPagesMu.RUnlock()
+	if page == nil {
+		t.Fatal("expected page to load")
+	}
+	var ids []string
+	for _, w := range page.Widgets {
+		ids = append(ids, w.ID)
+	}
+	if strings.Join(ids, ",") != "generator,hot-water,tanks" {
+		t.Fatalf("widgets after load = %v, want the page without czone-switches", ids)
+	}
+	if page.Hero != "tanks" {
+		t.Fatalf("hero = %q, want it untouched", page.Hero)
+	}
+	onDisk, err := os.ReadFile(pagesPath)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if strings.Contains(string(onDisk), "czone-switches") {
+		t.Fatal("expected the rewritten file to drop czone-switches")
+	}
+}
+
+// A browser tab opened before the upgrade can still send the tile back. The
+// save must go through without it rather than fail the whole layout.
+func TestDashboardPages_SaveWithCZoneSwitchesDropsTheTile(t *testing.T) {
+	setupDashboardPagesTest(t)
+	page := createTestDashboardPage(t, "Anchored", []dashboardLayoutItem{{ID: "tanks", X: 0, Y: 0, W: 4, H: 4}})
+
+	c, rec := newDashboardPagesRequest(t, http.MethodPatch, "/api/dashboard-pages/"+page.ID, map[string]any{
+		"hero": "czone-switches",
+		"widgets": []dashboardLayoutItem{
+			{ID: "tanks", X: 0, Y: 0, W: 4, H: 4},
+			{ID: "czone-switches", X: 4, Y: 0, W: 4, H: 6},
+		},
+	})
+	c.SetParamNames("id")
+	c.SetParamValues(page.ID)
+	if err := patchDashboardPageHandler(c); err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var updated dashboardPageData
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(updated.Widgets) != 1 || updated.Widgets[0].ID != "tanks" {
+		t.Fatalf("widgets = %+v, want only tanks", updated.Widgets)
+	}
+	if updated.Hero != "" {
+		t.Fatalf("patched hero = %q, want it cleared", updated.Hero)
+	}
+
+	c, rec = newDashboardPagesRequest(t, http.MethodPost, "/api/dashboard-pages", map[string]any{
+		"name": "Second", "skin": "default", "hero": "czone-switches",
+		"widgets": []dashboardLayoutItem{{ID: "czone-switches", X: 0, Y: 0, W: 4, H: 6}, {ID: "tanks", X: 4, Y: 0, W: 4, H: 4}},
+	})
+	if err := createDashboardPageHandler(c); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var created dashboardPageData
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	if len(created.Widgets) != 1 || created.Widgets[0].ID != "tanks" {
+		t.Fatalf("created widgets = %+v, want only tanks", created.Widgets)
+	}
+	if created.Hero != "" {
+		t.Fatalf("created hero = %q, want it cleared", created.Hero)
+	}
+}
+
 func TestValidateDashboardWidgets_RejectsEmbedConfigOnAutopilotWidget(t *testing.T) {
 	widgets := []dashboardLayoutItem{
 		{ID: "autopilot", X: 0, Y: 0, W: 4, H: 6, Embed: &dashboardEmbedConfig{URL: "https://grafana.local/a"}},

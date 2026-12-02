@@ -65,10 +65,6 @@ vi.mock('@/hooks/use-wave-forecast', () => ({
   }),
 }))
 
-vi.mock('@/hooks/use-czone-switches', () => ({
-  useCZoneSwitches: () => ({ switches: [], loading: false, pending: new Set(), toggleSwitch: vi.fn() }),
-}))
-
 
 vi.mock('@/hooks/use-depth-trend', () => ({ useDepthTrend: () => ({ points: [], since: 'window' }) }))
 

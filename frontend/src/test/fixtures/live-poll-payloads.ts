@@ -568,29 +568,6 @@ export const BAROMETER_TREND = {
   "change_span_s": 3600
 }
 
-export const CZONE_SWITCHES = {
-  "switches": [
-    {
-      "id": "bank.0.1",
-      "display_name": "Bank 0 Circuit 1",
-      "state": 1,
-      "writable": false
-    },
-    {
-      "id": "bank.0.2",
-      "display_name": "Bank 0 Circuit 2",
-      "state": 0,
-      "writable": false
-    },
-    {
-      "id": "bank.0.3",
-      "display_name": "Bank 0 Circuit 3",
-      "state": 0,
-      "writable": false
-    }
-  ]
-}
-
 export const OVERNIGHT = {
   "soc_path": "electrical.batteries.512.capacity.stateOfCharge",
   "sunset": "2026-10-27T08:09:48.775737837Z",

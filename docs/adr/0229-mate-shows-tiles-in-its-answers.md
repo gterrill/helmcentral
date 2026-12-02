@@ -7,6 +7,8 @@ Accepted (2026-10-29). Extends [ADR 0191](0191-mate-cards-come-from-tool-results
 [ADR 0172](0172-mate-tools-are-one-record-each.md). This step enables one tile,
 Depth & Tide. Wind, Tanks, Battery & Power, Solar and Position are designed for
 and follow as one table row each.
+Amended by [ADR 0312](0312-the-czone-switches-tile-is-removed.md): the CZone
+switches tile is gone.
 
 ## Context
 

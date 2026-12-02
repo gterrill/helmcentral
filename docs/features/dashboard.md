@@ -39,7 +39,7 @@ they're doing.
 
 ## Instrument tiles
 
-Twenty built-in tiles cover the boat's core systems, from Vessel and Wind
+Nineteen built-in tiles cover the boat's core systems, from Vessel and Wind
 through Current, Battery & Power, Autopilot and Forecast Conditions. You can
 also build six more types yourself, including these:
 

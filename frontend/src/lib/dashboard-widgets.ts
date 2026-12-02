@@ -14,7 +14,6 @@ export const DASHBOARD_WIDGET_IDS = [
   'solar',
   'alternator',
   'generator',
-  'czone-switches',
   'hot-water',
   'autopilot',
   'clock',
@@ -74,7 +73,6 @@ export const DASHBOARD_WIDGET_LABELS: Record<BuiltinWidgetId, string> = {
   'solar': 'Solar',
   'alternator': 'Alternator',
   'generator': 'Generator',
-  'czone-switches': 'Switches',
   'hot-water': 'Hot Water',
   'autopilot': 'Autopilot',
   'clock': 'Clock',
@@ -139,7 +137,6 @@ export const DASHBOARD_WIDGET_CATEGORY: Record<BuiltinWidgetId, WidgetCategory> 
   'alternator': 'power',
   'generator': 'power',
   'tanks': 'systems',
-  'czone-switches': 'systems',
   'hot-water': 'systems',
   'today-now': 'at-a-glance',
   'clock': 'at-a-glance',
@@ -197,7 +194,6 @@ export const DASHBOARD_WIDGET_DEFAULT_SIZE: Record<BuiltinWidgetId, { w: number;
   'solar': { w: 4, h: 5 },
   'alternator': { w: 4, h: 7 },
   'generator': { w: 4, h: 8 },
-  'czone-switches': { w: 4, h: 6 },
   'hot-water': { w: 4, h: 4 },
   // Uncertain: no backend precedent. Estimated from the heading/target
   // readout, mode strip and three button grids (adjust, dodge, tack/gybe)
@@ -577,7 +573,7 @@ export function isValidEmbedUrl(url: string): boolean {
   // own session cookie — but for a same-origin frame that same grant instead
   // un-sandboxes it against OUR window: window.top.document, this app's
   // state, and same-origin fetches carrying the SignalK session cookie
-  // (autopilot, CZone, generator control). See the sandbox comment in
+  // (autopilot, generator control). See the sandbox comment in
   // embed-tile.tsx for the full picture.
   return (
     (parsed.protocol === 'http:' || parsed.protocol === 'https:')
