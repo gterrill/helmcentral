@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted (2026-10-17). Amended by [ADR 0196](0196-equipment-sources-must-carry-their-signature.md): the Engines step flags an engine on a source that never reports RPM. Builds on
+Accepted (2026-10-17). Amended by [ADR 0196](0196-equipment-sources-must-carry-their-signature.md): the Engines step flags an engine on a source that never reports RPM. Amended by
+[ADR 0313](0313-new-on-the-boat-is-an-optional-setup-step.md): §2, the ignore
+list for the optional "New on the boat" step is a stored dismissal, one per
+source; §5, the dashboard line shows an optional step once setup is complete,
+and a session that sees the line may not be able to answer it. Builds on
 [ADR 0187](0187-equipment-items-own-their-signalk-source.md), whose items and
 roles the steps read.
 

@@ -2253,6 +2253,7 @@ function AppShell() {
         {!isFullscreenDashboard && (
           <SetupLine
             enabled={!isDisplay && canWrite && activePanel === null}
+            canAdmin={canAdmin}
             onOpen={(step) => openSetupStep(step.target.section as SettingsSectionId, step.target.control)}
           />
         )}

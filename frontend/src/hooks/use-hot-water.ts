@@ -132,6 +132,21 @@ export async function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterS
   return saved
 }
 
+/**
+ * Makes the "Hot water heater" item for a switch no item owns and sets it as the
+ * heater, through the same save the setup dialog uses, so the admin check and
+ * the "accepts commands" check are the same. Everything else in the setup is
+ * kept as saved.
+ */
+export async function makeHeaterFromSwitch(source: string): Promise<HotWaterSetupView> {
+  const saved = await apiRequest<HotWaterSetupView>(SETUP_PATH, { method: 'PUT', json: { hot_water_heater_source: source } })
+  setQueryData<HotWaterSetupView>([SETUP_PATH], saved)
+  void invalidateQueries([STATUS_PATH])
+  void invalidateQueries(['/api/inventory/equipment'])
+  void invalidateQueries(['/api/setup/status'])
+  return saved
+}
+
 /** The setup the server holds; read tier, so a sign-in that can't change it still sees it. */
 export function useHotWaterSetup(enabled = true) {
   const { data, error } = useApiQuery<HotWaterSetupView>({ queryKey: [SETUP_PATH], path: SETUP_PATH, enabled })

@@ -469,6 +469,17 @@ export async function createEquipment(input: EquipmentInput): Promise<EquipmentI
   return data.item
 }
 
+/** Makes an electrical item that owns a switch source: the "Something else"
+ * answer of the New on the boat setup step. The server defaults the rest. */
+export async function createSwitchItem(name: string, source: string): Promise<EquipmentItem> {
+  const data = await apiRequest<{ item: EquipmentItem }>(EQUIPMENT, {
+    method: 'POST',
+    json: { name, system: 'electrical', signalk_source: source },
+  })
+  equipmentChanged()
+  return data.item
+}
+
 /** Thrown by fetchEquipment specifically for a 404 - the one failure
  * stocktake-section.tsx's own scan handler treats as "no such item, report
  * it as an unrecognised scan". Every other failure (a genuine server error,

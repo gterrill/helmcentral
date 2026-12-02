@@ -52,7 +52,48 @@ reopen the list. The tiles' stale indicators say so instead.
 
 The list and the dashboard line work out where you are every time you look.
 So if an instrument is renumbered, an item is deleted or a role is cleared, the
-step comes back by itself. Both go away when the last step is done.
+step comes back by itself. Both go away when the last step is done, apart from
+the optional **New on the boat** step described next.
+
+## When something new turns up on the boat
+
+Gear arrives after the first setup: a new relay, a second battery monitor, a tank
+sender. So the Setup list keeps one more step after the four above, called
+**New on the boat**. When something is waiting, the line under the header comes
+back and says "New on the boat: 2 sources · Review". Choose it to open the list.
+
+The step never holds the setup open. It lists only things that the boat has
+reported steadily for at least 10 minutes, that are still reporting, and that no
+item owns. A device that flickers for a moment is never asked about, and neither
+is one that has gone quiet.
+
+For a switch, Helmcentral asks "What does this switch power?":
+
+- **Hot water heater:** It makes the heater's item from that switch and checks
+  that SignalK accepts commands for it. Then it opens the heater's setup form so
+  you can set the timings. It isn't offered once the heater is set up.
+- **Something else:** Type a name, such as "Cabin fan", and choose **Add item**.
+  That makes an item for the switch, which you can fill in from Inventory.
+- **Ignore:** Helmcentral stops asking about that switch.
+
+Anything else the boat reports, such as a new tank or battery, can be ignored or
+given an item. **Add an item** takes you to that kind's list under **Discovery**.
+
+Ignoring is remembered for that exact source. If the boat renumbers it, it's a
+new source and Helmcentral asks again. To bring an ignored source back, open
+**Settings → SignalK**, choose **Review** (or **Review ignored**) under **New on
+the boat** and choose **Ask again** beside it.
+
+Anyone who can change things sees the line, but only an admin can answer. Others
+see the list with the buttons switched off. While SignalK is disconnected the
+list stays and the buttons are off too, and the step says so. If Helmcentral
+can't read its own record of what the boat has reported, the step says that
+instead of showing an empty list.
+
+A switch counts as there for as long as SignalK lists it, even if nobody has
+switched it for hours. So it's offered once it has been listed for 10 minutes.
+One catch: SignalK keeps a relay you've removed until it restarts, so Helmcentral
+can offer it. Choose **Ignore** for that one.
 
 ## Assign each source to an item
 

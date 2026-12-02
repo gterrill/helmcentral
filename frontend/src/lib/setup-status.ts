@@ -15,6 +15,65 @@ export interface SetupStep {
   target: { section: string; control: string }
   /** An optional step is offered but never holds setup open. Absent on older servers. */
   optional?: boolean
+  /** The dashboard line shows this step even when setup is complete, while it waits on an answer. */
+  announce?: boolean
+  /** Present on the "New on the boat" step (id new_gear). */
+  new_gear?: NewGearDetail
+}
+
+/** One source the boat reports steadily that no item owns. */
+export interface NewGearSource {
+  /** The source: propulsion.2, electrical.switches.gx.gxInternalRelay2. */
+  path: string
+  /** The source group: engine, battery, switch... */
+  kind: string
+  /** The group in the operator's word: engine, solar controller, switch. */
+  kind_label: string
+}
+
+export interface NewGearDetail {
+  sources: NewGearSource[]
+  /** Paths the operator said Ignore to, so one can be asked about again. */
+  ignored: string[]
+  /** The hot water heater already has its switch, so it is not offered as an answer. */
+  heater_set_up: boolean
+  /** Why the answers can't be given now; absent when they can. */
+  answers_blocked?: string
+}
+
+export const NEW_GEAR_STEP_ID = 'new_gear'
+
+/** The "New on the boat" step, or null when the server did not send it. */
+export function newGearStep(status: SetupStatus): SetupStep | null {
+  return status.steps.find((s) => s.id === NEW_GEAR_STEP_ID) ?? null
+}
+
+/** The optional steps the dashboard line shows when setup is complete: those waiting on an answer. */
+export function announcedSetupSteps(status: SetupStatus): SetupStep[] {
+  return status.steps.filter((s) => s.optional && s.announce === true && s.state === 'todo')
+}
+
+const KIND_OF_PREFIX: Array<[string, string, string]> = [
+  ['propulsion.', 'engine', 'engine'],
+  ['electrical.batteries.', 'battery', 'battery'],
+  ['electrical.alternator.', 'alternator', 'alternator'],
+  ['electrical.solar.', 'solar', 'solar controller'],
+  ['tanks.', 'tank', 'tank'],
+  ['electrical.generator.', 'generator', 'generator'],
+  ['electrical.chargers.', 'charger', 'charger'],
+  ['electrical.inverters.', 'inverter', 'inverter'],
+  ['electrical.switches.', 'switch', 'switch'],
+]
+
+/** A source as a row shows it, worked out from its path alone: an ignored path has no kind sent with it. */
+export function newGearSourceOfPath(path: string): NewGearSource {
+  const hit = KIND_OF_PREFIX.find(([prefix]) => path.startsWith(prefix))
+  return { path, kind: hit?.[1] ?? '', kind_label: hit?.[2] ?? '' }
+}
+
+/** A source's short name for a row: its path without the group prefix, "gx.gxInternalRelay2". */
+export function newGearSourceName(source: NewGearSource): string {
+  return source.path.replace(/^(propulsion|electrical\.(batteries|alternator|solar|generator|chargers|inverters|switches)|tanks)\./, '')
 }
 
 export interface SetupStatus {
@@ -46,6 +105,7 @@ export const SETUP_ACTION_LABELS: Record<string, string> = {
   house_bank: 'Choose the house bank',
   power: 'Choose power sources',
   passage_limits: 'Set limits',
+  new_gear: 'Review',
 }
 
 // A control to focus once Settings has drawn it. The dashboard line and the

@@ -12,6 +12,9 @@ id, and a swap or an edit of that item's source is checked).
 Amended by [ADR 0312](0312-the-czone-switches-tile-is-removed.md): the switch
 reader now lives in `signalk_switches.go`, and the CZone tile that shared it
 is gone.
+Amended by [ADR 0313](0313-new-on-the-boat-is-an-optional-setup-step.md): the
+source registry now notes a switch's state leaf, so "New on the boat" can say
+when a switch settled. Discovery and the InfluxDB seed still leave switches out.
 
 ## Context
 

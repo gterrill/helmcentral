@@ -178,9 +178,11 @@ func TestSwitchSourcesThatContainEachOtherAreRefused(t *testing.T) {
 	}
 }
 
-// ----- the registry and the seed leave switches out -----
+// ----- the seed and the Discovery history leave switches out -----
+// The registry itself tracks a switch's state leaf for "New on the boat"
+// (trackedSourceOfPath, ADR 0313); new_gear_test.go covers that.
 
-func TestTheRegistryAndTheSeedLeaveSwitchesOut(t *testing.T) {
+func TestTheSeedLeavesSwitchesOut(t *testing.T) {
 	if _, ok := recordedSourceOfPath("electrical.switches.bank.1.3.state"); ok {
 		t.Error("a switch path is recorded")
 	}
