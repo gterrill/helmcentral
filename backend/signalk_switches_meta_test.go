@@ -13,7 +13,7 @@ func TestWalkSwitchTreeSkipsMeta(t *testing.T) {
 			},
 		},
 	}
-	var out []czoneSwitch
+	var out []signalKSwitch
 	walkSwitchTree(tree, "", &out)
 	if len(out) != 1 || out[0].ID != "bank.1" {
 		t.Fatalf("switches = %+v, want only bank.1", out)

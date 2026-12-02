@@ -169,7 +169,7 @@ func main() {
 	if authMode == authModeNone {
 		log.Printf("WARNING: auth.mode is 'none' — Helmcentral is running without authentication. " +
 			"Any device on this boat's network can read and control everything the API exposes, " +
-			"including starting the generator and switching CZone outputs. " +
+			"including starting the generator and switching the hot water heater. " +
 			"Set auth.mode: signalk in settings.yaml to require SignalK login (docs/adr/0040-signalk-delegated-authentication.md).")
 	} else {
 		log.Printf("auth.mode is 'signalk' — SignalK login required for read/write/admin API access.")
@@ -808,7 +808,6 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, trackRoutes()...)
 	routes = append(routes, passageRoutes()...)
 	routes = append(routes, profileRoutes()...)
-	routes = append(routes, czoneRoutes()...)
 	routes = append(routes, generatorRoutes()...)
 	routes = append(routes, hotWaterRoutes()...)
 	routes = append(routes, autopilotRoutes()...)

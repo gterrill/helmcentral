@@ -7,6 +7,8 @@ Amended by [ADR 0218](0218-the-stream-replays-the-current-payload-to-a-late-list
 the stream now replays the current payload to a late listener, so the
 `useRetain*` hooks described below no longer exist and the shell no longer
 starts the stores. The text below keeps the decisions as they were made.
+Amended by [ADR 0312](0312-the-czone-switches-tile-is-removed.md): the CZone
+switches tile and its poll are gone.
 Amended again (2026-10-28) by the section "One selection module, and sharing
 belongs to the key" at the end: the reader side is written once, and
 `structuralSharing` is declared by the key, not asked for by each reader.

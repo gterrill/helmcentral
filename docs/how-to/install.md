@@ -14,8 +14,8 @@ The other installation options are described below.
 
 > [!WARNING]
 > **Authentication is off by default** (`auth.mode: none`). A fresh install can
-> control connected equipment, including generator start/stop and CZone
-> switching, with no login. Run it on a trusted boat LAN and do not port-forward
+> control connected equipment, including generator start/stop and the hot
+> water heater, with no login. Run it on a trusted boat LAN and do not port-forward
 > it to the internet. For remote access, use a VPN or an authenticating reverse
 > proxy. See
 > [Configuration](../reference/configuration.md) for turning login on.

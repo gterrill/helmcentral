@@ -19,7 +19,7 @@ are named where they come up.
 | 4 | AIS receiver | Nearby Vessels, AIS on the Nearby map, other boats' swing circles at anchor, collision alarms |
 | 5 | Battery monitor, then the charging sources | Battery & Power, the Dawn figure, the Solar, Alternator and Generator tiles, the full-bank charging check |
 | 6 | Engines and tanks | The Engine Cluster, running hours for maintenance, engine anomaly checks, the Tanks tile and tank alarms |
-| 7 | Digital switching, autopilot and a chartplotter route | The Switches, Autopilot and Route tiles, arrival times |
+| 7 | Autopilot and a chartplotter route | The Autopilot and Route tiles, arrival times |
 | 8 | InfluxDB | Unusual engine readings, engines drifting apart, overnight battery history, Mate's history lookups |
 
 When a sensor is missing, the tiles that need it say so. You'll see `—` or a
@@ -206,12 +206,10 @@ equipment record before it's listed. The fuel tanks also feed the fuel arcs on
 the Engine Cluster, and fresh water is counted on each passage. See
 [Change a tank's alarm levels](../how-to/change-tank-alarm-levels.md).
 
-## Level 7: switching, the autopilot and the chartplotter
+## Level 7: the autopilot and the chartplotter
 
-These are the systems you control or steer by:
+These are the systems you steer by:
 
-- **Digital switching:** The Switches tile shows and works the circuits on a
-  system such as CZone.
 - **Autopilot:** The Autopilot tile shows the pilot and offers only the
   commands your pilot supports. Without one it says "No autopilot detected on
   this SignalK server."
@@ -220,8 +218,8 @@ These are the systems you control or steer by:
   draws the route. A TimeZero route only passes on the next waypoint, so the
   arrival is for that waypoint. See [Tiles](tiles.md#built-in-tiles).
 
-The switches and the autopilot commands send changes through SignalK, so they
-need the SignalK login you gave Helmcentral to be allowed to make changes.
+The autopilot commands send changes through SignalK, so they need the SignalK
+login you gave Helmcentral to be allowed to make changes.
 
 ## Level 8: a longer history in InfluxDB
 

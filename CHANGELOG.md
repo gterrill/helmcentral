@@ -11,6 +11,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Removed
+
+- **The CZone Switches tile is gone.** It was never tested on a boat, because
+  switching CZone circuits through SignalK needs a developer switch turned on
+  at the CZone end, so it has been taken out until that can be tried. A page
+  that still has the tile loses it the next time Helmcentral starts, and you
+  don't need to do anything. Switch CZone circuits from your CZone display. The
+  hot water heater is unaffected.
+
 ### Breaking
 
 - **The hot water heater's relay and solar chargers moved to Settings, Hot

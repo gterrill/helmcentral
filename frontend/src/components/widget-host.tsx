@@ -10,7 +10,6 @@ import { LiveAutopilotTile } from '@/components/autopilot-tile'
 import { LiveBatteryPowerTile } from '@/components/battery-power-tile'
 import { LiveClockTile } from '@/components/clock-tile'
 import { LiveCurrentConditionsTile } from '@/components/current-conditions-tile'
-import { LiveCZoneSwitchesTile } from '@/components/czone-switches-tile'
 import { LiveDepthTideTile } from '@/components/depth-tide-tile'
 import { LiveForecastConditionsTile } from '@/components/forecast-conditions-tile'
 import { LiveGeneratorTile } from '@/components/generator-tile'
@@ -234,8 +233,6 @@ export const WidgetHost = memo(function WidgetHost({
       return <LiveAlternatorTile />
     case 'generator':
       return <LiveGeneratorTile onOpenRoles={actions.onOpenGeneratorRoles} readOnly={readOnly} />
-    case 'czone-switches':
-      return <LiveCZoneSwitchesTile readOnly={readOnly} />
     case 'autopilot':
       return <LiveAutopilotTile readOnly={readOnly} />
     case 'hot-water':

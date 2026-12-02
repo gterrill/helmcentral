@@ -8,9 +8,9 @@ for and how you put one on a page.
 
 ## Built-in tiles
 
-There are twenty: Vessel, Wind, Depth & Tide, Position, Today & Now,
+There are nineteen: Vessel, Wind, Depth & Tide, Position, Today & Now,
 Anchor Watch, Tanks, Route, Nearby Vessels, Battery & Power,
-Solar, Alternator, Generator, Switches, Hot Water, Autopilot, Clock, Current
+Solar, Alternator, Generator, Hot Water, Autopilot, Clock, Current
 Conditions, Forecast Conditions and Current. Each one can appear once per page.
 
 **Add Tile** groups all of these, plus the configurable types below, by what

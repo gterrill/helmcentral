@@ -6,86 +6,22 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/labstack/echo/v4"
 )
 
-// validSwitchIDRegexp ensures switch IDs like "bank.0.2" or "venus-0" cannot
-// contain path traversal characters. Segments stay non-empty and
-// alphanumeric-plus-hyphen, so a bare ".." segment remains impossible.
-var validSwitchIDRegexp = regexp.MustCompile(`^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*$`)
-
-type czoneSwitch struct {
+// signalKSwitch is one switch read from SignalK's electrical/switches
+// subtree. The hot water heater finds its switch through it.
+type signalKSwitch struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 	State       int    `json:"state"`    // 0 = off, 1 = on
 	Writable    bool   `json:"writable"` // meta.supportsPut: never claim a control works when the metadata doesn't say so
 }
 
-func getCZoneSwitchesHandler(c echo.Context) error {
-	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
-	address, port, err := loadSignalKSettings(settingsPath)
-	if err != nil {
-		address = defaultSignalKAddress
-		port = defaultSignalKPort
-	}
-
-	signalkURL := buildSignalKURL(address, port)
-	switchesPath := "/signalk/v1/api/vessels/self/electrical/switches"
-
-	switches, err := fetchSignalKSwitches(signalkURL, switchesPath)
-	if err != nil {
-		return c.JSON(http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("unable to fetch CZone switches: %v", err)})
-	}
-
-	return c.JSON(http.StatusOK, map[string]any{"switches": switches})
-}
-
-func putCZoneSwitchStateHandler(c echo.Context) error {
-	id := c.Param("id")
-	if !validSwitchIDRegexp.MatchString(id) {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid switch id"})
-	}
-
-	var req struct {
-		State int `json:"state"`
-	}
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
-	}
-	if req.State != 0 && req.State != 1 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "state must be 0 or 1"})
-	}
-
-	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
-	address, port, err := loadSignalKSettings(settingsPath)
-	if err != nil {
-		address = defaultSignalKAddress
-		port = defaultSignalKPort
-	}
-
-	signalkURL := buildSignalKURL(address, port)
-
-	// The wire ID is exactly the dotted SignalK sub-path (e.g. "bank.0.2",
-	// "venus-0", "gx.gxInternalRelay1"), so this is a straight dot-to-slash
-	// conversion: "bank.0.2" → "bank/0/2".
-	pathSuffix := strings.ReplaceAll(id, ".", "/")
-	path := fmt.Sprintf("/signalk/v1/api/vessels/self/electrical/switches/%s/state", pathSuffix)
-
-	value := req.State == 1
-	if err := putSignalKValue(signalkURL, path, value); err != nil {
-		return c.JSON(http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("unable to control switch: %v", err)})
-	}
-
-	return c.JSON(http.StatusOK, map[string]any{"id": id, "state": req.State})
-}
-
-func fetchSignalKSwitches(signalkURL string, switchesPath string) ([]czoneSwitch, error) {
+func fetchSignalKSwitches(signalkURL string, switchesPath string) ([]signalKSwitch, error) {
 	url := strings.TrimRight(signalkURL, "/") + "/" + strings.TrimLeft(switchesPath, "/")
 
 	client := &http.Client{Timeout: 3 * time.Second}
@@ -109,7 +45,7 @@ func fetchSignalKSwitches(signalkURL string, switchesPath string) ([]czoneSwitch
 		return nil, err
 	}
 
-	switches := make([]czoneSwitch, 0)
+	switches := make([]signalKSwitch, 0)
 	walkSwitchTree(payload, "", &switches)
 
 	if len(switches) == 0 {
@@ -125,12 +61,12 @@ func fetchSignalKSwitches(signalkURL string, switchesPath string) ([]czoneSwitch
 }
 
 // walkSwitchTree recursively walks the electrical/switches subtree in
-// deterministic order, emitting a czoneSwitch for every node whose "state"
+// deterministic order, emitting a signalKSwitch for every node whose "state"
 // leaf parseSwitchState can read, and recursing into every node that can't.
 // This naturally yields ids like "bank.0.2", "venus-0", and
 // "gx.gxInternalRelay1" from one generic walk, without hand-coding each
 // vendor's shape (CZone banks, Venus relays, GX internal relays, ...).
-func walkSwitchTree(node map[string]any, prefix string, out *[]czoneSwitch) {
+func walkSwitchTree(node map[string]any, prefix string, out *[]signalKSwitch) {
 	childIDs := make([]string, 0, len(node))
 	for key, val := range node {
 		if key == "meta" {
@@ -177,7 +113,7 @@ func walkSwitchTree(node map[string]any, prefix string, out *[]czoneSwitch) {
 		}
 		writable, _ := lookupBool(child, "state", "meta", "supportsPut")
 
-		*out = append(*out, czoneSwitch{
+		*out = append(*out, signalKSwitch{
 			ID:          fullID,
 			DisplayName: displayName,
 			State:       state,
@@ -306,13 +242,4 @@ func putSignalKValue(signalkURL string, path string, value any, token ...string)
 	}
 
 	return nil
-}
-
-// czoneRoutes returns the /api routes for CZone switches.
-// Each row carries its own auth tier (docs/adr/0177).
-func czoneRoutes() []apiRoute {
-	return []apiRoute{
-		{http.MethodGet, "/api/czone/switches", tierRead, getCZoneSwitchesHandler},
-		{http.MethodPut, "/api/czone/switches/:id/state", tierWrite, putCZoneSwitchStateHandler},
-	}
 }

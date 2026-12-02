@@ -1005,7 +1005,7 @@ function AppShell() {
   // every other tile read their own store (ADR 0215), and the stream hands a
   // store that starts after the server's seed the payload it missed (ADR 0218).
   // The polled feeds (ADR 0215 phase 6): the forecasts, the tide, the active
-  // route, the depth trend, the CZone switches, the overnight projection and
+  // route, the depth trend, the overnight projection and
   // the alarm rules are each read by the tile or page that shows them, through
   // the shared query cache. The shell reads one thing of them itself: whether
   // a wind bulletin is in force, for the sidebar's Forecast dot.

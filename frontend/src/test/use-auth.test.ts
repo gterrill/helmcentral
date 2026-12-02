@@ -205,11 +205,11 @@ describe('useAuth', () => {
     const { result } = renderHook(() => useAuth())
     await waitFor(() => expect(result.current.user).not.toBeNull())
 
-    // Simulate some unrelated hook (e.g. use-czone-switches.ts) making its own
+    // Simulate some unrelated hook (e.g. use-hot-water.ts) making its own
     // bare fetch() call and getting a 401 back — global fetch is patched by
     // use-auth.ts's module load, so this must be observed centrally.
     await act(async () => {
-      await fetch('/api/czone/switches')
+      await fetch('/api/hot-water')
     })
 
     expect(result.current.user).toBeNull()
@@ -227,7 +227,7 @@ describe('useAuth', () => {
     await waitFor(() => expect(result.current.user).not.toBeNull())
 
     await act(async () => {
-      await fetch('/api/czone/switches/1/state')
+      await fetch('/api/hot-water/state')
     })
 
     expect(result.current.user).not.toBeNull()

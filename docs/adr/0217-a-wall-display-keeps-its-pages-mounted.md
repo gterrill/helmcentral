@@ -6,6 +6,9 @@ Accepted (2026-10-27). Changes how [ADR 0110](0110-wall-displays-are-records.md)
 page: the rotation still picks the page, but it no longer builds and destroys
 the tiles.
 
+Amended by [ADR 0312](0312-the-czone-switches-tile-is-removed.md): there are no
+CZone switches to poll.
+
 Amended (2026-11-12). A resting page stops most of its live-data renders. The
 Decision gains a bullet and the Cost section changes. The pause is best effort.
 
