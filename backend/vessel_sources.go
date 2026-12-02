@@ -29,7 +29,7 @@ const (
 	sourceInverter   sourceGroup = "inverter"
 	// sourceSwitch is a SignalK switch, electrical.switches.<id>, whose id may
 	// hold dots. It is not listed in Discovery (a CZone bus has dozens); the
-	// hot water heater role is where one is offered (ADR 0310).
+	// hot water heater role is where one is offered (ADR 0311).
 	sourceSwitch sourceGroup = "switch"
 )
 

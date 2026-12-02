@@ -41,7 +41,7 @@ type vesselRoles struct {
 	// item owns electrical.switches.<id>; the controller reads and writes its
 	// .state. Nothing acts until it is chosen, and the switch must accept a
 	// write (hot_water.go). An older block held the switch's path under
-	// hot_water_relay; that key is ignored (ADR 0310).
+	// hot_water_relay; that key is ignored (ADR 0311).
 	HotWaterHeater string `yaml:"hot_water_heater" json:"hot_water_heater"`
 	// SolarChargersToWatch are the GX solar chargers whose spare charge the
 	// heater's charging rule watches, each an id such as "288" or the path

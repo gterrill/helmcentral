@@ -1,4 +1,4 @@
-# ADR 0310: The Hot Water Heater Is A Switch Item
+# ADR 0311: The Hot Water Heater Is A Switch Item
 
 ## Status
 

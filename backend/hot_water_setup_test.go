@@ -13,7 +13,7 @@ import (
 )
 
 // The heater's switch item, its solar chargers and its timings are one form,
-// saved by one endpoint (ADR 0309, ADR 0310). These tests pin that the whole
+// saved by one endpoint (ADR 0309, ADR 0311). These tests pin that the whole
 // body is checked before anything is written, and that a later save of the
 // Roles page cannot undo it.
 

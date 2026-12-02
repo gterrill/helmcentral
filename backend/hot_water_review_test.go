@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Review findings on the switch item (ADR 0310): the item for a switch chosen
+// Review findings on the switch item (ADR 0311): the item for a switch chosen
 // from the boat is made by the save, an unrelated item save isn't held up by a
 // bad roles block, switch ids can't be ambiguous, and the registry leaves
 // switches alone.

@@ -7,7 +7,7 @@ import (
 )
 
 // Changing the heater is admin only (ADR 0308, 0309), so changing or removing
-// the heater's switch through its equipment item is too (ADR 0310). Items that
+// the heater's switch through its equipment item is too (ADR 0311). Items that
 // aren't the heater's stay open to anyone who can write.
 
 func saveItemAs(t *testing.T, role, id, body string) (int, string) {

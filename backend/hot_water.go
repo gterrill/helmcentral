@@ -26,7 +26,7 @@ the switch and becomes a manual On or Off.
 Nothing acts until the operator chooses the heater's switch in the hot water
 setup (Settings > Hot water, or Set up on the tile). The switch is an equipment
 item and the heater role holds its id. The agreed rules and the reasons are in
-docs/adr/0307, docs/adr/0309 and docs/adr/0310.
+docs/adr/0307, docs/adr/0309 and docs/adr/0311.
 */
 
 const (
@@ -231,7 +231,7 @@ var oldRelayLog = struct {
 
 // noteOldHotWaterRelay logs, once per value, a relay path left in the roles
 // block by a version that stored the switch's path instead of an item. It is
-// ignored: the operator chooses the heater's switch again (ADR 0310).
+// ignored: the operator chooses the heater's switch again (ADR 0311).
 //
 // It returns the path, so the controller can switch that relay off once if the
 // heater was left on by the version that stored it.
@@ -296,7 +296,7 @@ var hotWaterRelayCheck = hotWaterRelayWritable
 // for. It returns 0 when it is, else the HTTP status to refuse with (400 for a
 // source that cannot switch the heater, 502 when SignalK cannot be asked) and
 // the words for the operator. Every save that gives the heater a switch asks
-// it: choosing the item, editing its source, a swap or a move (ADR 0310).
+// it: choosing the item, editing its source, a swap or a move (ADR 0311).
 func heaterSwitchProblem(source string) (int, string) {
 	if group, _, ok := parseSource(source); !ok || group != sourceSwitch {
 		return http.StatusBadRequest, "The hot water heater needs a switch, and " + source + " is not one."

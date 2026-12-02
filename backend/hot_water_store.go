@@ -100,7 +100,7 @@ func newHotWaterStore(dbPath string) (*hotWaterStore, error) {
 			last_auto_off INTEGER NOT NULL, morning_date TEXT NOT NULL, morning_end INTEGER NOT NULL,
 			write_want INTEGER NOT NULL, write_at INTEGER NOT NULL,
 			backoff_until INTEGER NOT NULL, backoff_delay_s INTEGER NOT NULL)`,
-		// Switches the heater was let go of whose Off isn't confirmed yet (ADR 0310).
+		// Switches the heater was let go of whose Off isn't confirmed yet (ADR 0311).
 		`CREATE TABLE IF NOT EXISTS hot_water_pending_off (path TEXT PRIMARY KEY)`,
 		`CREATE TABLE IF NOT EXISTS hot_water_settings (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS hot_water_events (

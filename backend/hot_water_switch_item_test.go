@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The hot water heater is an equipment item that owns a switch (ADR 0310):
+// The hot water heater is an equipment item that owns a switch (ADR 0311):
 // the ninth source group, ids with dots in them, the heater role holding an
 // item id, and a check on every save that changes the heater's switch.
 

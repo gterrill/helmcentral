@@ -453,7 +453,7 @@ func updateEquipmentHandler(c echo.Context) error {
 	}
 
 	// The item that is the hot water heater's switch keeps a switch that takes
-	// commands, whichever way its source changes (ADR 0310).
+	// commands, whichever way its source changes (ADR 0311).
 	changes := []itemSourceChange{{ID: existing.ID, OldSource: existing.SignalKSource, NewSource: item.SignalKSource}}
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
 		if owner, err := globalDocumentStore.GetEquipment(from); err == nil {

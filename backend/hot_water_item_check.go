@@ -12,7 +12,7 @@ import (
 // The item that holds the hot water heater role is the heater's switch, so any
 // save that changes that item's source is a save that changes what the heater
 // switches. It gets the check the setup endpoint gives a newly chosen switch:
-// SignalK must accept commands for it (ADR 0310). An item edit, a swap and a
+// SignalK must accept commands for it (ADR 0311). An item edit, a swap and a
 // move all end up here.
 
 const heaterAdminOnlyMessage = "This item is the hot water heater's switch, and only an admin can change or remove it."

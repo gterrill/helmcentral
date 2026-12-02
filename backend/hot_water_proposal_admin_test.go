@@ -8,7 +8,7 @@ import (
 
 // A Mate changeset that deletes the heater's item is the heater's switch being
 // removed, so applying it takes an admin, as deleting the item by hand does
-// (ADR 0310). Other deletes are unchanged.
+// (ADR 0311). Other deletes are unchanged.
 
 func applyProposalAs(t *testing.T, role, id string) (int, string) {
 	t.Helper()

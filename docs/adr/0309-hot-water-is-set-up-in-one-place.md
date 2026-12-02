@@ -7,7 +7,7 @@ Accepted (2026-12-02). Amends
 (where the relay and the solar chargers are chosen, and the settings routes) and
 [ADR 0308](0308-mate-reads-the-hot-water-heater-and-never-switches-it.md)
 (where Mate sends the operator). Amended by
-[ADR 0310](0310-the-hot-water-heater-is-a-switch-item.md): the form's relay is a
+[ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md): the form's relay is a
 switch item, `hot_water_relay` became `hot_water_heater` (an item id), and a
 swap or an edit of that item's source is checked like a new choice.
 

@@ -10,7 +10,7 @@ import (
 
 // The heater is not left running on a switch Helmcentral has stopped managing:
 // an upgrade that drops the stored relay path, deleting the heater item, and
-// giving the heater another switch (ADR 0310).
+// giving the heater another switch (ADR 0311).
 
 type leftOnPuts struct {
 	mu   sync.Mutex
