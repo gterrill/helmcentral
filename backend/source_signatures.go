@@ -75,7 +75,11 @@ const sourceHistoryLookbackDays = 90
 // wrong; a source never seen at all (laid up, or not yet watched long enough)
 // is merely silent and must never be flagged.
 type sourceRecord struct {
-	Last   map[string]time.Time
+	Last map[string]time.Time
+	// First is when each path in Last was first seen. "New on the boat" reads
+	// the span between the two to tell a source that reports steadily from a
+	// passing one (ADR 0313).
+	First  map[string]time.Time
 	Active map[string]time.Time
 	Since  time.Time
 	Seeded bool
@@ -157,6 +161,22 @@ func recordedSourceOfPath(path string) (string, bool) {
 		return "", false
 	}
 	if group, _, _ := parseSource(source); group == sourceSwitch {
+		return "", false
+	}
+	return source, true
+}
+
+// trackedSourceOfPath is recordedSourceOfPath plus a switch's state leaf. The
+// registry notes it so "New on the boat" can say when a switch settled; the
+// seed still uses recordedSourceOfPath, and Discovery never lists switches
+// (ADR 0313). A switch's other leaves are not tracked: a node with no state is
+// not a switch the heater could use.
+func trackedSourceOfPath(path string) (string, bool) {
+	if source, ok := recordedSourceOfPath(path); ok {
+		return source, true
+	}
+	source, ok := sourceOfPath(path)
+	if !ok || path != source+".state" {
 		return "", false
 	}
 	return source, true

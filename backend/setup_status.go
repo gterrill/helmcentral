@@ -42,6 +42,11 @@ type setupStep struct {
 	// Optional steps are offered but never hold setup open: Complete ignores
 	// them.
 	Optional bool `json:"optional"`
+	// Announce asks the dashboard's setup line to show this step even when setup
+	// is complete. Only a step that is waiting on an answer sets it (ADR 0313).
+	Announce bool `json:"announce,omitempty"`
+	// NewGear is the "New on the boat" step's list and its answers' state.
+	NewGear *newGearDetail `json:"new_gear,omitempty"`
 }
 
 type setupStatus struct {
@@ -334,6 +339,12 @@ func passageLimitsStep(l passageLimits, readErr error) setupStep {
 // buildSetupStatus works the steps out from the resolved vessel and what the
 // boat is reporting. It is a pure function so a test states the state it wants.
 func buildSetupStatus(vessel vesselView, disc discoveryResponse, mate setupMate) setupStatus {
+	return buildSetupStatusWith(vessel, disc, mate, nil)
+}
+
+// buildSetupStatusWith is buildSetupStatus plus the optional "New on the boat"
+// step, listed when gear is given (ADR 0313).
+func buildSetupStatusWith(vessel vesselView, disc discoveryResponse, mate setupMate, gear *newGearInput) setupStatus {
 	connected := disc.Connected
 	setUp := anythingSetUp(vessel, disc)
 	// Steps are judged from saved configuration whatever the feed is doing. A
@@ -446,6 +457,9 @@ func buildSetupStatus(vessel vesselView, disc discoveryResponse, mate setupMate)
 	if mate.Enabled {
 		steps = append(steps, passageLimitsStep(mate.Limits, mate.LimitsErr))
 	}
+	if gear != nil {
+		steps = append(steps, newGearStep(vessel, disc, *gear))
+	}
 
 	complete := true
 	for _, s := range steps {
@@ -484,11 +498,16 @@ func getSetupStatusHandler(c echo.Context) error {
 		}
 	}
 	vessel := resolveVesselView(roles, items)
-	return c.JSON(http.StatusOK, buildSetupStatus(vessel, vesselDiscovery(globalSignalKSnapshot, vessel, items, currentSourceRecord()), mate))
+	record := currentSourceRecord()
+	disc := vesselDiscovery(globalSignalKSnapshot, vessel, items, record)
+	gear := newGearInput{Record: record, Items: items, Ignored: newGearIgnoredPaths()}
+	return c.JSON(http.StatusOK, buildSetupStatusWith(vessel, disc, mate, &gear))
 }
 
 func setupRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/api/setup/status", tierRead, getSetupStatusHandler},
+		{http.MethodPost, "/api/setup/new-gear/ignored", tierAdmin, ignoreNewGearHandler},
+		{http.MethodDelete, "/api/setup/new-gear/ignored/:path", tierAdmin, unignoreNewGearHandler},
 	}
 }

@@ -43,6 +43,17 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Helmcentral tells you when something new turns up on the boat.** Once the
+  first setup is done, a line under the header says "New on the boat" when the
+  boat has been reporting a source steadily for 10 minutes and no item owns it.
+  Choose **Review** to answer. For a switch it asks what it powers: the hot water
+  heater (which makes the item and opens the heater's setup form), something else
+  (you name it and it becomes an item), or **Ignore**. Other kinds of source can be
+  ignored or given an item from Discovery. Anyone who can write sees the line, but
+  only an admin can answer. A switch counts as there for as long as SignalK
+  lists it, so a relay you've removed but SignalK still remembers can be offered
+  until SignalK restarts. Choose **Ignore** for it.
+
 - **Set up the hot water heater from its tile.** The Hot Water tile now has a
   **Set up** button while the heater isn't set up, and adding a Hot Water tile
   to such a boat opens the same form straight away. The form has the heater's

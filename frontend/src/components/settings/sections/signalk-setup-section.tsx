@@ -1,11 +1,21 @@
+import { useState } from 'react'
 import { Check } from 'lucide-react'
 
+import { NewGearDialog } from '@/components/new-gear-dialog'
 import { FormSection } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useOptionalAppRouter } from '@/hooks/use-app-location'
 import { useSetupStatus } from '@/hooks/use-setup-status'
 import type { SettingsSectionId } from '@/components/settings/settings-nav'
-import { clearPendingSetupFocus, focusSetupControl, nextSetupStep, requestSetupFocus, SETUP_ACTION_LABELS, type SetupStep } from '@/lib/setup-status'
+import {
+  clearPendingSetupFocus,
+  focusSetupControl,
+  NEW_GEAR_STEP_ID,
+  nextSetupStep,
+  requestSetupFocus,
+  SETUP_ACTION_LABELS,
+  type SetupStep,
+} from '@/lib/setup-status'
 
 /**
  * Settings -> SignalK -> Setup: the chain from a fresh install to tiles with
@@ -21,6 +31,11 @@ export function SignalKSetupSection() {
   const { status, loaded, error } = useSetupStatus()
   const next = nextSetupStep(status)
   const router = useOptionalAppRouter()
+  const [gearOpen, setGearOpen] = useState(false)
+
+  // The "New on the boat" step is answered in a dialog, not at a control. The
+  // Settings page is the admin's, so the answers are open here.
+  const openStepOrAnswers = (step: SetupStep) => (step.id === NEW_GEAR_STEP_ID ? setGearOpen(true) : openStep(step))
 
   // A step in this section focuses its control here. One that lives in another
   // section (the optional passage limits are under Mate) asks for the focus,
@@ -61,6 +76,9 @@ export function SignalKSetupSection() {
                     <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.14em]">Optional</span>
                   ) : null}
                   <span className="sr-only">Done</span>
+                  {step.id === NEW_GEAR_STEP_ID && (step.new_gear?.ignored.length ?? 0) > 0 ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setGearOpen(true)}>Review ignored</Button>
+                  ) : null}
                 </li>
               )
             }
@@ -88,7 +106,7 @@ export function SignalKSetupSection() {
                   </p>
                   <p className="text-sm text-muted-foreground">{step.detail}</p>
                   <div>
-                    <Button type="button" size="sm" variant="outline" onClick={() => openStep(step)}>
+                    <Button type="button" size="sm" variant="outline" onClick={() => openStepOrAnswers(step)}>
                       {SETUP_ACTION_LABELS[step.id] ?? 'Go to the control'}
                     </Button>
                   </div>
@@ -110,6 +128,12 @@ export function SignalKSetupSection() {
           })}
         </ol>
       )}
+      <NewGearDialog
+        open={gearOpen}
+        canAdmin
+        onClose={() => setGearOpen(false)}
+        onAddItem={(kind) => { focusSetupControl(`discovery-${kind}`) }}
+      />
     </FormSection>
   )
 }

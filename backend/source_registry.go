@@ -471,11 +471,21 @@ func (r *sourceRegistry) applyStashLocked(vessel string) {
 func (r *sourceRegistry) observeLocked(t telemetryReader, now time.Time) bool {
 	fed := false
 	for _, p := range t.Paths() {
-		_, equipment := recordedSourceOfPath(p.Path)
+		source, equipment := trackedSourceOfPath(p.Path)
 		if !equipment && fed {
 			continue
 		}
 		sample := t.Sample(p.Path)
+		// A switch counts as seen on every scan it is present in the tree,
+		// whatever its reading's timestamp: a relay publishes only when it
+		// changes, so its own time says nothing about whether it is there
+		// (ADR 0313). It does not make the feed "fed".
+		if equipment && sample.Present {
+			if group, _, ok := parseSource(source); ok && group == sourceSwitch {
+				r.seeLocked(p.Path, now, now)
+				continue
+			}
+		}
 		if !sample.Present || !sample.AgeKnown || sample.Age > sourceRegistryFreshness {
 			continue
 		}
@@ -651,10 +661,12 @@ func (r *sourceRegistry) publishLocked(now time.Time) {
 	rec := &sourceRecord{Err: r.loadErr, Now: now}
 	if r.loaded {
 		last := make(map[string]time.Time, len(r.paths))
+		first := make(map[string]time.Time, len(r.paths))
 		for path, st := range r.paths {
 			last[path] = st.last
+			first[path] = st.first
 		}
-		rec.Last, rec.Active = last, activeSources(last)
+		rec.Last, rec.First, rec.Active = last, first, activeSources(last)
 		rec.Since = r.meta.TrackingSince
 		rec.Seeded = !r.meta.SeededAt.IsZero() && r.meta.SeededPaths > 0
 		rec.Covers = rec.Seeded && r.meta.SeededSpan+r.meta.Watched >= sourceRecordMinTracking || r.meta.Watched >= sourceRecordMinTracking

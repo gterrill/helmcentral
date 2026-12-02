@@ -35,6 +35,13 @@ type ignoreList struct {
 var (
 	ignoredSensorsList = ignoreList{table: "ignored_sensors", column: "identifier"}
 	ignoredAlarmsList  = ignoreList{table: "ignored_alarms", column: "kind"}
+	// ignoredNewGearList holds the source paths the operator said "Ignore" to on
+	// the "New on the boat" setup step. It is a list of its own: the sensor list
+	// above silences the frozen and silent-source checks, and sharing it would
+	// quietly turn those off (ADR 0313).
+	ignoredNewGearList = ignoreList{table: "ignored_new_gear", column: "path"}
+
+	allIgnoreLists = []ignoreList{ignoredSensorsList, ignoredAlarmsList, ignoredNewGearList}
 )
 
 // ignoreRow is a cached row: when it was ignored and its insertion order.
@@ -61,7 +68,7 @@ type alarmIgnoreStore struct {
 var globalIgnoreStore *alarmIgnoreStore
 
 func createAlarmIgnoreSchema(db *sql.DB) error {
-	for _, list := range []ignoreList{ignoredSensorsList, ignoredAlarmsList} {
+	for _, list := range allIgnoreLists {
 		if _, err := db.Exec(fmt.Sprintf(
 			`CREATE TABLE IF NOT EXISTS %s (%s TEXT PRIMARY KEY, ignored_at INTEGER NOT NULL)`,
 			list.table, list.column)); err != nil {
@@ -81,7 +88,7 @@ func newAlarmIgnoreStore(dbPath string) (*alarmIgnoreStore, error) {
 		return nil, err
 	}
 	s := &alarmIgnoreStore{db: db, path: dbPath, cached: map[string]map[string]ignoreRow{}}
-	for _, list := range []ignoreList{ignoredSensorsList, ignoredAlarmsList} {
+	for _, list := range allIgnoreLists {
 		rows, err := db.Query(fmt.Sprintf(`SELECT %s, ignored_at FROM %s ORDER BY rowid`, list.column, list.table))
 		if err != nil {
 			db.Close()
