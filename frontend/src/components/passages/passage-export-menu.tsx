@@ -41,6 +41,7 @@ import { IMAGE_SIZES, type ImageKind } from '@/lib/passage-export-layout'
 import { useImageryPreference } from '@/lib/passage-imagery-preference'
 import { insetViewRange } from '@/lib/passage-inset-view'
 import { useInsetPreference } from '@/lib/passage-inset-preference'
+import { useModalPreference } from '@/lib/passage-modal-preference'
 import type { CruiseStats, PassageDetail } from '@/lib/passages'
 import { prepareSignPhotos } from '@/lib/passage-export-photos'
 import { CARD_LIMIT_BYTES, fmtMB, signSummary, signsInRange } from '@/lib/passage-export-signs'
@@ -71,6 +72,7 @@ function failed(action: string, err: unknown) {
 export function PassageExportMenu({ kind, title, passages, cruiseStats, units, isDarkTheme = false, replayLength = DEFAULT_REPLAY_LENGTH }: PassageExportMenuProps) {
   const [playSeconds, setPlaySeconds] = useState<PlaySeconds>(DEFAULT_PLAY_SECONDS)
   const [inset, setInset] = useInsetPreference()
+  const [modal, setModal] = useModalPreference()
   // Terrain in 3D follows the passage map: 3D on there, 3D here.
   const [threeD, setThreeD] = use3dPreference()
   const hull = useBoatHull()
@@ -151,6 +153,7 @@ export function PassageExportMenu({ kind, title, passages, cruiseStats, units, i
     kind, title, passages, cruiseStats, units, zone: exportZone(passages), inset, ...(insetView ? { insetView } : {}), playSeconds, threeD, shots, hull,
     joins: allSigns,
     ...(includeSigns ? { signs: signsInCard, photos: done } : {}),
+    modal,
   })
 
   // Join signs split the track into legs, so every export needs the signs,
@@ -168,7 +171,7 @@ export function PassageExportMenu({ kind, title, passages, cruiseStats, units, i
       return null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasTrack, shotsLoading, shotsError, insetViewLoading, insetViewError, signsWait, signsFailed, signsInCard, photos, includeSigns, kind, title, passages, cruiseStats, units, inset, insetView, playSeconds, threeD, shots, hull])
+  }, [hasTrack, shotsLoading, shotsError, insetViewLoading, insetViewError, signsWait, signsFailed, signsInCard, photos, includeSigns, kind, title, passages, cruiseStats, units, inset, insetView, playSeconds, threeD, shots, hull, modal])
   // The file name follows the same passages, order and zone as the card itself.
   const fileName = (input: ExportInput, ext: string) => {
     const data = prepareExport(input)
@@ -317,6 +320,12 @@ export function PassageExportMenu({ kind, title, passages, cruiseStats, units, i
           onCheckedChange={setIncludeSigns}
         >
           Include signs
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={modal}
+          onCheckedChange={setModal}
+        >
+          Open from a map button
         </DropdownMenuCheckboxItem>
         <div className="px-2 pb-1.5 text-xs text-muted-foreground" data-testid="sign-summary">
           <p>{signsLoading ? 'Reading signs' : signsError ? 'Signs could not be read' : signSummary(signsInCard)}</p>

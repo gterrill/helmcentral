@@ -42,6 +42,7 @@ import {
   terrainSourceSpec,
 } from '@/lib/terrain'
 
+import { loadMaplibre, type MaplibreSource } from './maplibre-loader'
 import { buildReplay, hullOf } from './plan'
 import { createSignLayer, type SignLayer } from './signs'
 import { TERRAIN_PROTOCOL, TERRAIN_PROTOCOL_TILES, terrainLoader } from './terrain-protocol'
@@ -65,7 +66,7 @@ function setText(e: HTMLElement, text: string) {
   if (e.textContent !== text) e.textContent = text
 }
 
-export function initCard(id: string, maplibregl: Lib | null | undefined, doc: Document) {
+export function initCard(id: string, maplibregl: Lib | null | undefined, doc: Document, options: { cooperativeGestures?: boolean } = {}) {
   const root = doc.getElementById(id) as HTMLElement
   const data = JSON.parse((doc.getElementById(`${id}-data`) as HTMLElement).textContent as string) as ExportData
   const part = (name: string) => root.querySelector(`.hcp-${name}`) as HTMLElement
@@ -107,7 +108,7 @@ export function initCard(id: string, maplibregl: Lib | null | undefined, doc: Do
     els.error.textContent = MAP_ERROR
     els.error.hidden = false
     els.btn.hidden = true
-    return api
+    return { ...api, play: () => {}, pause: () => false, closePhoto: () => {} }
   }
   const lib = maplibregl
 
@@ -123,7 +124,7 @@ export function initCard(id: string, maplibregl: Lib | null | undefined, doc: Do
     bounds,
     fitBoundsOptions: { padding: FIT_PADDING, maxZoom: 14 },
     attributionControl: { compact: true },
-    cooperativeGestures: true,
+    cooperativeGestures: options.cooperativeGestures ?? true,
     // Rotating and tilting belong to the 3D card only; the flat card is as it
     // always was.
     dragRotate: data.d3,
@@ -625,30 +626,155 @@ export function initCard(id: string, maplibregl: Lib | null | undefined, doc: Do
     else schedule()
   }
 
-  els.btn.addEventListener('click', () => {
-    // Pressed again while the opening move flies: it carries on, once.
-    if (controller.introActive) return
+  function pauseNow() {
+    player.pause()
+    els.label.textContent = 'Resume'
+    root.classList.add('hcp-paused')
+    render(performance.now(), false)
+  }
+
+  /** Paused part way: play on from there, with no opening move. */
+  function playOn() {
     const now = performance.now()
-    if (player.playing) {
-      player.pause()
-      els.label.textContent = 'Resume'
-      root.classList.add('hcp-paused')
-      render(now, false)
-      return
-    }
-    // Paused part way: play on from there, with no opening move.
-    if (player.wall > 0 && !player.ended) {
-      resume++
-      player.play(now)
-      els.label.textContent = 'Pause'
-      root.classList.remove('hcp-paused')
-      render(now, false)
-      schedule()
-      return
-    }
+    resume++
+    player.play(now)
+    els.label.textContent = 'Pause'
+    root.classList.remove('hcp-paused')
+    render(now, false)
+    schedule()
+  }
+
+  /** From the start, with the opening move; once the map has loaded if it has not. */
+  function startOver() {
     if (loaded) begin()
     else { wantStart = true; setMode('flying', 'Play') }
+  }
+
+  /** The opening move given up, or its wait for the map: the card is back at rest. It has no clock to hold, so it flies again from the start. */
+  function abortIntro() {
+    if (raf) { cancelAnimationFrame(raf); raf = 0 }
+    if (controller.introActive) controller.endIntro()
+    wantStart = false
+    root.classList.remove('hcp-paused')
+    setMode('idle', 'Play')
+  }
+
+  /** What Play does when the replay is not running: on from a pause, or from the start. Pressed again while the opening move flies, it carries on, once. */
+  function play() {
+    if (controller.introActive || player.playing) return
+    if (player.wall > 0 && !player.ended) playOn()
+    else startOver()
+  }
+
+  /** Stops a running replay or opening move, and says whether it did. */
+  function pause(): boolean {
+    if (player.playing) { pauseNow(); return true }
+    if (controller.introActive || wantStart) { abortIntro(); return true }
+    return false
+  }
+
+  els.btn.addEventListener('click', () => {
+    if (player.playing) pauseNow()
+    else play()
   })
 
-  return api
+  return { ...api, play, pause, closePhoto: () => signLayer?.closePhoto() }
+}
+
+/** A card behind a one-row button (the launcher), shown in a dialog. MapLibre is
+ * fetched on the first press unless the page already has it; the map is made
+ * once it is there, and the replay starts at once and stops when the dialog
+ * closes. */
+export function initModal(id: string, source: MaplibreSource, doc: Document) {
+  const launch = doc.getElementById(`${id}-launch`) as HTMLElement
+  const dialog = doc.getElementById(`${id}-dialog`) as HTMLDialogElement
+  const closeButton = dialog.querySelector('.hcp-modal-close') as HTMLElement
+  let card: ReturnType<typeof initCard> | null = null
+  // Only a stop the dialog made is undone on the next open: a replay the reader
+  // paused, or let run to its end, stays as they left it.
+  let stoppedByClose = false
+
+  let setUp = false
+
+  const root = doc.getElementById(id) as HTMLElement
+  const part = (name: string) => root.querySelector(`.hcp-${name}`) as HTMLElement
+
+  const fail = (err: unknown) => {
+    console.error(err)
+    part('notice').hidden = true
+    part('error').textContent = MAP_ERROR
+    part('error').hidden = false
+    part('btn').hidden = true
+  }
+  const STYLE_NOTICE = "The map's styles didn't load"
+  let styleFailed = false
+  const showNotice = () => {
+    part('notice').textContent = styleFailed ? STYLE_NOTICE : ''
+    part('notice').hidden = !styleFailed
+  }
+  // The card is made inside the open dialog, never a closed one, which measures nothing.
+  let pendingLib: Lib | null = null
+  const build = (lib: Lib) => {
+    showNotice()
+    try {
+      // Nothing to scroll past inside a dialog, so the map takes a plain drag and wheel.
+      card = initCard(id, lib, doc, { cooperativeGestures: false })
+      card.play()
+    } catch (err) {
+      fail(err)
+    }
+  }
+
+  launch.addEventListener('click', () => {
+    dialog.showModal()
+    if (!setUp) {
+      // Marked first: a setup that failed is not run again on the next press.
+      setUp = true
+      try {
+        const have = (doc.defaultView as (Window & { maplibregl?: Lib }) | null)?.maplibregl
+        if (have) {
+          build(have)
+          return
+        }
+        const data = JSON.parse((doc.getElementById(`${id}-data`) as HTMLElement).textContent as string) as ExportData
+        part('title').textContent = data.title
+        part('dates').textContent = data.dates
+        part('notice').textContent = 'Loading the map'
+        part('notice').hidden = false
+        const onStyleError = (err: Error) => {
+          console.error(err)
+          styleFailed = true
+          showNotice()
+        }
+        loadMaplibre(source, doc, onStyleError).then((lib) => {
+          if (dialog.open) build(lib)
+          else pendingLib = lib
+        }, fail)
+      } catch (err) {
+        fail(err)
+      }
+      return
+    }
+    if (pendingLib) {
+      const lib = pendingLib
+      pendingLib = null
+      build(lib)
+      return
+    }
+    if (!card) return
+    card.map?.resize()
+    if (stoppedByClose) card.play()
+    stoppedByClose = false
+  })
+  closeButton.addEventListener('click', () => dialog.close())
+  // A click on the backdrop lands on the dialog itself; one inside the card lands on something in it.
+  // A drag that began on the map and ended on the backdrop also clicks the dialog, so the press must have been there too.
+  let pressedBackdrop = false
+  dialog.addEventListener('pointerdown', (e) => { pressedBackdrop = e.target === dialog })
+  dialog.addEventListener('click', (e) => { if (e.target === dialog && pressedBackdrop) dialog.close() })
+  // Esc, the close button and the backdrop all end here. An open sign photo goes too, with its page-wide key handler.
+  dialog.addEventListener('close', () => {
+    card?.closePhoto()
+    stoppedByClose = card?.pause() ?? false
+  })
 }

@@ -2,6 +2,7 @@ import playerSource from 'virtual:passage-player'
 
 import type { DistanceUnits, HullType } from '@/config/app-config'
 import type { BoatHull } from '@/lib/boat-model'
+import modalCss from '@/lib/passage-export-modal.css.txt?raw'
 import playerCss from '@/lib/passage-export-player.css.txt?raw'
 import { passageLegs, type LegSign } from '@/lib/passage-legs'
 import { DEFAULT_INSET_VIEW, offsetInsetZoom, type InsetCorner, type InsetView } from '@/lib/passage-inset-view'
@@ -83,6 +84,9 @@ export interface ExportInput {
   photos?: ReadonlyMap<string, string>
   /** An id for the card's elements. Random unless given. */
   cardId?: string
+  /** Show a one-row button that opens the card in a dialog and plays it, in
+   * place of the inline card. Off unless set. */
+  modal?: boolean
 }
 
 /** One leg of an exported passage. */
@@ -455,8 +459,12 @@ function newCardId(): string {
 export const PLAYER_SOURCE: string = playerSource
 
 /** The player's source, ready to run for one card. */
-export function playerScript(id: string): string {
-  return `(function () {\n${playerSource}\nHcPlayer.initCard(${JSON.stringify(id)}, window.maplibregl, document);\n})();`
+export function playerScript(id: string, modal = false): string {
+  // A card in a dialog fetches MapLibre itself on the first press; the inline card finds it already on the page.
+  const call = modal
+    ? `HcPlayer.initModal(${JSON.stringify(id)}, ${JSON.stringify({ js: MAPLIBRE_JS_URL, jsSri: MAPLIBRE_JS_SRI, css: MAPLIBRE_CSS_URL, cssSri: MAPLIBRE_CSS_SRI })}, document);`
+    : `HcPlayer.initCard(${JSON.stringify(id)}, window.maplibregl, document);`
+  return `(function () {\n${playerSource}\n${call}\n})();`
 }
 
 /** The card's size in bytes as it would be written, with no limit applied.
@@ -491,14 +499,15 @@ function buildEmbed(input: ExportInput): string {
   const data = prepareExport(input)
   const id = input.cardId ?? newCardId()
   if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(id)) throw new Error(`Invalid card id: ${id}`)
-  const css = playerCss.split('#HCP_ID').join(`#${id}`)
-  return [
-    `<!-- Helmcentral passage card. Paste into a Ghost HTML card. -->`,
-    `<link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">`,
-    `<script src="${MAPLIBRE_JS_URL}" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>`,
-    `<style>\n${css}</style>`,
+  const modal = input.modal === true
+  const css = (modal ? playerCss + modalCss : playerCss).split('#HCP_ID').join(`#${id}`)
+  const titles = `<h3 class="hcp-title"></h3><p class="hcp-dates"></p>`
+  const head = modal
+    ? `<div class="hcp-head-text">${titles}</div><button type="button" class="hcp-modal-close" aria-label="Close">&times;</button>`
+    : titles
+  const card = [
     `<div id="${id}" class="hcp hcp-idle">`,
-    `  <div class="hcp-head"><h3 class="hcp-title"></h3><p class="hcp-dates"></p></div>`,
+    `  <div class="hcp-head">${head}</div>`,
     `  <div class="hcp-stage">`,
     `    <div class="hcp-map" role="region" aria-label="Passage map"></div>`,
     `    <div class="hcp-inset hcp-inset-${CORNER_CLASS[data.insetCorner]}" hidden></div>`,
@@ -509,8 +518,35 @@ function buildEmbed(input: ExportInput): string {
     `  </div>`,
     `  <div class="hcp-stats"></div>`,
     `  <script type="application/json" id="${id}-data">${safeJson(data)}</script>`,
-    `  <script>\n${playerScript(id)}\n  </script>`,
+    `  <script>\n${playerScript(id, modal)}\n  </script>`,
     `</div>`,
+  ]
+  const body = modal
+    ? [launcherHtml(id, data), `<dialog id="${id}-dialog" class="hcp-modal" aria-label="Passage map">`, ...card, `</dialog>`]
+    : card
+  return [
+    `<!-- Helmcentral passage card. Paste into a Ghost HTML card. -->`,
+    ...(modal
+      ? []
+      : [
+          `<link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">`,
+          `<script src="${MAPLIBRE_JS_URL}" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>`,
+        ]),
+    `<style>\n${css}</style>`,
+    ...body,
+  ].join('\n')
+}
+
+/** The one-row button that opens the card in a dialog. Its title and dates are
+ * written in, so they show before any script runs. */
+function launcherHtml(id: string, data: ExportData): string {
+  const icon = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>`
+  return [
+    `<button type="button" id="${id}-launch" class="hcp-launch">`,
+    `  <span class="hcp-launch-icon" aria-hidden="true">${icon}</span>`,
+    `  <span class="hcp-launch-text"><span class="hcp-launch-title">${escapeHtml(data.title)}</span><span class="hcp-launch-dates">${escapeHtml(data.dates)}</span></span>`,
+    `  <span class="hcp-launch-cta">Play the passage &#9656;</span>`,
+    `</button>`,
   ].join('\n')
 }
 

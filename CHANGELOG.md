@@ -29,6 +29,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   signed in with write access but aren't an admin, you can look at the form
   and it says only an admin can change it.
 
+- **A passage on your blog can open from a map button.** Tick **Open from a
+  map button** in the passage's **Export** menu, and the blog embed shows one
+  row with a map icon, the title and the dates. Pressing it opens the map over
+  the page and the replay starts straight away. Closing it pauses the replay.
+  Nothing for the map is fetched until a reader opens it, so a post with
+  several of these stays quick to load. Without the tick, the embed is the
+  card it was before.
+
 ### Changed
 
 - **Saving the hot water heater's settings is all or nothing.** A save that
