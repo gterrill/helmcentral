@@ -42,6 +42,7 @@ import {
   terrainSourceSpec,
 } from '@/lib/terrain'
 
+import { loadMaplibre, type MaplibreSource } from './maplibre-loader'
 import { buildReplay, hullOf } from './plan'
 import { createSignLayer, type SignLayer } from './signs'
 import { TERRAIN_PROTOCOL, TERRAIN_PROTOCOL_TILES, terrainLoader } from './terrain-protocol'
@@ -680,10 +681,11 @@ export function initCard(id: string, maplibregl: Lib | null | undefined, doc: Do
   return { ...api, play, pause, closePhoto: () => signLayer?.closePhoto() }
 }
 
-/** A card behind a one-row button (the launcher), shown in a dialog. The map is
- * made when the dialog first opens, never inside the closed one, which has no
- * size; the replay starts at once, and stops when the dialog closes. */
-export function initModal(id: string, maplibregl: Lib | null | undefined, doc: Document) {
+/** A card behind a one-row button (the launcher), shown in a dialog. MapLibre is
+ * fetched on the first press unless the page already has it; the map is made
+ * once it is there, and the replay starts at once and stops when the dialog
+ * closes. */
+export function initModal(id: string, source: MaplibreSource, doc: Document) {
   const launch = doc.getElementById(`${id}-launch`) as HTMLElement
   const dialog = doc.getElementById(`${id}-dialog`) as HTMLDialogElement
   const closeButton = dialog.querySelector('.hcp-modal-close') as HTMLElement
@@ -694,23 +696,69 @@ export function initModal(id: string, maplibregl: Lib | null | undefined, doc: D
 
   let setUp = false
 
+  const root = doc.getElementById(id) as HTMLElement
+  const part = (name: string) => root.querySelector(`.hcp-${name}`) as HTMLElement
+
+  const fail = (err: unknown) => {
+    console.error(err)
+    part('notice').hidden = true
+    part('error').textContent = MAP_ERROR
+    part('error').hidden = false
+    part('btn').hidden = true
+  }
+  const STYLE_NOTICE = "The map's styles didn't load"
+  let styleFailed = false
+  const showNotice = () => {
+    part('notice').textContent = styleFailed ? STYLE_NOTICE : ''
+    part('notice').hidden = !styleFailed
+  }
+  // The card is made inside the open dialog, never a closed one, which measures nothing.
+  let pendingLib: Lib | null = null
+  const build = (lib: Lib) => {
+    showNotice()
+    try {
+      // Nothing to scroll past inside a dialog, so the map takes a plain drag and wheel.
+      card = initCard(id, lib, doc, { cooperativeGestures: false })
+      card.play()
+    } catch (err) {
+      fail(err)
+    }
+  }
+
   launch.addEventListener('click', () => {
     dialog.showModal()
     if (!setUp) {
-      // Marked first: a setup that threw is not run again on the next press.
+      // Marked first: a setup that failed is not run again on the next press.
       setUp = true
       try {
-        // Nothing to scroll past inside a dialog, so the map takes a plain drag and wheel.
-        card = initCard(id, maplibregl, doc, { cooperativeGestures: false })
-        card.play()
+        const have = (doc.defaultView as (Window & { maplibregl?: Lib }) | null)?.maplibregl
+        if (have) {
+          build(have)
+          return
+        }
+        const data = JSON.parse((doc.getElementById(`${id}-data`) as HTMLElement).textContent as string) as ExportData
+        part('title').textContent = data.title
+        part('dates').textContent = data.dates
+        part('notice').textContent = 'Loading the map'
+        part('notice').hidden = false
+        const onStyleError = (err: Error) => {
+          console.error(err)
+          styleFailed = true
+          showNotice()
+        }
+        loadMaplibre(source, doc, onStyleError).then((lib) => {
+          if (dialog.open) build(lib)
+          else pendingLib = lib
+        }, fail)
       } catch (err) {
-        console.error(err)
-        const root = doc.getElementById(id)
-        const error = root?.querySelector('.hcp-error') as HTMLElement | null
-        if (error) { error.textContent = MAP_ERROR; error.hidden = false }
-        const btn = root?.querySelector('.hcp-btn') as HTMLElement | null
-        if (btn) btn.hidden = true
+        fail(err)
       }
+      return
+    }
+    if (pendingLib) {
+      const lib = pendingLib
+      pendingLib = null
+      build(lib)
       return
     }
     if (!card) return

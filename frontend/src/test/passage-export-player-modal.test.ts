@@ -24,10 +24,25 @@ function polyfillDialog() {
   }
 }
 
+const SOURCE = { js: 'http://127.0.0.1:9/maplibre-gl.js', jsSri: 'sha384-js', css: 'http://127.0.0.1:9/maplibre-gl.css', cssSri: 'sha384-css' }
+type InitModal = (id: string, source: typeof SOURCE, doc: Document) => unknown
+const win = window as unknown as { maplibregl?: unknown }
+
+function wire(id: string) {
+  const initModal = new Function(`${PLAYER_SOURCE}\nreturn HcPlayer.initModal`)() as InitModal
+  initModal(id, SOURCE, document)
+}
+
+/** MapLibre already on the page, as when the theme or an inline card loaded it. */
 function mountModal(input: Partial<ExportInput> = {}, maplibre: unknown = lib) {
+  win.maplibregl = maplibre
+  return mountUnloaded(input)
+}
+
+/** MapLibre not on the page: the first press has to fetch it. */
+function mountUnloaded(input: Partial<ExportInput> = {}) {
   document.body.innerHTML = markup(fullInput({ modal: true, ...input }))
-  const initModal = new Function(`${PLAYER_SOURCE}\nreturn HcPlayer.initModal`)() as (id: string, maplibre: unknown, doc: Document) => unknown
-  initModal('hcp-t', maplibre, document)
+  wire('hcp-t')
   return {
     launch: document.getElementById('hcp-t-launch') as HTMLElement,
     dialog: document.getElementById('hcp-t-dialog') as HTMLDialogElement,
@@ -36,13 +51,35 @@ function mountModal(input: Partial<ExportInput> = {}, maplibre: unknown = lib) {
   }
 }
 
+const settings = () => (window as unknown as { happyDOM: { settings: Record<string, boolean> } }).happyDOM.settings
+let savedSettings: Record<string, boolean> = {}
+
 beforeEach(() => {
+  // happy-dom answers a script it may not load with an immediate error event. These tests fire load and
+  // error themselves, so a script the page adds is made one the DOM does not try to fetch.
+  const make = document.createElement.bind(document)
+  vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+    const el = make(tag)
+    if (tag === 'script') (el as HTMLScriptElement).type = 'text/plain'
+    return el
+  }) as typeof document.createElement)
+  savedSettings = { disableCSSFileLoading: settings().disableCSSFileLoading, handleDisabledFileLoadingAsSuccess: settings().handleDisabledFileLoadingAsSuccess }
+  settings().disableCSSFileLoading = true
+  settings().handleDisabledFileLoadingAsSuccess = true
   resetFakes()
   driver = useClock()
   polyfillDialog()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = '' })
+afterEach(() => {
+  vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''
+  document.head.querySelectorAll('script, link').forEach((e) => e.remove())
+  delete win.maplibregl
+  Object.assign(settings(), savedSettings)
+})
+
+const scripts = () => Array.from(document.head.querySelectorAll('script[src]'))
+const links = () => Array.from(document.head.querySelectorAll('link[rel="stylesheet"]'))
 
 describe('the card opened from a map button', () => {
   it('builds no map until the button is pressed', () => {
@@ -204,4 +241,151 @@ describe('the card opened from a map button', () => {
     ;(root.querySelector('.hcp-btn') as HTMLElement).click()
     expect(root.className).not.toContain('hcp-paused')
   })
+})
+
+describe('MapLibre loaded on the first press', () => {
+  const notice = (root: HTMLElement) => root.querySelector('.hcp-notice') as HTMLElement
+
+  it('adds no script or stylesheet before the press', () => {
+    mountUnloaded()
+    expect(scripts()).toHaveLength(0)
+    expect(links()).toHaveLength(0)
+  })
+
+  it('adds the script and stylesheet with their hashes on the first press, and builds nothing until the script loads', () => {
+    const { launch, dialog, root } = mountUnloaded()
+    launch.click()
+    expect(dialog.hasAttribute('open')).toBe(true)
+    expect(scripts()).toHaveLength(1)
+    const script = scripts()[0] as HTMLScriptElement
+    expect(script.getAttribute('src')).toBe(SOURCE.js)
+    expect(script.integrity).toBe(SOURCE.jsSri)
+    expect(script.crossOrigin).toBe('anonymous')
+    expect(links()).toHaveLength(1)
+    const link = links()[0] as HTMLLinkElement
+    expect(link.getAttribute('href')).toBe(SOURCE.css)
+    expect(link.integrity).toBe(SOURCE.cssSri)
+    expect(link.crossOrigin).toBe('anonymous')
+    expect(FakeMap.all).toHaveLength(0)
+    // Not blank meanwhile: the title and dates are in, and a plain status says what is happening.
+    expect((root.querySelector('.hcp-title') as HTMLElement).textContent).toBe('Out')
+    expect((root.querySelector('.hcp-dates') as HTMLElement).textContent).not.toBe('')
+    expect(notice(root).hidden).toBe(false)
+    expect(notice(root).textContent).toBe('Loading the map')
+
+    win.maplibregl = lib
+    script.dispatchEvent(new Event('load'))
+    return Promise.resolve().then(() => {
+      expect(FakeMap.all).toHaveLength(1)
+      expect(notice(root).hidden).toBe(true)
+      expect(notice(root).textContent).toBe('')
+      FakeMap.last.fire('style.load')
+      driver.advance(INTRO_AND_A_BIT_MS)
+      expect(root.className).toContain('hcp-playing')
+    })
+  })
+
+  it('shares one load between two launchers', async () => {
+    const a = mountUnloaded()
+    document.body.insertAdjacentHTML('beforeend', markup(fullInput({ modal: true }, 'hcp-u')))
+    wire('hcp-u')
+    a.launch.click()
+    ;(document.getElementById('hcp-u-launch') as HTMLElement).click()
+    expect(scripts()).toHaveLength(1)
+    expect(links()).toHaveLength(1)
+    win.maplibregl = lib
+    scripts()[0].dispatchEvent(new Event('load'))
+    await Promise.resolve()
+    expect(FakeMap.all).toHaveLength(2)
+  })
+
+  it('shows the map error at once for a script already on the page that left no MapLibre', async () => {
+    const existing = document.createElement('script')
+    existing.src = SOURCE.js
+    document.head.appendChild(existing)
+    const { launch, root } = mountUnloaded()
+    launch.click()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(scripts()).toHaveLength(1)
+    expect((root.querySelector('.hcp-error') as HTMLElement).hidden).toBe(false)
+    expect(console.error).toHaveBeenCalled()
+    expect(FakeMap.all).toHaveLength(0)
+  })
+
+  it('shows the map error, not a blank dialog, when the card data is malformed', () => {
+    const { launch, root } = mountUnloaded()
+    ;(document.getElementById('hcp-t-data') as HTMLElement).textContent = '{not json'
+    launch.click()
+    expect((root.querySelector('.hcp-error') as HTMLElement).hidden).toBe(false)
+    expect((root.querySelector('.hcp-error') as HTMLElement).textContent).toBe('The map could not load. Check your connection and reload the page.')
+    expect(console.error).toHaveBeenCalled()
+  })
+
+  it('says so, and still plays, when the stylesheet fails', async () => {
+    const { launch, root } = mountUnloaded()
+    launch.click()
+    links()[0].dispatchEvent(new Event('error'))
+    expect(notice(root).hidden).toBe(false)
+    expect(notice(root).textContent).toBe("The map's styles didn't load")
+    expect(console.error).toHaveBeenCalled()
+    win.maplibregl = lib
+    scripts()[0].dispatchEvent(new Event('load'))
+    await Promise.resolve()
+    expect(FakeMap.all).toHaveLength(1)
+    expect(notice(root).textContent).toBe("The map's styles didn't load")
+  })
+
+  it('builds no map in a dialog closed before the load, and builds and plays on the next open', async () => {
+    const { launch, dialog, root } = mountUnloaded()
+    launch.click()
+    dialog.close()
+    win.maplibregl = lib
+    scripts()[0].dispatchEvent(new Event('load'))
+    await Promise.resolve()
+    expect(FakeMap.all).toHaveLength(0)
+    launch.click()
+    expect(FakeMap.all).toHaveLength(1)
+    expect(root.className).toContain('hcp-flying')
+    FakeMap.last.fire('style.load')
+    driver.advance(INTRO_AND_A_BIT_MS)
+    expect(root.className).toContain('hcp-playing')
+  })
+
+  it('uses MapLibre at once, and injects nothing, when the page already has it', () => {
+    const { launch } = mountModal()
+    launch.click()
+    expect(scripts()).toHaveLength(0)
+    expect(links()).toHaveLength(0)
+    expect(FakeMap.all).toHaveLength(1)
+  })
+
+  it('shows the map error, hides Play and does not try again when the script fails', async () => {
+    const { launch, dialog, root } = mountUnloaded()
+    launch.click()
+    scripts()[0].dispatchEvent(new Event('error'))
+    await Promise.resolve()
+    await Promise.resolve()
+    const err = root.querySelector('.hcp-error') as HTMLElement
+    expect(err.hidden).toBe(false)
+    expect(err.textContent).toBe('The map could not load. Check your connection and reload the page.')
+    expect((root.querySelector('.hcp-btn') as HTMLElement).hidden).toBe(true)
+    expect(notice(root).hidden).toBe(true)
+    expect(console.error).toHaveBeenCalled()
+    dialog.close()
+    launch.click()
+    expect(scripts()).toHaveLength(1)
+    expect(FakeMap.all).toHaveLength(0)
+  })
+
+  it('shows the map error when the script loads but leaves no MapLibre', async () => {
+    const { launch, root } = mountUnloaded()
+    launch.click()
+    scripts()[0].dispatchEvent(new Event('load'))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect((root.querySelector('.hcp-error') as HTMLElement).hidden).toBe(false)
+    expect(console.error).toHaveBeenCalled()
+  })
+
 })

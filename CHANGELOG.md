@@ -33,7 +33,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   map button** in the passage's **Export** menu, and the blog embed shows one
   row with a map icon, the title and the dates. Pressing it opens the map over
   the page and the replay starts straight away. Closing it pauses the replay.
-  Without the tick, the embed is the card it was before.
+  Nothing for the map is fetched until a reader opens it, so a post with
+  several of these stays quick to load. Without the tick, the embed is the
+  card it was before.
 
 ### Changed
 

@@ -1,19 +1,19 @@
 #HCP_ID-launch {
   position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; max-width: 100%; min-height: 66px; margin: 1.5em 0; padding: 12px 16px;
-  cursor: pointer; text-align: left; text-transform: none; letter-spacing: 0; color: #1c1917; background: #ffffff; border: 1px solid #e7e5e4; border-radius: 10px;
+  cursor: pointer; text-align: left; text-transform: none; letter-spacing: 0; color: var(--hcp-ink); background: #ffffff; border: 1px solid var(--hcp-line); border-radius: 10px;
   box-shadow: none; font: 400 15px/1.35 system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
-#HCP_ID-launch:hover { border-color: #bae6fd; background: #ffffff; color: #1c1917; }
-#HCP_ID-launch:focus-visible { outline: 3px solid #0369a1; outline-offset: 2px; }
+#HCP_ID-launch:hover { border-color: #bae6fd; background: #ffffff; color: var(--hcp-ink); }
+#HCP_ID-launch:focus-visible { outline: 3px solid var(--hcp-accent); outline-offset: 2px; }
 #HCP_ID-launch *, #HCP_ID-launch *::before, #HCP_ID-launch *::after { box-sizing: border-box; }
-#HCP_ID-launch .hcp-launch-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; background: #e0f2fe; color: #0369a1; }
+#HCP_ID-launch .hcp-launch-icon { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; background: #e0f2fe; color: var(--hcp-accent); }
 #HCP_ID-launch .hcp-launch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-#HCP_ID-launch .hcp-launch-title { display: block; overflow-wrap: anywhere; font-size: 17px; font-weight: 700; line-height: 1.2; color: #1c1917; }
-#HCP_ID-launch .hcp-launch-dates { display: block; font-size: 14px; line-height: 1.2; color: #57534e; }
-#HCP_ID-launch .hcp-launch-cta { flex: none; font-size: 14px; font-weight: 600; white-space: nowrap; color: #0369a1; }
+#HCP_ID-launch .hcp-launch-title { display: block; overflow-wrap: anywhere; font-size: 17px; font-weight: 700; line-height: 1.2; color: var(--hcp-ink); }
+#HCP_ID-launch .hcp-launch-dates { display: block; font-size: 14px; line-height: 1.2; color: var(--hcp-muted); }
+#HCP_ID-launch .hcp-launch-cta { flex: none; font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--hcp-accent); }
 #HCP_ID-dialog {
   box-sizing: border-box; width: min(1100px, 96vw); height: min(820px, 92dvh); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: 12px; overflow: hidden;
-  color: #1c1917; background: #ffffff; text-transform: none; letter-spacing: 0; font: 400 15px/1.35 system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; text-align: left;
+  color: var(--hcp-ink); background: #ffffff; text-transform: none; letter-spacing: 0; font: 400 15px/1.35 system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; text-align: left;
 }
 #HCP_ID-dialog::backdrop { background: rgba(12, 10, 9, 0.6); }
 #HCP_ID-dialog #HCP_ID { display: flex; flex-direction: column; height: 100%; margin: 0; border: 0; border-radius: 0; }
@@ -22,12 +22,10 @@
 #HCP_ID-dialog .hcp-stage { flex: 1 1 auto; min-height: 0; height: auto; }
 #HCP_ID-dialog .hcp-stats { flex: none; }
 #HCP_ID-dialog .hcp-modal-close {
-  flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: 0; padding: 0; cursor: pointer;
-  border: 1px solid var(--hcp-line); border-radius: 50%; background: #ffffff; color: var(--hcp-ink); box-shadow: none; text-transform: none; letter-spacing: 0;
+  flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; box-shadow: none; text-transform: none; letter-spacing: 0;
   font: 400 22px/1 system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
 #HCP_ID-dialog .hcp-modal-close:hover { background: #f5f5f4; color: var(--hcp-ink); }
-#HCP_ID-dialog .hcp-modal-close:focus-visible { outline: 3px solid var(--hcp-accent); outline-offset: 2px; }
 @media (max-width: 480px) {
   #HCP_ID-launch .hcp-launch-cta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

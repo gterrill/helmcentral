@@ -29,7 +29,9 @@ import {
   insetNeedsDot,
   insetZoom,
   MAPLIBRE_CSS_SRI,
+  MAPLIBRE_CSS_URL,
   MAPLIBRE_JS_SRI,
+  MAPLIBRE_JS_URL,
   MAPLIBRE_VERSION,
 } from '@/lib/passage-export-style'
 import type { CruiseStats, PassageDetail, PassageStats, TimedSegment } from '@/lib/passages'
@@ -556,9 +558,23 @@ describe('generateEmbed, opened from a map button', () => {
 
   it('opens through initModal instead of initCard', () => {
     const html = generateEmbed(input({ modal: true }))
-    expect(html).toContain('HcPlayer.initModal("hcp-test", window.maplibregl, document)')
+    expect(html).toContain('HcPlayer.initModal("hcp-test", ')
     expect(html).not.toContain('HcPlayer.initCard(')
     expect(playerScript('x', true)).toContain('initModal("x"')
+  })
+
+  it('leaves MapLibre to the first press: no stylesheet or script tag, the addresses and hashes in the call', () => {
+    const html = generateEmbed(input({ modal: true }))
+    expect(html).not.toMatch(/<link\b/)
+    expect(html).not.toMatch(/<script[^>]*\bsrc=/)
+    const call = html.match(/HcPlayer\.initModal\(([^\n]*)\);/)?.[1] ?? ''
+    expect(call).toContain(JSON.stringify({ js: MAPLIBRE_JS_URL, jsSri: MAPLIBRE_JS_SRI, css: MAPLIBRE_CSS_URL, cssSri: MAPLIBRE_CSS_SRI }))
+    expect(call).toContain('document')
+    // The inline card still loads it with the page.
+    const inline = generateEmbed(input())
+    expect(inline).toContain(`<link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">`)
+    expect(inline).toContain(`<script src="${MAPLIBRE_JS_URL}" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>`)
+    expect(inline).toContain('HcPlayer.initCard("hcp-test", window.maplibregl, document)')
   })
 
   it('scopes the launcher and dialog styles to the card id and resets the theme', () => {
@@ -572,16 +588,25 @@ describe('generateEmbed, opened from a map button', () => {
     for (const sel of selectors) for (const one of sel.split(',')) expect(one.trim()).toMatch(/^#hcp-one/)
   })
 
+  it('gives the launcher and dialog the card colours through the same variables', () => {
+    const css = generateEmbed(input({ modal: true, cardId: 'hcp-one' })).match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    expect(css).toMatch(/#hcp-one, #hcp-one-launch, #hcp-one-dialog \{\s*--hcp-ink: #1c1917;/)
+    const modalPart = css.slice(css.indexOf('#hcp-one-launch {'))
+    for (const colour of ['#1c1917', '#e7e5e4', '#57534e', '#0369a1']) expect(modalPart).not.toContain(colour)
+  })
+
   it('keeps the page safe from a malicious title', () => {
     const evil = '</script><img src=x onerror=alert(1)>'
     const html = generateEmbed(input({ modal: true, title: evil }))
     expect(html).not.toContain('<img')
     expect(html).not.toContain(evil)
-    expect(html.match(/<script/g)).toHaveLength(3)
+    expect(html.match(/<script/g)).toHaveLength(2) // the card's data and its player; MapLibre is loaded by the player
   })
 
-  it('counts the extra markup in the size', () => {
-    expect(embedSize(input({ modal: true }))).toBeGreaterThan(embedSize(input()))
+  it('reports the size as the exact byte length of the embed, modal and inline', () => {
+    const bytes = (s: string) => new TextEncoder().encode(s).length
+    expect(embedSize(input({ modal: true }))).toBe(bytes(generateEmbed(input({ modal: true }))))
+    expect(embedSize(input())).toBe(bytes(generateEmbed(input())))
   })
 
   it('goes in the standalone page unchanged', () => {

@@ -34,6 +34,15 @@ is created, and a closed dialog measures zero, so `initModal` calls `initCard`
 from the launcher's first press, never on load. The same choice means a post
 with several launchers loads no map until a reader asks for one.
 
+**MapLibre loads on the first press too.** The modal snippet carries no
+MapLibre `<link>` or `<script>`. It hands `initModal` the same pinned addresses
+and SRI hashes, and the first press adds both to the page, then builds the card
+when the script has loaded. While it loads, the dialog shows the title, the
+dates and "Loading the map". Several launchers on one page share one load, and a
+page that already has MapLibre, from an inline card or the theme, uses it as it
+is. A post whose readers never press the button fetches none of the library's
+800 KB.
+
 **Opening plays; closing pauses.** The first open starts the replay as Play
 does, waiting for the map to load as Play does. A later open resizes the map
 and carries on from where closing paused it. A replay that had ended stays at
@@ -50,8 +59,13 @@ key handler listens on the whole page.
 
 ## When it can't run
 
-A map that fails to start (no WebGL, say) shows the card's usual map error in
-the dialog and logs the cause. The setup runs once: a later press opens the
+A map that fails to start (no WebGL, say), or a MapLibre script that fails to
+load or fails its integrity check, shows the card's usual map error in the
+dialog and logs the cause. A reader who closes the dialog while the script is
+still loading gets no map until the next open, which builds it and plays. A
+MapLibre script already on the page that finished without defining the library
+fails at once rather than leaving the dialog loading. A stylesheet that fails
+is logged and named in the card's notice, and the map still plays. The setup runs once: a later press opens the
 dialog on the same message rather than stacking another map.
 
 ## What leaves the boat

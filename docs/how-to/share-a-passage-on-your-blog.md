@@ -110,8 +110,9 @@ With **Open from a map button** ticked, readers see the map button in the post
 instead. Pressing it opens the map over the page, nearly full size, or the whole
 screen on a phone, and the replay starts straight away with no **Play** to
 press. Escape, the **×** in the corner or a tap outside the map closes it, and
-the replay pauses. Opening it again carries on from where it stopped. The map
-isn't drawn until a reader opens it. Inside the open map, a reader scrolls to zoom without holding a
+the replay pauses. Opening it again carries on from where it stopped. Nothing
+for the map is fetched until a reader opens it, so a post with several of them
+stays quick to load. The first one opened shows "Loading the map" for a moment. Inside the open map, a reader scrolls to zoom without holding a
 key, since there's no page behind it to scroll.
 
 With **3D** ticked, the land stands up, the sea stays flat, and the sky shows
@@ -170,7 +171,8 @@ the boat didn't record is left out rather than shown as `--`.
 
 - The map tiles come from public map servers (Carto for the chart, OpenSeaMap
   for the seamarks), and the reader's own browser fetches them. Their credits
-  show on the map. The map software is loaded from a public software library.
+  show on the map. The map software is loaded from a public software library. With **Open from a
+  map button** ticked, it's loaded only when a reader opens the map.
   The blog map never carries satellite photographs. Only a saved picture does.
 - With **3D** ticked, the reader's browser also fetches the land heights from
   Amazon's public elevation data. If your vessel has a hull type, it also

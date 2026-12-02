@@ -460,8 +460,11 @@ export const PLAYER_SOURCE: string = playerSource
 
 /** The player's source, ready to run for one card. */
 export function playerScript(id: string, modal = false): string {
-  const entry = modal ? 'initModal' : 'initCard'
-  return `(function () {\n${playerSource}\nHcPlayer.${entry}(${JSON.stringify(id)}, window.maplibregl, document);\n})();`
+  // A card in a dialog fetches MapLibre itself on the first press; the inline card finds it already on the page.
+  const call = modal
+    ? `HcPlayer.initModal(${JSON.stringify(id)}, ${JSON.stringify({ js: MAPLIBRE_JS_URL, jsSri: MAPLIBRE_JS_SRI, css: MAPLIBRE_CSS_URL, cssSri: MAPLIBRE_CSS_SRI })}, document);`
+    : `HcPlayer.initCard(${JSON.stringify(id)}, window.maplibregl, document);`
+  return `(function () {\n${playerSource}\n${call}\n})();`
 }
 
 /** The card's size in bytes as it would be written, with no limit applied.
@@ -523,8 +526,12 @@ function buildEmbed(input: ExportInput): string {
     : card
   return [
     `<!-- Helmcentral passage card. Paste into a Ghost HTML card. -->`,
-    `<link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">`,
-    `<script src="${MAPLIBRE_JS_URL}" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>`,
+    ...(modal
+      ? []
+      : [
+          `<link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">`,
+          `<script src="${MAPLIBRE_JS_URL}" integrity="${MAPLIBRE_JS_SRI}" crossorigin="anonymous"></script>`,
+        ]),
     `<style>\n${css}</style>`,
     ...body,
   ].join('\n')
