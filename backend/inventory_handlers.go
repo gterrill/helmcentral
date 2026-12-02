@@ -452,6 +452,26 @@ func updateEquipmentHandler(c echo.Context) error {
 		return writeInventoryValidationError(c, verr)
 	}
 
+	// The item that is the hot water heater's switch keeps a switch that takes
+	// commands, whichever way its source changes (ADR 0311).
+	changes := []itemSourceChange{{ID: existing.ID, OldSource: existing.SignalKSource, NewSource: item.SignalKSource}}
+	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
+		if owner, err := globalDocumentStore.GetEquipment(from); err == nil {
+			// A swap hands the owner this item's old source; a move leaves it none.
+			handedOver := ""
+			oldGroup, _, _ := parseSource(strings.TrimSpace(existing.SignalKSource))
+			newGroup, _, _ := parseSource(strings.TrimSpace(item.SignalKSource))
+			if strings.TrimSpace(existing.SignalKSource) != "" && oldGroup == newGroup {
+				handedOver = existing.SignalKSource
+			}
+			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: owner.SignalKSource, NewSource: handedOver})
+		}
+	}
+	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
+	if refusal := heaterItemSaveCheck(settingsPath, callerIsAdmin(c, settingsPath), changes); refusal != nil {
+		return c.JSON(refusal.Status, map[string]string{"field": "signalk_source", "message": refusal.Message})
+	}
+
 	var updated equipmentItem
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
 		updated, err = globalDocumentStore.UpdateEquipmentTakingSource(c.Param("id"), item, from, strings.TrimSpace(req.TakeSourceMode))
@@ -551,6 +571,9 @@ func reseedAnomalyRulesAfterItemSave(equipmentIDs ...string) {
 func deleteEquipmentHandler(c echo.Context) error {
 	id := c.Param("id")
 	deletePhotos := c.QueryParam("delete_photos") == "true"
+	if refusal := heaterItemRefusalForDelete(c, getEnv("SETTINGS_FILE", "../settings.yaml"), id); refusal != nil {
+		return c.JSON(refusal.Status, map[string]string{"error": refusal.Message})
+	}
 
 	existing, err := globalDocumentStore.GetEquipment(id)
 	if err != nil {

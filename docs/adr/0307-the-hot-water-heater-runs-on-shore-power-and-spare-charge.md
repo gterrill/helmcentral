@@ -9,6 +9,9 @@ comes after them. Amended by
 chargers are chosen on the hot water setup, beside the timings, not under
 Roles, and `GET`/`PUT /api/hot-water/settings` became
 `GET`/`PUT /api/hot-water/setup`. They are still stored in the roles block.
+Amended by [ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md): switches
+are now items. The heater role holds the id of a switch item, and the relay path
+this ADR describes is no longer stored.
 
 ## Context
 

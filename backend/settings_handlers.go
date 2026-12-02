@@ -303,7 +303,7 @@ func updateSettingsHandler(c echo.Context) error {
 			// readable in it, and a save that repairs the block must not blank them.
 			kept = heaterRolesFromRaw(settings)
 		}
-		normalized.Roles.HotWaterRelay = kept.HotWaterRelay
+		normalized.Roles.HotWaterHeater = kept.HotWaterHeater
 		normalized.Roles.SolarChargersToWatch = kept.SolarChargersToWatch
 	}
 

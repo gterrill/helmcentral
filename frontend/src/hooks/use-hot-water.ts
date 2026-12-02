@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { apiRequest, invalidateQueries, setQueryData, useApiQuery } from '@/lib/api-query'
-import type { HotWaterSetup, HotWaterStatus } from '@/lib/hot-water'
+import type { HotWaterSetup, HotWaterSetupView, HotWaterStatus } from '@/lib/hot-water'
 import { useSelection } from '@/lib/selection'
 import { onTelemetryTestReset } from '@/lib/test-reset'
 
@@ -123,9 +123,9 @@ export function useHotWater(enabled = true) {
 // ── settings ─────────────────────────────────────────────────────────────────
 
 /** Saves the whole setup or none of it; the server checks everything before it writes. */
-export async function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterSetup> {
-  const saved = await apiRequest<HotWaterSetup>(SETUP_PATH, { method: 'PUT', json: setup })
-  setQueryData<HotWaterSetup>([SETUP_PATH], saved)
+export async function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterSetupView> {
+  const saved = await apiRequest<HotWaterSetupView>(SETUP_PATH, { method: 'PUT', json: setup })
+  setQueryData<HotWaterSetupView>([SETUP_PATH], saved)
   // The tile's status follows the setup: read it now, so a tile that said
   // "Not set up" leaves that state without waiting for the next poll.
   void invalidateQueries([STATUS_PATH])
@@ -134,6 +134,6 @@ export async function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterS
 
 /** The setup the server holds; read tier, so a sign-in that can't change it still sees it. */
 export function useHotWaterSetup(enabled = true) {
-  const { data, error } = useApiQuery<HotWaterSetup>({ queryKey: [SETUP_PATH], path: SETUP_PATH, enabled })
+  const { data, error } = useApiQuery<HotWaterSetupView>({ queryKey: [SETUP_PATH], path: SETUP_PATH, enabled })
   return { setup: data ?? null, error: error?.message ?? null }
 }

@@ -4,11 +4,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HotWaterSetupDialog } from '@/components/hot-water-setup-dialog'
 import { useHotWater } from '@/hooks/use-hot-water'
 import { resetQueryStore } from '@/lib/api-query'
-import type { HotWaterSetup } from '@/lib/hot-water'
+import type { HotWaterSetupView } from '@/lib/hot-water'
 
 vi.mock('@/hooks/use-signalk-paths', () => ({
   useSignalKPaths: () => ({
-    paths: [{ path: 'electrical.switches.gx.gxInternalRelay1.state' }, { path: 'electrical.switches.gx.gxInternalRelay2.state' }],
+    paths: [
+      { path: 'electrical.switches.gx.gxInternalRelay1.state' },
+      { path: 'electrical.switches.gx.gxInternalRelay2.state' },
+      { path: 'electrical.switches.gx.gxInternalRelay3.state' },
+    ],
     loading: false,
     error: null,
   }),
@@ -29,11 +33,17 @@ vi.mock('@/hooks/use-vessel-state', () => ({
   useVesselStateSelector: (select: (state: { timeZone: string | null }) => unknown) => select({ timeZone: 'UTC' }),
 }))
 
-const setup: HotWaterSetup = {
-  hot_water_relay: '', solar_chargers_to_watch: [],
+const setup: HotWaterSetupView = {
+  hot_water_heater: '', heater_name: '', heater_source: '', solar_chargers_to_watch: [],
   on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
   floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
 }
+
+// The switch items the boat already has: the heater is one of these.
+const switchItems = [
+  { id: 'item-1', name: 'Hot water heater', signalk_source: 'electrical.switches.gx.gxInternalRelay1', source_kind: 'switch' },
+  { id: 'item-2', name: 'Immersion heater', signalk_source: 'electrical.switches.gx.gxInternalRelay2', source_kind: 'switch' },
+]
 
 const fetchMock = vi.fn()
 let putBodies: unknown[]
@@ -52,12 +62,15 @@ beforeEach(() => {
       }
       return Promise.resolve({ ok: true, status: 200, json: async () => ({ ...setup }) })
     }
+    if (String(url).includes('/api/inventory/equipment')) {
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: switchItems }) })
+    }
     return Promise.resolve({ ok: false, status: 404, json: async () => ({}) })
   })
   vi.stubGlobal('fetch', fetchMock)
 })
 
-const relay = () => screen.findByLabelText('Hot water heater relay')
+const relay = () => screen.findByLabelText('Hot water heater switch')
 
 describe('Hot water setup dialog', () => {
   it('says the settings are shared by every Hot Water tile and by Mate', async () => {
@@ -75,18 +88,40 @@ describe('Hot water setup dialog', () => {
   it('saves the whole setup with its own Save and closes', async () => {
     const onClose = vi.fn()
     render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)
-    fireEvent.change(await relay(), { target: { value: 'electrical.switches.gx.gxInternalRelay2.state' } })
+    await screen.findByRole('option', { name: 'Immersion heater · electrical.switches.gx.gxInternalRelay2' })
+    fireEvent.change(await relay(), { target: { value: 'item-2' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'BlueSolar port' }))
     fireEvent.change(screen.getByLabelText('House bank floor'), { target: { value: '40' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(putBodies).toHaveLength(1)
     expect(putBodies[0]).toMatchObject({
-      hot_water_relay: 'electrical.switches.gx.gxInternalRelay2.state',
+      hot_water_heater: 'item-2',
       solar_chargers_to_watch: ['288'],
       floor_percent: 40,
       on_after_minutes: 5,
     })
+    // The name and source come back with the setup; a save never sends them.
+    expect(putBodies[0]).not.toHaveProperty('heater_name')
+    expect(putBodies[0]).not.toHaveProperty('heater_source')
+  })
+
+  it('sends a switch chosen from the boat with the save, so the server makes its item, and makes none on cancel', async () => {
+    const onClose = vi.fn()
+    const { unmount } = render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)
+    await screen.findByRole('option', { name: 'electrical.switches.gx.gxInternalRelay3' })
+    fireEvent.change(await relay(), { target: { value: 'source:electrical.switches.gx.gxInternalRelay3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(putBodies).toHaveLength(0)
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false)
+    unmount()
+
+    render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)
+    await screen.findByRole('option', { name: 'electrical.switches.gx.gxInternalRelay3' })
+    fireEvent.change(await relay(), { target: { value: 'source:electrical.switches.gx.gxInternalRelay3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(putBodies).toHaveLength(1))
+    expect(putBodies[0]).toMatchObject({ hot_water_heater: '', hot_water_heater_source: 'electrical.switches.gx.gxInternalRelay3' })
   })
 
   it('refreshes the tile\'s status after a save, so it leaves "Not set up" at once', async () => {
@@ -102,6 +137,9 @@ describe('Hot water setup dialog', () => {
       if (String(url).endsWith('/api/hot-water')) {
         return Promise.resolve({ ok: true, status: 200, json: async () => ({ state, events: [], problems: [] }) })
       }
+      if (String(url).includes('/api/inventory/equipment')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: switchItems }) })
+      }
       return Promise.resolve({ ok: false, status: 404, json: async () => ({}) })
     })
     function Status() {
@@ -110,7 +148,8 @@ describe('Hot water setup dialog', () => {
     }
     render(<><Status /><HotWaterSetupDialog open canAdmin onClose={() => {}} /></>)
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('not_set_up'))
-    fireEvent.change(await relay(), { target: { value: 'electrical.switches.gx.gxInternalRelay2.state' } })
+    await screen.findByRole('option', { name: 'Immersion heater · electrical.switches.gx.gxInternalRelay2' })
+    fireEvent.change(await relay(), { target: { value: 'item-2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('off'))
   })
@@ -124,7 +163,8 @@ describe('Hot water setup dialog', () => {
   it('cancels without a request', async () => {
     const onClose = vi.fn()
     render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)
-    fireEvent.change(await relay(), { target: { value: 'electrical.switches.gx.gxInternalRelay2.state' } })
+    await screen.findByRole('option', { name: 'Immersion heater · electrical.switches.gx.gxInternalRelay2' })
+    fireEvent.change(await relay(), { target: { value: 'item-2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onClose).toHaveBeenCalled()
     expect(putBodies).toHaveLength(0)
@@ -132,10 +172,11 @@ describe('Hot water setup dialog', () => {
 
   it('shows a refused field under that field, stays open and writes nothing else', async () => {
     const message = "SignalK doesn't accept commands for that switch, so Helmcentral can't switch the heater with it."
-    putResponse = () => ({ ok: false, status: 400, json: async () => ({ field: 'hot_water_relay', error: message }) })
+    putResponse = () => ({ ok: false, status: 400, json: async () => ({ field: 'hot_water_heater', error: message }) })
     const onClose = vi.fn()
     render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)
-    fireEvent.change(await relay(), { target: { value: 'electrical.switches.gx.gxInternalRelay1.state' } })
+    await screen.findByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay1' })
+    fireEvent.change(await relay(), { target: { value: 'item-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     // Under the field, and in the line by the buttons.
     await waitFor(() => expect(screen.getAllByText(message).length).toBeGreaterThanOrEqual(2))
@@ -177,6 +218,6 @@ describe('Hot water setup dialog', () => {
     fetchMock.mockImplementation(() => Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'The hot water setup can’t be read. See Settings > Logs.' }) }))
     render(<HotWaterSetupDialog open canAdmin onClose={() => {}} />)
     expect(await screen.findByText(/can’t be read/)).toBeInTheDocument()
-    expect(screen.queryByLabelText('Hot water heater relay')).toBeNull()
+    expect(screen.queryByLabelText('Hot water heater switch')).toBeNull()
   })
 })

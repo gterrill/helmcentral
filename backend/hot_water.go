@@ -23,9 +23,10 @@ follows it: until then it is pending, and a relay that never follows raises an
 alarm and backs off. A relay change with no write pending is someone's hand on
 the switch and becomes a manual On or Off.
 
-Nothing acts until the operator chooses the relay in the hot water setup
-(Settings > Hot water, or Set up on the tile). The agreed rules and the reasons
-are in docs/adr/0307 and docs/adr/0309.
+Nothing acts until the operator chooses the heater's switch in the hot water
+setup (Settings > Hot water, or Set up on the tile). The switch is an equipment
+item and the heater role holds its id. The agreed rules and the reasons are in
+docs/adr/0307, docs/adr/0309 and docs/adr/0311.
 */
 
 const (
@@ -43,8 +44,9 @@ const (
 	// kept.
 	hotWaterWritableTTL = 10 * time.Minute
 
-	hotWaterPutProblemID   = "hot-water-put"
-	hotWaterNotifyBasePath = "notifications.helmcentral.hotWater."
+	hotWaterPutProblemID    = "hot-water-put"
+	hotWaterLeftOnProblemID = "hot-water-left-on"
+	hotWaterNotifyBasePath  = "notifications.helmcentral.hotWater."
 )
 
 // hwWiringSource is one reading the controller watches.
@@ -56,12 +58,16 @@ type hwWiringSource struct {
 // hwWiring is where the readings live, resolved from the roles and the
 // vessel. An empty RelayPath means the heater isn't set up.
 type hwWiring struct {
-	RelayPath   string
-	ShorePath   string
-	ShoreLabel  string
-	Sources     []hwWiringSource
-	Alternators []hwWiringSource
-	SocPath     string
+	RelayPath string
+	// LegacyRelayPath is the relay path an older version stored. It is never
+	// run. The controller uses it once, to switch the heater off if it was
+	// left on across the upgrade.
+	LegacyRelayPath string
+	ShorePath       string
+	ShoreLabel      string
+	Sources         []hwWiringSource
+	Alternators     []hwWiringSource
+	SocPath         string
 }
 
 type hwPending struct {
@@ -114,6 +120,16 @@ type hotWaterController struct {
 	// unanswered; it clears when a write is next seen on the relay.
 	ctlProblem *hwProblem
 
+	// pendingOff holds the switches the heater was let go of whose Off is not
+	// confirmed yet. It is kept in the store, so a restart keeps trying. offFailed
+	// says why the last try on each failed, and a switch in it keeps the "may
+	// still be on" alarm raised. offBusy marks a try in flight. startChecked is
+	// whether the once-only upgrade switch-off has been considered.
+	pendingOff   map[string]bool
+	offFailed    map[string]string
+	offBusy      map[string]bool
+	startChecked bool
+
 	// Alarm bookkeeping: when each problem was first seen, which are raised.
 	problemSince map[string]time.Time
 	raised       map[string]hwProblem
@@ -161,7 +177,16 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		return hwWiring{}, err
 	}
 	vessel := resolveVesselView(roles, items)
-	w := hwWiring{RelayPath: roles.HotWaterRelay, SocPath: vessel.houseBankSocPath()}
+	w := hwWiring{SocPath: vessel.houseBankSocPath()}
+	if settings, err := readSettings(settingsPath); err == nil {
+		// Not a relay to run: only the one that may have been left on.
+		if old := noteOldHotWaterRelay(settings); hotWaterRelayRe.MatchString(old) && plainPathSegments(old) {
+			w.LegacyRelayPath = old
+		}
+	}
+	if it, ok := heaterSwitchItem(vessel, items); ok {
+		w.RelayPath = it.Source + ".state"
+	}
 	if id := vessel.Electrical.ShoreChargerInstance; id != "" && alternatorInstanceIDRe.MatchString(id) {
 		w.ShorePath = "electrical.chargers." + id + ".chargingMode"
 		w.ShoreLabel = "The shore charger"
@@ -180,6 +205,52 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		}
 	}
 	return w, nil
+}
+
+// heaterSwitchItem is the switch item the heater role holds, when the role
+// names an item that still owns a switch.
+func heaterSwitchItem(vessel vesselView, items []sourceItem) (sourceItem, bool) {
+	id := vessel.RoleItems["hot_water_heater"]
+	if id == "" {
+		return sourceItem{}, false
+	}
+	for _, it := range items {
+		if it.ID == id && it.Group == sourceSwitch {
+			return it, true
+		}
+	}
+	return sourceItem{}, false
+}
+
+// oldRelayLog remembers which stored relay paths have been reported, so each is
+// logged once.
+var oldRelayLog = struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}{seen: map[string]bool{}}
+
+// noteOldHotWaterRelay logs, once per value, a relay path left in the roles
+// block by a version that stored the switch's path instead of an item. It is
+// ignored: the operator chooses the heater's switch again (ADR 0311).
+//
+// It returns the path, so the controller can switch that relay off once if the
+// heater was left on by the version that stored it.
+func noteOldHotWaterRelay(settings map[string]any) string {
+	block, ok := settings["roles"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	path, _ := block["hot_water_relay"].(string)
+	if path = strings.TrimSpace(path); path == "" {
+		return ""
+	}
+	oldRelayLog.mu.Lock()
+	defer oldRelayLog.mu.Unlock()
+	if !oldRelayLog.seen[path] {
+		oldRelayLog.seen[path] = true
+		log.Printf("hot water: the saved relay path %s is no longer used; choose the heater's switch under Settings > Hot water", path)
+	}
+	return path
 }
 
 // hotWaterLocation is the boat's clock, from the last fix the way every other
@@ -218,8 +289,27 @@ func hotWaterRelayWritable(path string) (bool, error) {
 	return false, fmt.Errorf("SignalK has no switch at %s", path)
 }
 
-// hotWaterRelayCheck is how a setup save checks the relay; tests replace it.
+// hotWaterRelayCheck is how a save checks the heater's switch; tests replace it.
 var hotWaterRelayCheck = hotWaterRelayWritable
+
+// heaterSwitchProblem checks that source is a switch SignalK accepts commands
+// for. It returns 0 when it is, else the HTTP status to refuse with (400 for a
+// source that cannot switch the heater, 502 when SignalK cannot be asked) and
+// the words for the operator. Every save that gives the heater a switch asks
+// it: choosing the item, editing its source, a swap or a move (ADR 0311).
+func heaterSwitchProblem(source string) (int, string) {
+	if group, _, ok := parseSource(source); !ok || group != sourceSwitch {
+		return http.StatusBadRequest, "The hot water heater needs a switch, and " + source + " is not one."
+	}
+	writable, err := hotWaterRelayCheck(source + ".state")
+	if err != nil {
+		return http.StatusBadGateway, "Couldn't check that switch with SignalK: " + err.Error()
+	}
+	if !writable {
+		return http.StatusBadRequest, "SignalK doesn't accept commands for that switch, so Helmcentral can't switch the heater with it."
+	}
+	return 0, ""
+}
 
 // hotWaterPutRelay writes the relay with the login Helmcentral holds.
 func hotWaterPutRelay(path string, want bool) error {
@@ -255,9 +345,19 @@ func (c *hotWaterController) load() error {
 	if err != nil {
 		return err
 	}
+	pending, err := c.store.loadPendingOff()
+	if err != nil {
+		return err
+	}
 	c.st, c.write = saved.state()
 	c.saved = saved
 	c.cfg = settings.config()
+	c.pendingOff, c.offFailed, c.offBusy = map[string]bool{}, map[string]string{}, map[string]bool{}
+	for _, p := range pending {
+		// Not confirmed before the restart, so the alarm stays up until it is.
+		c.pendingOff[p] = true
+		c.offFailed[p] = "not confirmed before the last restart"
+	}
 	c.loaded = true
 	return nil
 }
@@ -385,16 +485,31 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		return nil
 	}
 	if w.RelayPath != c.relayPath {
-		// Another relay: nothing sent or waited for belongs to this one. The
-		// first tick after a load has no relay yet, so it only adopts the path
-		// and keeps the saved write record.
+		// Another relay, or none: nothing sent or waited for belongs to this one.
+		// The first tick after a load has no relay yet, so it only adopts the
+		// path and keeps the saved write record.
 		if c.relayPath != "" {
+			// The heater is not left running on a switch nobody manages any more.
+			wasOn := (c.lastIn.Relay.Known && c.lastIn.Relay.On) || (c.write.Want && !c.write.At.IsZero())
+			if wasOn {
+				c.switchOffOldLocked(c.relayPath, now)
+			}
 			c.pending, c.timedOut, c.ctlProblem = nil, nil, nil
 			c.write = hwWriteRecord{}
 		}
 		c.relayPath = w.RelayPath
 	}
+	if !c.startChecked {
+		c.startChecked = true
+		// An upgrade drops the stored relay path. If the last command was On,
+		// switch that relay off once, so the heater isn't left running.
+		if w.RelayPath == "" && w.LegacyRelayPath != "" && c.write.Want && !c.write.At.IsZero() {
+			c.switchOffOldLocked(w.LegacyRelayPath, now)
+			c.write = hwWriteRecord{}
+		}
+	}
 	t := c.read()
+	c.retryOffLocked(t)
 	in := c.readInput(t, w, now)
 	var loc *time.Location
 	if in.Relay.Set {
@@ -481,6 +596,99 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 	c.persistLocked()
 	events := c.syncAlarmsLocked(problems, now)
 	return events
+}
+
+// switchOffOldLocked notes that a relay the controller no longer manages must
+// be switched Off. The path is saved before anything is sent, so a restart
+// can't lose it. The tick then sends the command, and sends it again on each
+// tick until the Off is confirmed (retryOffLocked).
+func (c *hotWaterController) switchOffOldLocked(path string, now time.Time) {
+	c.event(now, "off", "Switching the heater off: its switch is no longer set.")
+	log.Printf("hot water: switching %s off, because it is no longer the heater's switch", path)
+	if c.pendingOff == nil {
+		c.pendingOff, c.offFailed, c.offBusy = map[string]bool{}, map[string]string{}, map[string]bool{}
+	}
+	c.pendingOff[path] = true
+	c.savePendingOffLocked()
+}
+
+func (c *hotWaterController) savePendingOffLocked() {
+	paths := make([]string, 0, len(c.pendingOff))
+	for p := range c.pendingOff {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	if err := c.store.savePendingOff(paths); err != nil {
+		c.logOnce(err.Error())
+	}
+}
+
+// retryOffLocked sends Off to every switch still waiting for it, one try in
+// flight per switch, on its own goroutine. A switch drops off the list when the
+// heater is set to use it again, or when it reads Off.
+func (c *hotWaterController) retryOffLocked(t telemetryReader) {
+	changed := false
+	for path := range c.pendingOff {
+		if c.relayPath == path {
+			log.Printf("hot water: %s is the heater's switch again, so it is no longer waiting to be switched off", path)
+		} else if on, known := t.Bool(path); known && !on {
+			log.Printf("hot water: %s reads off, so it is no longer waiting to be switched off", path)
+		} else {
+			if !c.offBusy[path] {
+				c.offBusy[path] = true
+				c.wg.Add(1)
+				go c.doOff(path)
+			}
+			continue
+		}
+		delete(c.pendingOff, path)
+		delete(c.offFailed, path)
+		changed = true
+	}
+	if changed {
+		c.savePendingOffLocked()
+	}
+}
+
+// doOff is one try at switching a let-go relay Off. A failure is logged when
+// its reason changes, not on every tick, and keeps the alarm raised.
+func (c *hotWaterController) doOff(path string) {
+	defer c.wg.Done()
+	err := c.put(path, false)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offBusy[path] = false
+	if !c.pendingOff[path] {
+		return // dropped while the command was out
+	}
+	if err == nil {
+		log.Printf("hot water: switched %s off", path)
+		delete(c.pendingOff, path)
+		delete(c.offFailed, path)
+		c.savePendingOffLocked()
+		return
+	}
+	if c.offFailed[path] != err.Error() {
+		log.Printf("hot water: could not switch %s off: %v. Trying again.", path, err)
+	}
+	c.offFailed[path] = err.Error()
+}
+
+// leftOnProblem is the standing alarm while any let-go switch may still be on.
+func (c *hotWaterController) leftOnProblem() *hwProblem {
+	var names []string
+	for path := range c.offFailed {
+		names = append(names, strings.TrimSuffix(strings.TrimPrefix(path, "electrical.switches."), ".state"))
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sort.Strings(names)
+	return &hwProblem{
+		ID:    hotWaterLeftOnProblemID,
+		Title: "Hot Water Heater May Still Be On",
+		Body:  "Helmcentral couldn't switch off the old hot water switch (" + strings.Join(names, ", ") + "). It may still be on.",
+	}
 }
 
 // failWriteLocked holds the problem and backs off: 30 seconds after the first
@@ -577,6 +785,9 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 	if c.ctlProblem != nil {
 		problems = append(problems, *c.ctlProblem)
 	}
+	if p := c.leftOnProblem(); p != nil {
+		problems = append(problems, *p)
+	}
 	var events []alarmEvent
 	current := map[string]bool{}
 	for _, p := range problems {
@@ -585,7 +796,7 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 			c.problemSince[p.ID] = now
 		}
 		dwell := hotWaterProblemDwell
-		if p.ID == hotWaterPutProblemID {
+		if p.ID == hotWaterPutProblemID || p.ID == hotWaterLeftOnProblemID {
 			dwell = 0
 		}
 		if up, ok := c.raised[p.ID]; ok {
@@ -653,7 +864,7 @@ func (c *hotWaterController) ownedPaths() []string {
 // repeats it as MANUAL_MAX_MINUTES in lib/hot-water.ts.
 const hotWaterManualMaxMinutes = 480
 
-var errHotWaterNotSetUp = errors.New("Choose the hot water heater relay first, under Settings > Hot water or with Set up on the Hot Water tile.")
+var errHotWaterNotSetUp = errors.New("Choose the hot water heater's switch first, under Settings > Hot water or with Set up on the Hot Water tile.")
 
 // setMode is a press of On, Off or Auto. For On, minutes is how long it runs;
 // 0 means the manual-On setting.
@@ -822,14 +1033,44 @@ func putHotWaterModeHandler(c echo.Context) error {
 }
 
 // hotWaterSetup is everything about the heater that the operator chooses, in
-// one body (ADR 0309): the relay and the solar chargers to watch, which are
-// stored in the roles block, and the timings, which the heater's own store
+// one body (ADR 0309): the switch item and the solar chargers to watch, which
+// are stored in the roles block, and the timings, which the heater's own store
 // holds. The JSON is flat.
 type hotWaterSetup struct {
-	HotWaterRelay        string   `json:"hot_water_relay"`
+	// HotWaterHeater is the id of the switch item that powers the heater.
+	HotWaterHeater string `json:"hot_water_heater"`
+	// HotWaterHeaterSource, in a request, is a switch source no item owns yet.
+	// The save checks it, makes the "Hot water heater" item for it and sets the
+	// role to that item, all in the one save. It is never in an answer.
+	HotWaterHeaterSource string   `json:"hot_water_heater_source,omitempty"`
 	SolarChargersToWatch []string `json:"solar_chargers_to_watch"`
 	hotWaterSettings
 }
+
+// hotWaterSetupView is what GET and PUT answer: the setup, with the switch
+// item's name and source beside its id. Roles are admin-only, so a session that
+// can only read still sees which switch the heater uses.
+type hotWaterSetupView struct {
+	hotWaterSetup
+	HeaterName   string `json:"heater_name"`
+	HeaterSource string `json:"heater_source"`
+}
+
+// heaterSetupView adds the heater item's name and source, from items the caller
+// has already read, so an answer never has to read them again.
+func heaterSetupView(setup hotWaterSetup, items []sourceItem) hotWaterSetupView {
+	setup.HotWaterHeaterSource = ""
+	view := hotWaterSetupView{hotWaterSetup: setup}
+	for _, it := range items {
+		if setup.HotWaterHeater != "" && it.ID == setup.HotWaterHeater {
+			view.HeaterName, view.HeaterSource = it.Name, it.Source
+		}
+	}
+	return view
+}
+
+// heaterItemName is what the item made for a switch chosen from the boat is called.
+const heaterItemName = "Hot water heater"
 
 // rolesUnreadableError says the roles block of settings.yaml doesn't parse, as
 // opposed to the file not being readable at all.
@@ -863,10 +1104,11 @@ func loadHotWaterSetup(settingsPath string, lenient bool) (hotWaterSetup, error)
 		if !lenient {
 			return hotWaterSetup{}, &rolesUnreadableError{err}
 		}
-		log.Printf("hot water: %v; treating the heater's relay and solar chargers as not saved", err)
+		log.Printf("hot water: %v; treating the heater's switch and solar chargers as not saved", err)
 		roles = vesselRoles{}
 	}
-	setup.HotWaterRelay = roles.HotWaterRelay
+	noteOldHotWaterRelay(settings)
+	setup.HotWaterHeater = roles.HotWaterHeater
 	if roles.SolarChargersToWatch != nil {
 		setup.SolarChargersToWatch = roles.SolarChargersToWatch
 	}
@@ -883,7 +1125,12 @@ func getHotWaterSetupHandler(c echo.Context) error {
 		}
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be read. See Settings > Logs."})
 	}
-	return c.JSON(http.StatusOK, setup)
+	items, err := listSourceItems()
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be read. See Settings > Logs."})
+	}
+	return c.JSON(http.StatusOK, heaterSetupView(setup, items))
 }
 
 // putHotWaterSetupHandler saves the whole setup or none of it: every check runs
@@ -900,7 +1147,7 @@ func putHotWaterSetupHandler(c echo.Context) error {
 		log.Printf("hot water: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be read. See Settings > Logs."})
 	}
-	savedRelay := setup.HotWaterRelay
+	savedHeater := setup.HotWaterHeater
 	savedTimings := setup.hotWaterSettings
 	dec := json.NewDecoder(c.Request().Body)
 	dec.DisallowUnknownFields()
@@ -910,32 +1157,86 @@ func putHotWaterSetupHandler(c echo.Context) error {
 	if field, msg := setup.hotWaterSettings.validate(); field != "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": field, "error": msg})
 	}
-	// The same shape rules the Roles page applied to these two fields.
-	picked := normalizeVesselRoles(vesselRoles{HotWaterRelay: setup.HotWaterRelay, SolarChargersToWatch: setup.SolarChargersToWatch})
-	if invalid := validateVesselRoles(picked, nil, nil); invalid != nil {
+	// The heater must be a switch item; one that is already saved is not judged
+	// again, so an item that has lost its switch doesn't block a change of timing.
+	items, err := listSourceItems()
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be saved. See Settings > Logs."})
+	}
+	// A switch chosen from the boat gets its item in this save, after every check
+	// has passed, so cancelling the form leaves no item behind.
+	newSource := strings.TrimSpace(setup.HotWaterHeaterSource)
+	if newSource != "" {
+		if setup.HotWaterHeater != "" && setup.HotWaterHeater != savedHeater {
+			return c.JSON(http.StatusBadRequest, map[string]string{"field": "hot_water_heater", "error": "Choose an item or a switch from the boat, not both."})
+		}
+		if group, _, ok := parseSource(newSource); !ok || group != sourceSwitch {
+			return c.JSON(http.StatusBadRequest, map[string]string{"field": "hot_water_heater_source", "error": "The hot water heater needs a switch, and " + newSource + " is not one."})
+		}
+		for _, it := range items {
+			if it.Group == sourceSwitch && switchSourcesOverlap(it.Source, newSource) {
+				return c.JSON(http.StatusConflict, map[string]string{"field": "hot_water_heater_source", "error": "That switch already belongs to " + it.Name + ". Choose it from the list."})
+			}
+		}
+		if status, msg := heaterSwitchProblem(newSource); status != 0 {
+			return c.JSON(status, map[string]string{"field": "hot_water_heater_source", "error": msg})
+		}
+		setup.HotWaterHeater = ""
+	}
+	picked := normalizeVesselRoles(vesselRoles{HotWaterHeater: setup.HotWaterHeater, SolarChargersToWatch: setup.SolarChargersToWatch})
+	if invalid := validateVesselRoles(picked, items, &vesselRoles{HotWaterHeater: savedHeater}); invalid != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": strings.TrimPrefix(invalid.Field, "roles."), "error": invalid.Message})
 	}
-	// A relay being chosen must take commands. An unchanged one is not asked
+	// A switch being chosen must take commands. An unchanged one is not asked
 	// again, so an unreachable SignalK doesn't block a change of timing.
-	if picked.HotWaterRelay != "" && picked.HotWaterRelay != savedRelay {
-		writable, err := hotWaterRelayCheck(picked.HotWaterRelay)
-		if err != nil {
-			return c.JSON(http.StatusBadGateway, map[string]string{"field": "hot_water_relay", "error": "Couldn't check that switch with SignalK: " + err.Error()})
-		}
-		if !writable {
-			return c.JSON(http.StatusBadRequest, map[string]string{"field": "hot_water_relay", "error": "SignalK doesn't accept commands for that switch, so Helmcentral can't switch the heater with it."})
+	if picked.HotWaterHeater != "" && picked.HotWaterHeater != savedHeater {
+		for _, it := range items {
+			if it.ID != picked.HotWaterHeater {
+				continue
+			}
+			if status, msg := heaterSwitchProblem(it.Source); status != 0 {
+				return c.JSON(status, map[string]string{"field": "hot_water_heater", "error": msg})
+			}
 		}
 	}
-	setup.HotWaterRelay, setup.SolarChargersToWatch = picked.HotWaterRelay, picked.SolarChargersToWatch
+	setup.HotWaterHeater, setup.SolarChargersToWatch = picked.HotWaterHeater, picked.SolarChargersToWatch
 	if setup.SolarChargersToWatch == nil {
 		setup.SolarChargersToWatch = []string{}
 	}
 
-	// The timings go first and the roles second, so a failure of the second
-	// write can be undone by putting the first back. Either both are saved or
-	// neither is, unless the undo itself fails, which is logged.
+	// The item for a switch from the boat is made first, since that is the write
+	// that can be refused (the switch may have been taken meanwhile). The timings
+	// go next and the roles last, so a failure of a later write is undone by
+	// putting the earlier ones back. Either everything is saved or nothing is,
+	// unless an undo itself fails, which is logged.
+	var created *equipmentItem
+	if newSource != "" {
+		item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: heaterItemName, System: "electrical", SignalKSource: newSource})
+		if err != nil {
+			if isEquipmentSourceTaken(err) || errors.Is(err, errEquipmentSourceInvalid) {
+				return c.JSON(http.StatusConflict, map[string]string{"field": "hot_water_heater_source", "error": "That switch can't be used for the heater any more: " + err.Error()})
+			}
+			log.Printf("hot water: %v", err)
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Couldn't make the item for the heater's switch. Try again; if it keeps failing, see Settings > Logs."})
+		}
+		invalidateSourceItems()
+		created = &item
+		picked.HotWaterHeater = item.ID
+		setup.HotWaterHeater = item.ID
+	}
+	undoCreate := func() {
+		if created == nil {
+			return
+		}
+		if _, err := globalDocumentStore.DeleteEquipment(created.ID, false); err != nil {
+			log.Printf("hot water: could not remove the heater item made for this save: %v", err)
+		}
+		invalidateSourceItems()
+	}
 	if err := globalHotWater.setSettings(setup.hotWaterSettings, time.Now().UTC()); err != nil {
 		log.Printf("hot water: %v", err)
+		undoCreate()
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Couldn't save the hot water settings. Try again; if it keeps failing, see Settings > Logs."})
 	}
 	if err := writeHotWaterRoles(settingsPath, picked); err != nil {
@@ -943,9 +1244,16 @@ func putHotWaterSetupHandler(c echo.Context) error {
 		if rerr := globalHotWater.setSettings(savedTimings, time.Now().UTC()); rerr != nil {
 			log.Printf("hot water: could not put the previous timings back after the roles failed to save: %v", rerr)
 		}
+		undoCreate()
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Couldn't save the hot water setup. Try again; if it keeps failing, see Settings > Logs."})
 	}
-	return c.JSON(http.StatusOK, setup)
+	// The answer is built from the items already read, plus the one just made.
+	if created != nil {
+		if si, ok := newSourceItem(*created); ok {
+			items = append(items, si)
+		}
+	}
+	return c.JSON(http.StatusOK, heaterSetupView(setup, items))
 }
 
 // writeHotWaterRoles changes the heater's two roles and nothing else in the
@@ -966,7 +1274,7 @@ func writeHotWaterRoles(settingsPath string, picked vesselRoles) error {
 		log.Printf("hot water: %v; replacing the roles block with the heater's two fields", err)
 		roles = vesselRoles{}
 	}
-	roles.HotWaterRelay = picked.HotWaterRelay
+	roles.HotWaterHeater = picked.HotWaterHeater
 	roles.SolarChargersToWatch = picked.SolarChargersToWatch
 	block, err := rolesBlockMap(roles)
 	if err != nil {

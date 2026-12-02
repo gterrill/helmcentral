@@ -16,15 +16,28 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 - **The hot water heater's relay and solar chargers moved to Settings, Hot
   water.** They used to sit under Settings, SignalK, Roles. Now you choose
   them in the hot water form, with the timings, or with **Set up** on the Hot
-  Water tile. Your choices carry over, so there's nothing to enter again, but
-  the Roles page no longer shows them and saving it leaves them alone.
+  Water tile. The Roles page no longer shows them and saving it leaves them
+  alone. Your solar chargers carry over, but the heater's relay doesn't: see the
+  next entry.
+- **Choose the hot water heater's switch again.** The heater is now an
+  equipment item, so it shows in Inventory, Maintenance and Documents, and Mate
+  finds it like any other gear. Until you choose its switch the heater is left
+  alone and the tile says "Not set up". Open Settings, then Hot water, or press
+  **Set up** on the Hot Water tile, and pick the switch under "Hot water heater
+  switch". Choosing one from "From the boat" makes the item for you when you save, called "Hot
+  water heater", and you can rename it in Inventory. The old relay path is
+  ignored, and the log says so once. If the heater was on when you upgrade, or
+  when you delete its item or give it another switch, Helmcentral switches the
+  old switch off first, so it isn't left running. If it can't, an alarm says the
+  heater may still be on, and Helmcentral keeps trying, even across a restart,
+  until the switch is off.
 
 ### Added
 
 - **Set up the hot water heater from its tile.** The Hot Water tile now has a
   **Set up** button while the heater isn't set up, and adding a Hot Water tile
   to such a boat opens the same form straight away. The form has the heater's
-  relay, the solar chargers to watch and every timing in one place, and you
+  switch, the solar chargers to watch and every timing in one place, and you
   save it there. The wall display's tile says where the setting is. If you're
   signed in with write access but aren't an admin, you can look at the form
   and it says only an admin can change it.
@@ -42,6 +55,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 - **Saving the hot water heater's settings is all or nothing.** A save that
   finds a bad timing or a switch SignalK won't take commands for changes
   nothing at all, and the message appears under the field it's about.
+- **The hot water heater's switch is checked when you change it on the item,
+  too.** If you give the heater's item another source, or swap or move its
+  source with another item, Helmcentral asks SignalK whether the new switch
+  takes commands and refuses the save if it doesn't, with the reason under
+  Source. It also won't let that item lose its switch or take a source that
+  isn't a switch: choose another item for the heater first.
 
 - **Depth & Tide and Generator can be made shorter when they are wider.** Both
   tiles used to stop at the height their narrowest layout needs, which left

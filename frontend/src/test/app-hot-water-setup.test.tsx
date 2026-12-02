@@ -90,7 +90,7 @@ let heaterState: string
 let statusGate: Promise<void> | null
 
 const setupBody = {
-  hot_water_relay: '', solar_chargers_to_watch: [],
+  hot_water_heater: '', heater_name: '', heater_source: '', solar_chargers_to_watch: [],
   on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
   floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
 }
@@ -139,7 +139,7 @@ describe('adding a Hot Water tile', () => {
     render(<App />)
     await addHotWaterTile()
     expect(await screen.findByText('Set up the hot water heater')).toBeInTheDocument()
-    expect(await screen.findByLabelText('Hot water heater relay')).toBeEnabled()
+    expect(await screen.findByLabelText('Hot water heater switch')).toBeEnabled()
   })
 
   it('opens nothing when the heater is already set up', async () => {

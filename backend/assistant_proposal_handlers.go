@@ -19,6 +19,11 @@ func applyAssistantProposalHandler(c echo.Context) error {
 	if err != nil {
 		return writeBoatDayError(c, err)
 	}
+	// Removing the hot water heater's item takes an admin, however it is asked
+	// for (ADR 0311). The proposal stays pending, so an admin can still apply it.
+	if refusal := heaterProposalRefusal(c, getEnv("SETTINGS_FILE", "../settings.yaml"), globalAssistantStore, c.Param("id")); refusal != nil {
+		return c.JSON(refusal.Status, map[string]string{"error": refusal.Message})
+	}
 	p, err := applyAssistantProposal(globalAssistantStore, globalDocumentStore, c.Param("id"), today)
 	if errors.Is(err, errAlarmRulesNotReloaded) {
 		// Saved, so the card gets the proposal as applied beside the reason.

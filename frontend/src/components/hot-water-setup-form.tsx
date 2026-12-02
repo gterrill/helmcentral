@@ -1,17 +1,23 @@
 import { ChoiceList } from '@/components/patterns'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { useHotWaterSetup } from '@/hooks/use-hot-water'
+import { useEquipment } from '@/hooks/use-inventory'
 import { useSignalKPaths } from '@/hooks/use-signalk-paths'
 import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import {
   HOT_WATER_SETTING_FIELDS,
   isSavableRelayPath,
+  switchSourceOfStatePath,
   type HotWaterSetupDraft,
   type HotWaterSetupField,
 } from '@/lib/hot-water'
 import { discoveryRows, notReportingText } from '@/lib/vessel-settings'
 import { selectTimeZone } from '@/lib/vessel-time'
+
+/** An option value that means "make an item from this switch when saved", never a stored role. */
+const SOURCE_PREFIX = 'source:'
 
 interface HotWaterSetupFormProps {
   draft: HotWaterSetupDraft
@@ -25,8 +31,8 @@ interface HotWaterSetupFormProps {
 }
 
 /**
- * Everything about the hot water heater in one form: the relay that switches
- * it, the solar chargers whose spare charge it may use, and the timings of its
+ * Everything about the hot water heater in one form: the switch item that
+ * powers it, the solar chargers whose spare charge it may use, and the timings of its
  * rules. Settings > Hot water and the Hot Water tile's Set up dialog both
  * render it over the same draft (ADR 0309).
  */
@@ -36,14 +42,40 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   const timeZone = useVesselStateSelector(selectTimeZone)
   const errorOf = (field: HotWaterSetupField) => errors[field] ?? serverErrors[field]
 
-  // The relay is a switch the boat reports, not an item. Whether the switch
-  // takes commands is not in the live paths, so SignalK is asked when the
-  // choice is saved, and its refusal shows here.
-  const relayPaths = livePaths.map((p) => p.path).filter(isSavableRelayPath).sort()
-  // Called not reporting only once the list has been read.
+  // The heater is a switch item. The list holds the switch items already made,
+  // then the switches the boat reports that no item owns. Choosing one of those
+  // only notes it in the draft: the save makes its item, so cancelling leaves
+  // nothing behind. Whether the switch takes commands is not in the live paths,
+  // so SignalK is asked when the choice is saved, and its refusal shows here.
+  const { items } = useEquipment({})
+  const { setup } = useHotWaterSetup()
+  const switchItems = items
+    .filter((item) => item.source_kind === 'switch')
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const owned = new Set(switchItems.map((item) => item.signalk_source))
+  // Called empty only once the list has been read.
   const relayListRead = !pathsLoading && !pathsError
-  const relayMissing = draft.hot_water_relay !== '' && !relayPaths.includes(draft.hot_water_relay)
-  const relayError = errorOf('hot_water_relay')
+  const boatSwitches = livePaths
+    .map((p) => p.path)
+    .filter(isSavableRelayPath)
+    .map(switchSourceOfStatePath)
+    .filter((source) => !owned.has(source))
+    .sort()
+  const chosenSource = draft.hot_water_heater_source
+  // A chosen switch the boat has stopped reporting stays in the list.
+  if (chosenSource !== '' && !boatSwitches.includes(chosenSource)) boatSwitches.push(chosenSource)
+  const chosenItem = switchItems.find((item) => item.id === draft.hot_water_heater)
+  // A saved heater whose item isn't in the list (still loading, or one that lost its switch) stays visible.
+  const heaterMissing = draft.hot_water_heater !== '' && chosenItem === undefined
+  const heaterMissingLabel = setup !== null && setup.hot_water_heater === draft.hot_water_heater && setup.heater_name !== ''
+    ? `${setup.heater_name} · ${setup.heater_source}`
+    : 'Item no longer assigned'
+  const heaterError = errorOf('hot_water_heater') ?? errorOf('hot_water_heater_source')
+
+  const chooseHeater = (value: string) => {
+    if (value.startsWith(SOURCE_PREFIX)) onChange({ hot_water_heater: '', hot_water_heater_source: value.slice(SOURCE_PREFIX.length) })
+    else onChange({ hot_water_heater: value, hot_water_heater_source: '' })
+  }
 
   const solarRows = discoveryRows(discovery, 'solar')
   const watched = draft.solar_chargers_to_watch
@@ -62,25 +94,34 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
 
   return (
     <div className="grid min-w-0 gap-4">
-      <Field data-invalid={relayError ? true : undefined}>
-        <FieldLabel htmlFor="hot-water-hot_water_relay">Hot water heater relay</FieldLabel>
+      <Field data-invalid={heaterError ? true : undefined}>
+        <FieldLabel htmlFor="hot-water-hot_water_heater">Hot water heater switch</FieldLabel>
         <select
-          id="hot-water-hot_water_relay"
+          id="hot-water-hot_water_heater"
           className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          value={draft.hot_water_relay}
+          value={chosenSource !== '' ? SOURCE_PREFIX + chosenSource : draft.hot_water_heater}
           disabled={readOnly}
-          onChange={(e) => onChange({ hot_water_relay: e.target.value })}
+          onChange={(e) => chooseHeater(e.target.value)}
         >
           <option value="">Not set</option>
-          {relayPaths.map((path) => (
-            <option key={path} value={path}>{path}</option>
+          {switchItems.map((item) => (
+            <option key={item.id} value={item.id}>{item.name} · {item.signalk_source}</option>
           ))}
-          {relayMissing && <option value={draft.hot_water_relay}>{draft.hot_water_relay}{relayListRead ? ' · not reporting' : ''}</option>}
+          {heaterMissing && <option value={draft.hot_water_heater}>{heaterMissingLabel}</option>}
+          {boatSwitches.length > 0 && (
+            <optgroup label="From the boat">
+              {boatSwitches.map((source) => (
+                <option key={source} value={SOURCE_PREFIX + source}>{source}</option>
+              ))}
+            </optgroup>
+          )}
         </select>
-        <FieldDescription>The switch that powers the heater. SignalK must accept commands for it; Save checks.</FieldDescription>
-        {relayError && <FieldError>{relayError}</FieldError>}
+        <FieldDescription>
+          The switch that powers the heater, kept as an equipment item so it shows in Inventory. Choosing one from the boat makes the item when you save. SignalK must accept commands for the switch; Save checks.
+        </FieldDescription>
+        {heaterError && <FieldError>{heaterError}</FieldError>}
         {pathsError && <p role="alert" className="text-xs text-destructive">Couldn&apos;t list the boat&apos;s switches: {pathsError.message}</p>}
-        {relayPaths.length === 0 && relayListRead && !relayMissing && (
+        {switchItems.length === 0 && boatSwitches.length === 0 && relayListRead && !heaterMissing && (
           <p className="text-xs text-muted-foreground">{discovery.connected ? 'No switches found on the boat.' : "SignalK isn't connected."}</p>
         )}
       </Field>

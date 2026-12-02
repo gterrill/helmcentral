@@ -3,7 +3,22 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HotWaterSetupForm } from '@/components/hot-water-setup-form'
-import { toSetupDraft, type HotWaterSetup, type HotWaterSetupDraft } from '@/lib/hot-water'
+import { toSetupDraft, type HotWaterSetup, type HotWaterSetupDraft, type HotWaterSetupView } from '@/lib/hot-water'
+
+const switchItem = (id: string, name: string, source: string) => ({ id, name, signalk_source: source, source_kind: 'switch' })
+
+let equipment: ReturnType<typeof switchItem>[]
+let savedView: HotWaterSetupView | null
+const createEquipmentMock = vi.fn()
+
+vi.mock('@/hooks/use-inventory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-inventory')>()),
+  useEquipment: () => ({ items: equipment }),
+  createEquipment: (input: unknown) => createEquipmentMock(input),
+}))
+vi.mock('@/hooks/use-hot-water', () => ({
+  useHotWaterSetup: () => ({ setup: savedView, error: null }),
+}))
 
 const row = (source: string, instance: string, metrics: { label: string; text: string }[], extra: Record<string, unknown> = {}) => ({
   source, instance, bus_name: '', charger_input: false, charger_input_mark: 'none', can_mark: false, reporting: true, metrics, item: null, ...extra,
@@ -34,7 +49,7 @@ vi.mock('@/hooks/use-vessel-state', () => ({
 }))
 
 const base: HotWaterSetup = {
-  hot_water_relay: '', solar_chargers_to_watch: [],
+  hot_water_heater: '', solar_chargers_to_watch: [],
   on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
   floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
 }
@@ -47,6 +62,11 @@ function Harness({ setup = base, readOnly = false }: { setup?: HotWaterSetup; re
   return <HotWaterSetupForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} errors={{}} readOnly={readOnly} />
 }
 
+function HarnessWithError({ field, message }: { field: 'hot_water_heater_source'; message: string }) {
+  const [draft, setDraft] = useState(() => toSetupDraft(base))
+  return <HotWaterSetupForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} errors={{}} serverErrors={{ [field]: message }} />
+}
+
 beforeEach(() => {
   paths = [
     { path: 'electrical.switches.gx.gxInternalRelay1.state' },
@@ -57,38 +77,73 @@ beforeEach(() => {
   ]
   pathsError = null
   pathsLoading = false
+  equipment = []
+  savedView = null
+  createEquipmentMock.mockReset()
 })
 
-describe('Hot water setup form: the relay', () => {
-  it('offers only switch state paths for the relay, with no default', () => {
+describe('Hot water setup form: the heater switch', () => {
+  it('offers the switches the boat reports under From the boat, never a path the server would refuse, with no default', () => {
     render(<Harness />)
-    const select = screen.getByLabelText('Hot water heater relay')
+    const select = screen.getByLabelText('Hot water heater switch')
     expect(select).toHaveValue('')
     expect(within(select).queryByRole('option', { name: /batteries/ })).toBeNull()
-    // Not set plus two relays: a path the server would refuse to save is not offered.
+    // Not set plus two switches from the boat.
     expect(within(select).getAllByRole('option')).toHaveLength(3)
+    const group = within(select).getByRole('group', { name: 'From the boat' })
+    expect(within(group).getByRole('option', { name: 'electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
   })
 
-  it('carries the chosen relay into the draft', () => {
+  it('lists the switch items already made, with the switch beside the name, and leaves their switches out of From the boat', () => {
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
     render(<Harness />)
-    fireEvent.change(screen.getByLabelText('Hot water heater relay'), { target: { value: 'electrical.switches.gx.gxInternalRelay2.state' } })
-    expect(latest.hot_water_relay).toBe('electrical.switches.gx.gxInternalRelay2.state')
+    const select = screen.getByLabelText('Hot water heater switch')
+    expect(within(select).getByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
+    const group = within(select).getByRole('group', { name: 'From the boat' })
+    expect(within(group).queryByRole('option', { name: 'electrical.switches.gx.gxInternalRelay2' })).toBeNull()
+    expect(within(group).getByRole('option', { name: 'electrical.switches.gx.gxInternalRelay1' })).toBeInTheDocument()
   })
 
-  it('keeps a saved relay the boat no longer reports visible', () => {
-    render(<Harness setup={{ ...base, hot_water_relay: 'electrical.switches.old.state' }} />)
-    const select = screen.getByLabelText('Hot water heater relay')
-    expect(within(select).getByRole('option', { name: 'electrical.switches.old.state · not reporting' })).toBeInTheDocument()
-    expect(select).toHaveValue('electrical.switches.old.state')
+  it('carries the chosen item into the draft', () => {
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
+    render(<Harness />)
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'item-2' } })
+    expect(latest.hot_water_heater).toBe('item-2')
+    expect(createEquipmentMock).not.toHaveBeenCalled()
   })
 
-  it("doesn't call a saved relay not reporting while the switches are still loading", () => {
+  it('notes a switch chosen from the boat in the draft and makes no item until the setup is saved', () => {
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
+    render(<Harness />)
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'source:electrical.switches.gx.gxInternalRelay1' } })
+    expect(latest.hot_water_heater).toBe('')
+    expect(latest.hot_water_heater_source).toBe('electrical.switches.gx.gxInternalRelay1')
+    expect(createEquipmentMock).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('source:electrical.switches.gx.gxInternalRelay1')
+    // Choosing an item afterwards drops the boat switch.
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'item-2' } })
+    expect(latest.hot_water_heater).toBe('item-2')
+    expect(latest.hot_water_heater_source).toBe('')
+  })
+
+  it('shows what the server refused about a switch chosen from the boat', () => {
+    render(<HarnessWithError field="hot_water_heater_source" message="That switch already belongs to Immersion heater. Choose it from the list." />)
+    expect(screen.getByText('That switch already belongs to Immersion heater. Choose it from the list.')).toBeInTheDocument()
+  })
+
+  it('keeps a saved heater whose item is not in the list visible, by the name the server gave', () => {
+    savedView = { ...base, hot_water_heater: 'item-9', heater_name: 'Immersion heater', heater_source: 'electrical.switches.old' }
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-9' }} />)
+    const select = screen.getByLabelText('Hot water heater switch')
+    expect(within(select).getByRole('option', { name: 'Immersion heater · electrical.switches.old' })).toBeInTheDocument()
+    expect(select).toHaveValue('item-9')
+  })
+
+  it("doesn't say there are no switches while they are still loading", () => {
     pathsLoading = true
     paths = []
-    render(<Harness setup={{ ...base, hot_water_relay: 'electrical.switches.gx.gxInternalRelay2.state' }} />)
-    const select = screen.getByLabelText('Hot water heater relay')
-    expect(within(select).queryByText(/not reporting/)).toBeNull()
-    expect(select).toHaveValue('electrical.switches.gx.gxInternalRelay2.state')
+    render(<Harness />)
+    expect(screen.queryByText('No switches found on the boat.')).toBeNull()
   })
 
   it('shows why the switches could not be listed instead of saying there are none', () => {
@@ -128,9 +183,11 @@ describe('Hot water setup form: the solar chargers', () => {
 
 describe('Hot water setup form: read only', () => {
   it('shows the values and lets nothing change', () => {
-    render(<Harness setup={{ ...base, hot_water_relay: 'electrical.switches.gx.gxInternalRelay2.state', solar_chargers_to_watch: ['288'] }} readOnly />)
-    expect(screen.getByLabelText('Hot water heater relay')).toBeDisabled()
-    expect(screen.getByLabelText('Hot water heater relay')).toHaveValue('electrical.switches.gx.gxInternalRelay2.state')
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-2', solar_chargers_to_watch: ['288'] }} readOnly />)
+    expect(screen.getByLabelText('Hot water heater switch')).toBeDisabled()
+    expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('item-2')
+    expect(screen.getByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'BlueSolar 100/50 port' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByLabelText('Morning run starts')).toBeDisabled()
     expect(screen.getByLabelText('House bank floor')).toBeDisabled()

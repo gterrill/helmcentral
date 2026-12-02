@@ -209,7 +209,7 @@ export function GaugeGroupConfigDialog({ widget, onCancel, onSave, onDuplicate }
                 onChange={(e) => setKind(e.target.value as SourceKind | '')}
               >
                 <option value="">Paths I pick</option>
-                {SOURCE_KINDS.filter((k) => k !== 'tank').map((k) => (
+                {SOURCE_KINDS.filter((k) => k !== 'tank' && k !== 'switch').map((k) => (
                   <option key={k} value={k}>A {SOURCE_KIND_NOUNS[k]}</option>
                 ))}
               </select>

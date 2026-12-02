@@ -113,13 +113,21 @@ export const HOT_WATER_SETTING_FIELDS: HotWaterSettingField[] = [
 
 /**
  * Everything about the heater the operator chooses, as GET and PUT
- * /api/hot-water/setup carry it: the relay, the solar chargers to watch, and
- * the timings.
+ * /api/hot-water/setup carry it: the heater's switch item, the solar chargers
+ * to watch, and the timings.
  */
 export interface HotWaterSetup extends HotWaterSettings {
-  /** A switch's state path; empty until chosen. */
-  hot_water_relay: string
+  /** The id of the switch item that powers the heater; empty until chosen. */
+  hot_water_heater: string
+  /** In a save only: a switch source no item owns. The save makes the "Hot water heater" item for it and sets it as the heater. */
+  hot_water_heater_source?: string
   solar_chargers_to_watch: string[]
+}
+
+/** What the server answers: the setup, with the switch item's name and source beside its id. Read-only; a save never sends them. */
+export interface HotWaterSetupView extends HotWaterSetup {
+  heater_name: string
+  heater_source: string
 }
 
 export type HotWaterSetupField = keyof HotWaterSetup
@@ -127,18 +135,22 @@ export type HotWaterSetupField = keyof HotWaterSetup
 /** The settings as typed: text, so a half-typed number is not rewritten under the cursor. */
 export type HotWaterSettingsDraft = Record<keyof HotWaterSettings, string>
 
-/** The setup as edited: the timings as typed, the relay and the chargers as chosen. */
+/** The setup as edited: the timings as typed, the heater's switch item and the chargers as chosen. */
 export interface HotWaterSetupDraft extends HotWaterSettingsDraft {
-  hot_water_relay: string
+  hot_water_heater: string
+  /** A switch chosen from the boat that has no item yet; the item is made when the setup is saved. '' when the heater is an item. */
+  hot_water_heater_source: string
   solar_chargers_to_watch: string[]
 }
 
 export function toSetupDraft(s: HotWaterSetup): HotWaterSetupDraft {
-  return { ...toSettingsDraft(s), hot_water_relay: s.hot_water_relay, solar_chargers_to_watch: [...s.solar_chargers_to_watch] }
+  return { ...toSettingsDraft(s), hot_water_heater: s.hot_water_heater, hot_water_heater_source: '', solar_chargers_to_watch: [...s.solar_chargers_to_watch] }
 }
 
 export function fromSetupDraft(d: HotWaterSetupDraft): HotWaterSetup {
-  return { ...fromSettingsDraft(d), hot_water_relay: d.hot_water_relay, solar_chargers_to_watch: [...d.solar_chargers_to_watch] }
+  const setup: HotWaterSetup = { ...fromSettingsDraft(d), hot_water_heater: d.hot_water_heater, solar_chargers_to_watch: [...d.solar_chargers_to_watch] }
+  if (d.hot_water_heater_source !== '') setup.hot_water_heater_source = d.hot_water_heater_source
+  return setup
 }
 
 export function toSettingsDraft(s: HotWaterSettings): HotWaterSettingsDraft {
@@ -184,7 +196,12 @@ export function fromSettingsDraft(d: HotWaterSettingsDraft): HotWaterSettings {
   }
 }
 
-/** A switch's state path the server would accept as the relay: electrical.switches.<name>.state with plain, non-empty segments (backend hotWaterRelayRe and plainPathSegments). */
+/** A switch's state path the server would accept as the heater's switch: electrical.switches.<id>.state with plain, non-empty segments (backend hotWaterRelayRe and plainPathSegments). */
 export function isSavableRelayPath(path: string): boolean {
   return /^electrical\.switches\.[A-Za-z0-9_.-]+\.state$/.test(path) && path.split('.').every((segment) => segment !== '')
+}
+
+/** The source an item owns for a switch's state path: electrical.switches.<id>.state gives electrical.switches.<id>. */
+export function switchSourceOfStatePath(path: string): string {
+  return path.slice(0, -'.state'.length)
 }

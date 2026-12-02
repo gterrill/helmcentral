@@ -27,6 +27,7 @@ const SYSTEMS: Record<SourceKind, readonly string[]> = {
   inverter: ['electrical'],
   generator: ['electrical'],
   tank: ['fuel', 'water'],
+  switch: ['electrical'],
 }
 
 /** The profile kinds that say an item is of a source kind. */

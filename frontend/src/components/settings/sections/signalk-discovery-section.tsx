@@ -20,7 +20,7 @@ import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
 import {
-  SOURCE_KINDS,
+  DISCOVERY_KINDS,
   SOURCE_KIND_LABELS,
   SOURCE_KIND_NOUNS,
   systemForKind,
@@ -48,7 +48,7 @@ export function SignalKDiscoverySection() {
   const { profiles } = useEquipmentProfiles(true)
 
   const groups = useMemo(
-    () => SOURCE_KINDS
+    () => DISCOVERY_KINDS
       .map((kind) => discovery.groups.find((g) => g.kind === kind))
       .filter((g): g is DiscoveryGroup => g !== undefined && g.rows.length > 0),
     [discovery.groups],
@@ -58,7 +58,7 @@ export function SignalKDiscoverySection() {
   // already saved are still real: list them, by kind, each marked Not reporting,
   // so they never seem to have vanished.
   const savedGroups = useMemo(
-    () => SOURCE_KINDS
+    () => DISCOVERY_KINDS
       .map((kind): DiscoveryGroup => ({
         kind,
         mappable: true,
@@ -310,5 +310,6 @@ function exampleName(kind: SourceKind): string {
     case 'generator': return 'Generator'
     case 'charger': return 'Shore charger'
     case 'inverter': return 'Inverter'
+    case 'switch': return 'Hot water heater'
   }
 }

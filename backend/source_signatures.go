@@ -39,6 +39,7 @@ type sourceSignature struct {
 //	generator   state, or runtime: the Generator tile and overnight model.
 //	charger     current: charger output, shore-charger checks.
 //	inverter    AC output power, under the three names inverters publish it.
+//	switch      state: whether it is on. Discovery never lists switches.
 var sourceSignatures = map[sourceGroup]sourceSignature{
 	sourceEngine:     {"RPM", []string{"revolutions"}},
 	sourceBattery:    {"voltage", []string{"voltage"}},
@@ -48,6 +49,7 @@ var sourceSignatures = map[sourceGroup]sourceSignature{
 	sourceGenerator:  {"state", []string{"state", "runtime"}},
 	sourceCharger:    {"output current", []string{"current"}},
 	sourceInverter:   {"AC output power", []string{"ac.output.power", "acout.power", "acOutputPower"}},
+	sourceSwitch:     {"state", []string{"state"}},
 }
 
 // Signature states of a discovery row.
@@ -114,7 +116,27 @@ func activeSources(last map[string]time.Time) map[string]time.Time {
 
 // sourceOfPath is the source (propulsion.port, tanks.fuel.2) a path belongs
 // to: the shortest leading part of the path that is one.
+//
+// A switch id may hold dots (bank.1.3), so no leading part can say where the id
+// ends. A switch is found from the last segment instead: a path ending in
+// .state or .name belongs to the switch before it, and nothing else under
+// electrical.switches belongs to a source. electrical.switches.bank.1 is
+// therefore not a source while only bank.1.3.state exists.
 func sourceOfPath(path string) (string, bool) {
+	if rest, ok := strings.CutPrefix(path, "electrical.switches."); ok {
+		i := strings.LastIndex(rest, ".")
+		if i <= 0 {
+			return "", false
+		}
+		if leaf := rest[i+1:]; leaf != "state" && leaf != "name" {
+			return "", false
+		}
+		source := "electrical.switches." + rest[:i]
+		if _, _, ok := parseSource(source); !ok {
+			return "", false
+		}
+		return source, true
+	}
 	parts := strings.Split(path, ".")
 	for n := 2; n <= 3 && n < len(parts); n++ {
 		prefix := strings.Join(parts[:n], ".")
@@ -123,6 +145,21 @@ func sourceOfPath(path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// recordedSourceOfPath is sourceOfPath for what the source registry and the
+// InfluxDB seed record. Switches are left out: Discovery never lists them, the
+// heater reads its switch from the live tree, and a CZone bus would otherwise
+// add a row for every switch it reports.
+func recordedSourceOfPath(path string) (string, bool) {
+	source, ok := sourceOfPath(path)
+	if !ok {
+		return "", false
+	}
+	if group, _, _ := parseSource(source); group == sourceSwitch {
+		return "", false
+	}
+	return source, true
 }
 
 // signaturePaths lists the signature paths of source.
@@ -212,7 +249,7 @@ func historyFluxRegex() string {
 	var alts []string
 	for _, group := range sourceGroupOrder {
 		for _, s := range sourceShapes {
-			if s.group == group {
+			if s.group == group && group != sourceSwitch {
 				alts = append(alts, strings.TrimSuffix(strings.TrimPrefix(s.re.String(), "^"), "$"))
 			}
 		}

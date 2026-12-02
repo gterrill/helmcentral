@@ -471,7 +471,7 @@ func (r *sourceRegistry) applyStashLocked(vessel string) {
 func (r *sourceRegistry) observeLocked(t telemetryReader, now time.Time) bool {
 	fed := false
 	for _, p := range t.Paths() {
-		_, equipment := sourceOfPath(p.Path)
+		_, equipment := recordedSourceOfPath(p.Path)
 		if !equipment && fed {
 			continue
 		}
@@ -566,7 +566,7 @@ func (r *sourceRegistry) applySeedLocked(history sourceHistory, err error, now t
 	r.seedFailing = false
 	n := 0
 	for path, at := range history.Last {
-		if _, ok := sourceOfPath(path); !ok {
+		if _, ok := recordedSourceOfPath(path); !ok {
 			continue
 		}
 		n++

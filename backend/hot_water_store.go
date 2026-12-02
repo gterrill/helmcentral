@@ -100,6 +100,8 @@ func newHotWaterStore(dbPath string) (*hotWaterStore, error) {
 			last_auto_off INTEGER NOT NULL, morning_date TEXT NOT NULL, morning_end INTEGER NOT NULL,
 			write_want INTEGER NOT NULL, write_at INTEGER NOT NULL,
 			backoff_until INTEGER NOT NULL, backoff_delay_s INTEGER NOT NULL)`,
+		// Switches the heater was let go of whose Off isn't confirmed yet (ADR 0311).
+		`CREATE TABLE IF NOT EXISTS hot_water_pending_off (path TEXT PRIMARY KEY)`,
 		`CREATE TABLE IF NOT EXISTS hot_water_settings (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS hot_water_events (
 			id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL)`,
@@ -176,6 +178,46 @@ func (s *hotWaterStore) saveState(v hwSaved) error {
 		return fmt.Errorf("save hot water state: %w", err)
 	}
 	return nil
+}
+
+// loadPendingOff reads the switches still waiting to be confirmed Off.
+func (s *hotWaterStore) loadPendingOff() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(`SELECT path FROM hot_water_pending_off ORDER BY path`)
+	if err != nil {
+		return nil, fmt.Errorf("read hot water pending off: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("read hot water pending off: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// savePendingOff replaces the set of switches waiting to be confirmed Off.
+func (s *hotWaterStore) savePendingOff(paths []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("save hot water pending off: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM hot_water_pending_off`); err != nil {
+		return fmt.Errorf("save hot water pending off: %w", err)
+	}
+	for _, p := range paths {
+		if _, err := tx.Exec(`INSERT INTO hot_water_pending_off (path) VALUES (?)`, p); err != nil {
+			return fmt.Errorf("save hot water pending off: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 // addEvent appends to the log and trims it to the newest hotWaterEventsKept.

@@ -57,6 +57,11 @@ func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) e
 	if item.SignalKSource == "" {
 		return nil
 	}
+	if group == sourceSwitch {
+		if err := checkSwitchOverlap(q, selfID, item.SignalKSource); err != nil {
+			return err
+		}
+	}
 	var otherID, otherName string
 	err := q.QueryRow(`SELECT id, name FROM equipment WHERE signalk_source = ? AND id <> ?`, item.SignalKSource, selfID).Scan(&otherID, &otherName)
 	switch {
@@ -67,6 +72,28 @@ func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) e
 	default:
 		return fmt.Errorf("check source owner: %w", err)
 	}
+}
+
+// checkSwitchOverlap refuses a switch source that is a dotted prefix of another
+// item's switch, or has one as its prefix: a path such as
+// electrical.switches.bank.1.3.state could then belong to either. The same
+// source on two items is left to the taken-source check.
+func checkSwitchOverlap(q sqlQueryer, selfID, source string) error {
+	rows, err := q.Query(`SELECT name, signalk_source FROM equipment WHERE signalk_source LIKE 'electrical.switches.%' AND id <> ?`, selfID)
+	if err != nil {
+		return fmt.Errorf("check switch overlap: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, other string
+		if err := rows.Scan(&name, &other); err != nil {
+			return fmt.Errorf("check switch overlap: %w", err)
+		}
+		if other != source && switchSourcesOverlap(source, other) {
+			return fmt.Errorf("%w: %s overlaps %s, which is on %q, so a reading under it could belong to either", errEquipmentSourceInvalid, source, other, name)
+		}
+	}
+	return rows.Err()
 }
 
 func isEquipmentSourceTaken(err error) bool {
