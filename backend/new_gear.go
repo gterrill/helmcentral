@@ -145,7 +145,7 @@ func newGearSources(disc discoveryResponse, in newGearInput) []newGearSource {
 		newest = newestAny
 	}
 
-	var out []newGearSource
+	out := []newGearSource{}
 	for source, s := range spans {
 		group := groups[source]
 		switch {

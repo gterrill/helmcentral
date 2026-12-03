@@ -256,6 +256,19 @@ func TestNewGearSaysTheSourcesAreReportingNowWhileSignalKIsUp(t *testing.T) {
 	}
 }
 
+// The page reads the lists' lengths, and null there blanked the dashboard.
+func TestNewGearSendsEmptyListsNotNullWhenNothingIsNew(t *testing.T) {
+	body, err := json.Marshal(gearStep(t, vesselView{}, connectedDiscovery(), newGearInput{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"sources":[]`, `"ignored":[]`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("step is %s, want %s in it", body, want)
+		}
+	}
+}
+
 // Instances sort by their own number, not by the path as text.
 func TestNewGearSortsInstancesNumerically(t *testing.T) {
 	rec := gearRecord(map[string][2]time.Duration{
