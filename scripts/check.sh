@@ -195,6 +195,7 @@ all)
 	step hook-tests-gofmt . sh scripts/hooks/gofmt-edited-test.sh
 	step await-check-tests . sh scripts/await-check-test.sh
 	step npm-test-rerun-tests . sh scripts/check-npm-test-test.sh
+	step install-tests . sh scripts/install-test.sh
 	;;
 esac
 

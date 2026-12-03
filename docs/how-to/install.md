@@ -22,18 +22,36 @@ The other installation options are described below.
 
 ## Install script
 
-The script detects the platform and checks the download against the
-published checksums. Then it does four things:
+The script detects the platform and downloads the program and the plugin
+bundle. It checks both against the published checksums before it installs
+anything, and it stops if either one doesn't match. Then it does four things:
 
 - **Binary:** It installs to `/usr/local/bin`.
 - **State:** It creates `/var/lib/helmcentral` for state.
 - **Plugins:** It installs the reference plugin bundle.
-- **Service:** On Linux, it enables a systemd service.
+- **Service:** On Linux with systemd, it installs the service and starts it.
 
-**Re-run it any time to upgrade.** Settings and data are left alone.
+**Re-run it any time to upgrade.** Settings and data are left alone. The script
+restarts the service so the new version is the one running, which means anchor
+watch and alarms pause for a few seconds. If the service isn't running a couple
+of seconds after the restart, the script says so and stops with an error
+instead of reporting a good install.
 
 Pin a version or change locations with `HELMCENTRAL_VERSION`,
-`HELMCENTRAL_PREFIX` and `HELMCENTRAL_STATE_DIR`.
+`HELMCENTRAL_PREFIX` and `HELMCENTRAL_STATE_DIR`. The service uses whatever
+locations you choose. A later plain re-run, without those set, picks them up
+from the installed service, so it doesn't start a new empty install somewhere
+else. Set them again to move an install on purpose.
+
+The service can't see `/home`, `/root`, `/run/user`, `/tmp` or `/var/tmp`, so
+the script refuses those for either location, and anything under them, before
+it changes anything. Use a place such as `/opt` or `/var/lib` instead. The
+locations may use only letters, digits and `/ . _ -`. Without a service, such
+as on macOS, there are no such limits.
+
+The script runs on the 64-bit boards and on the 32-bit ARMv7 ones, which means
+a Pi 2 or later. It refuses the older ARMv6 boards (Pi 1, Pi Zero, Zero W and
+Compute Module 1), because there's no program for them.
 
 These two commands are useful afterwards:
 

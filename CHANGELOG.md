@@ -98,6 +98,32 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   don't need to do anything. Switch CZone circuits from your CZone display. The
   hot water heater is unaffected.
 
+### Fixed
+
+- **Re-running the install script now starts the new version.** It used to
+  leave the old program running until the next restart. The script now
+  restarts the service, so anchor watch and alarms pause for a few seconds, and
+  if the service isn't running afterwards it says so and stops with an error
+  instead of reporting a good install.
+- **The install script keeps a custom install and state location.** A location
+  set with `HELMCENTRAL_PREFIX` or `HELMCENTRAL_STATE_DIR` now reaches the
+  service, and a plain re-run reads the locations from the installed service
+  instead of switching to the defaults and an empty state folder. The script
+  refuses `/home`, `/root`, `/run/user`, `/tmp` and `/var/tmp`, which the
+  service can't see, before it changes anything.
+- **The install script checks the plugin bundle as well as the program.** It
+  downloads and verifies both before installing either, and stops if the bundle
+  is missing or doesn't match. Releases up to v0.70.0 never listed the bundle, so
+  for those it warns that the bundle is unverified and carries on.
+- **The install script refuses the older ARMv6 boards.** The Pi 1, Pi Zero,
+  Zero W and Compute Module 1 used to get a program that can't run on them. The
+  script now says so and stops before downloading.
+- **The install script and release notes no longer say there is no login.**
+  Helmcentral has a login, but it's off by default. Until you turn it on in
+  Settings, Security, anyone on your network can control connected equipment.
+  Keep it on a trusted boat network and don't port-forward it, even with login
+  on.
+
 ## [0.70.0] - 2026-12-02
 
 ### Breaking

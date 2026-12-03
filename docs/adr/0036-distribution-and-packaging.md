@@ -154,19 +154,54 @@ unrelated to the change under review.
 
 ### 7. The security posture is documented, not fixed
 
-Helmcentral has no authentication, sets `AllowOrigins: ["*"]`, and exposes
-generator start/stop and CZone switching. Publishing the repo means strangers
-will follow the README onto their own boat networks.
+At the first release Helmcentral had no authentication, set
+`AllowOrigins: ["*"]`, and exposed generator start/stop and CZone switching.
+Publishing the repo means strangers will follow the README onto their own boat
+networks.
 
-Adding authentication was considered and deferred — it is a substantial piece
-of work and gating the release on it would delay everything else. Instead the
-constraint is stated prominently in the README, `docs/configuration.md`, the
-installer's closing output and the GoReleaser release notes footer: trusted LAN
-only, do not port-forward, use a VPN or an authenticating reverse proxy for
-remote access. Authentication is the first item on the roadmap.
+Adding authentication was deferred then, and the constraint was stated in the
+README, `docs/configuration.md`, the installer's closing output and the
+GoReleaser release notes footer. ADR 0040 has since added login, but it is off
+by default (`auth.mode: none`). Until the operator turns it on in Settings,
+Security, anyone on the network can control connected equipment. The
+installer's closing output and the release notes footer now say exactly that:
+trusted boat network only, and no port-forwarding, even with login on.
 
-This accepts the existing security limitations for release while making them
-explicit to new operators.
+This accepts the default-open posture for release while making it explicit to
+new operators.
+
+### 8. What the installer guarantees
+
+`install.sh` is a function-wrapped script ending in `main "$@"`, so a `curl | sh`
+cut short runs nothing. Three behaviours matter on an upgrade.
+
+**Checksum coverage.** The installer downloads the archive and the plugin
+bundle, then verifies both against `checksums.txt` before it installs either.
+GoReleaser lists the bundle there through `checksum.extra_files`. A missing
+download, a missing entry or a mismatch stops the install. Releases up to
+v0.70.0 predate that listing, so only for those, and only when the entry is
+absent, the installer warns that the bundle is unverified and carries on. A
+listed bundle is always verified, and a version it cannot parse stops the
+install.
+
+**Unit rendering.** The installer renders a temporary copy of
+`packaging/helmcentral.service` with the install's user, working directory,
+`HELMCENTRAL_STATE_DIR`, `SETTINGS_FILE`, `ReadWritePaths` and `ExecStart`, and
+installs that. The shipped file stays as the defaults. With no explicit
+`HELMCENTRAL_PREFIX` or `HELMCENTRAL_STATE_DIR`, the installer reads both from
+the installed unit, so a plain re-run does not move an install to an empty
+state dir. Because the unit sets `ProtectHome` and `PrivateTmp`, the installer
+refuses `/home`, `/root`, `/run/user`, `/tmp`, `/var/tmp` and anything beneath
+them, and any path that is relative, contains `.` or `..` parts, or uses
+characters outside `A-Za-z0-9/._-`, before it changes or downloads anything.
+
+**Restart.** After `daemon-reload` the installer runs `enable` and then
+`restart`, so an upgrade runs the new binary. Anchor watch and alarms pause for
+a few seconds. A service that is not active after the check makes the installer
+print a warning and exit 1.
+
+Only `armv7l` maps to the armv7 archive. `armv6l` and `arm` stop the install
+before any download, because no ARMv6 binary is published.
 
 ## Consequences
 
