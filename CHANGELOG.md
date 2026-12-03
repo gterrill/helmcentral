@@ -11,14 +11,7 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
-### Removed
-
-- **The CZone Switches tile is gone.** It was never tested on a boat, because
-  switching CZone circuits through SignalK needs a developer switch turned on
-  at the CZone end, so it has been taken out until that can be tried. A page
-  that still has the tile loses it the next time Helmcentral starts, and you
-  don't need to do anything. Switch CZone circuits from your CZone display. The
-  hot water heater is unaffected.
+## [0.71.0] - 2026-12-03
 
 ### Breaking
 
@@ -35,21 +28,26 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   **Set up** on the Hot Water tile, and pick the switch under "Hot water heater
   switch". Choosing one from "From the boat" makes the item for you when you save, called "Hot
   water heater", and you can rename it in Inventory. The old relay path is
-  ignored, and the log says so once. If the heater was on when you upgrade,
-  Helmcentral switches the old switch off first. When you later delete its item or
-  give it another switch, Helmcentral sends the old switch an Off even if it
-  looks off already, so it isn't left running. If it can't, an alarm says the
-  heater may still be on, and Helmcentral keeps trying, even across a restart,
-  until the switch is off.
+  ignored, and the log says so when Helmcentral starts. If Helmcentral's own
+  record says the heater was on when you upgrade, it switches the old switch off.
+  Check that the heater is off after you upgrade. From then on, when you delete
+  the heater's item, give the heater another switch or set it back to "Not set",
+  Helmcentral sends the old switch an Off even if it looks off already, so it
+  isn't left running. If you use that switch for something else, expect it to be
+  switched off once. If the Off doesn't work, an alarm says the heater may still
+  be on, and Helmcentral keeps trying, even across a restart, until the switch
+  is off.
 
 ### Added
 
 - **Helmcentral tells you when something new turns up on the boat.** Once the
   first setup is done, a line under the header says "New on the boat" when the
   boat has been reporting a source steadily for 10 minutes and no item owns it.
+  The first time, that includes gear already on the boat that has no item.
   Choose **Review** to answer. For a switch it asks what it powers: the hot water
   heater (which makes the item and opens the heater's setup form), something else
-  (you name it and it becomes an item), or **Ignore**. Other kinds of source can be
+  (you name it and it becomes an item), or **Ignore**. The heater answer shows
+  only until the heater is set up. Other kinds of source can be
   ignored or given an item from Discovery. Anyone who can write sees the line, but
   only an admin can answer. A switch counts as there for as long as SignalK
   lists it, so a relay you've removed but SignalK still remembers can be offered
@@ -75,21 +73,30 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - **Saving the hot water heater's settings is all or nothing.** A save that
   finds a bad timing or a switch SignalK won't take commands for changes
-  nothing at all, and the message appears under the field it's about.
-- **The hot water heater's switch is checked when you change it on the item,
-  too.** If you give the heater's item another source, or swap or move its
-  source with another item, Helmcentral asks SignalK whether the new switch
-  takes commands and refuses the save if it doesn't, with the reason under
-  Source. It also won't let that item lose its switch or take a source that
-  isn't a switch: choose another item for the heater first.
+  nothing in the heater's setup, and the message appears under the field it's about.
+- **The heater's item keeps its switch, and only an admin can change that.** You
+  choose a different switch under Settings, Hot water. The item itself can't lose
+  its switch or take a source that isn't a switch: choose another item for the
+  heater first. Only an admin can change the item's source or delete the item, in
+  Inventory or through Mate.
 
 - **Depth & Tide and Generator can be made shorter when they are wider.** Both
   tiles used to stop at the height their narrowest layout needs, which left
   empty space under the figures on a wide tile. The least height now follows
-  the width the tile is drawn at, so a wide tile shrinks until its content
-  just fits, and it grows again if you narrow it. The Generator tile is a row
-  taller than before only when it is very narrow, so the timed run and the
-  running timer fit without clipping.
+  the width the tile is drawn at. You can drag a wide tile shorter, down to the
+  height its content needs, and it grows again if you narrow it. A new Generator
+  tile starts a row taller than before, and one you already have can grow a row
+  at some narrow widths, so the timed run and the running timer fit without
+  clipping.
+
+### Removed
+
+- **The CZone Switches tile is gone.** It was never tested on a boat, because
+  switching CZone circuits through SignalK needs a developer switch turned on
+  at the CZone end, so it has been taken out until that can be tried. A page
+  that still has the tile loses it the next time Helmcentral starts, and you
+  don't need to do anything. Switch CZone circuits from your CZone display. The
+  hot water heater is unaffected.
 
 ## [0.70.0] - 2026-12-02
 
@@ -4408,7 +4415,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - Everything on a dashboard page is called a tile.
 
-[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.70.0...HEAD
+[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/gterrill/helmcentral/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/gterrill/helmcentral/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/gterrill/helmcentral/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/gterrill/helmcentral/compare/v0.67.0...v0.68.0
