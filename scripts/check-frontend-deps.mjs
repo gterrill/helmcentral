@@ -3,7 +3,8 @@
 // of the last install (node_modules/.package-lock.json). A worktree's
 // node_modules is a link to the main checkout's, which lags whenever
 // origin/main changes a dependency. An optional package built for another
-// platform is never installed here, so its absence is skipped.
+// platform, or needed only by one, is never installed here, so its absence is
+// skipped.
 // Usage: node scripts/check-frontend-deps.mjs <frontend dir>
 import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -31,11 +32,32 @@ const forThisPlatform = (pkg) => allows(pkg.os, process.platform) && allows(pkg.
 const locked = packages('package-lock.json')
 const installed = packages('node_modules/.package-lock.json')
 
+// What npm installs here: everything reachable from the root without passing
+// through a package built for another platform. A package only such a build
+// needs (the wasm rolldown binding's own dependencies) is never installed.
+function resolve(from, name) {
+  for (let at = from; ; at = at.slice(0, Math.max(0, at.lastIndexOf('node_modules/') - 1))) {
+    const path = `${at ? `${at}/` : ''}node_modules/${name}`
+    if (path in locked) return path
+    if (at === '') return null
+  }
+}
+const reached = new Set([''])
+for (const path of reached) {
+  const pkg = locked[path]
+  const names = [pkg.dependencies, pkg.optionalDependencies, pkg.peerDependencies, path === '' ? pkg.devDependencies : null]
+    .flatMap((deps) => Object.keys(deps ?? {}))
+  for (const name of names) {
+    const target = resolve(path, name)
+    if (target && (forThisPlatform(locked[target]) || !locked[target].optional)) reached.add(target)
+  }
+}
+
 const stale = []
 for (const [path, pkg] of Object.entries(locked)) {
   if (path === '') continue
   const have = installed[path]
-  if (!have && pkg.optional && !forThisPlatform(pkg)) continue
+  if (!have && pkg.optional && !reached.has(path)) continue
   if (have?.version !== pkg.version) {
     stale.push(`${path}: locked ${pkg.version}, installed ${have?.version ?? 'none'}`)
   } else if (pkg.resolved && have.resolved && pkg.resolved !== have.resolved) {

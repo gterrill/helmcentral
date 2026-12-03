@@ -69,7 +69,7 @@ describe('PassageExportMenu', () => {
     openMenu()
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy blog embed' }))
     const box = (await screen.findByRole('textbox', { name: 'Blog embed' })) as HTMLTextAreaElement
-    expect(box.value).toContain('cdn.jsdelivr.net/npm/maplibre-gl@5.24.0')
+    expect(box.value).toContain('cdn.jsdelivr.net/npm/maplibre-gl@5.24.1')
     expect(box.selectionEnd - box.selectionStart).toBe(box.value.length)
     expect(toast.error).not.toHaveBeenCalled()
   })
