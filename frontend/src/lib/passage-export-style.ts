@@ -12,12 +12,12 @@ import {
   worldImagerySource,
 } from '@/lib/world-imagery'
 
-export const MAPLIBRE_VERSION = '5.24.0'
+export const MAPLIBRE_VERSION = '5.24.1'
 export const MAPLIBRE_JS_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js`
 export const MAPLIBRE_CSS_URL = `https://cdn.jsdelivr.net/npm/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css`
-// sha384 of the 5.24.0 files. They match the jsDelivr copies byte for byte, and
+// sha384 of the 5.24.1 files. They match the jsDelivr copies byte for byte, and
 // a test recomputes them from node_modules so an upgrade cannot leave them stale.
-export const MAPLIBRE_JS_SRI = 'sha384-5+cfbwT0iiub6VsQAdn6yz16nr6sDiQoHx6tm4O8OVYXHYOxcffFmCJBL0dgdvGp'
+export const MAPLIBRE_JS_SRI = 'sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL'
 export const MAPLIBRE_CSS_SRI = 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK'
 
 export const THREE_VERSION = '0.170.0'

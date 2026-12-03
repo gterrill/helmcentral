@@ -236,6 +236,15 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # Packages that ship in the app only. An advisory in dev tooling does not
+      # block a merge; one at high or critical in what the boat runs does.
+      # Last, and run even after a failed step, so neither hides the other. CI
+      # only, like govulncheck: it needs the npm registry.
+      - name: Production dependency audit
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
   docs:
     name: Help pages prose
     needs: changes

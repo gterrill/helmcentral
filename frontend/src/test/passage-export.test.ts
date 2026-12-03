@@ -451,10 +451,10 @@ describe('what an export carries', () => {
 })
 
 describe('generateEmbed', () => {
-  it('loads MapLibre 5.24.0 from jsDelivr with integrity hashes', () => {
+  it('loads MapLibre 5.24.1 from jsDelivr with integrity hashes', () => {
     const html = generateEmbed(input())
-    expect(html).toContain('https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js')
-    expect(html).toContain('https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css')
+    expect(html).toContain('https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js')
+    expect(html).toContain('https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css')
     expect(html).toContain(`integrity="${MAPLIBRE_JS_SRI}"`)
     expect(html).toContain(`integrity="${MAPLIBRE_CSS_SRI}"`)
     expect(html).toContain('crossorigin="anonymous"')
@@ -638,7 +638,7 @@ describe('the pinned MapLibre files', () => {
   const dist = join(__dirname, '../../node_modules/maplibre-gl/dist')
   const sri = (file: string) => `sha384-${createHash('sha384').update(readFileSync(join(dist, file))).digest('base64')}`
 
-  it('match the installed 5.24.0 build, so the integrity hashes cannot go stale', () => {
+  it('match the installed 5.24.1 build, so the integrity hashes cannot go stale', () => {
     const pkg = JSON.parse(readFileSync(join(dist, '../package.json'), 'utf8')) as { version: string }
     expect(pkg.version).toBe(MAPLIBRE_VERSION)
     expect(sri('maplibre-gl.js')).toBe(MAPLIBRE_JS_SRI)

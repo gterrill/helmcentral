@@ -1,5 +1,5 @@
 /**
- * The post-update message has to reach a mounted <Toaster>. sonner drops a
+ * The post-update message has to reach a mounted <Toaster>. the Toaster drops a
  * toast raised before its Toaster subscribes, so UpdatedToast is rendered
  * beside the Toaster rather than called from App's top level. This runs
  * against the real sonner, which the hook's own unit test mocks out.

@@ -77,7 +77,9 @@ ever deployed somewhere with more than one operator.
 
 The audit also left standing process, not just fixes: `govulncheck` gates CI,
 because 23 reachable vulnerabilities had accumulated silently while nothing
-scanned dependencies. `/security-review` reviews pending changes on a branch,
+scanned dependencies. `npm audit` gates CI too, at high or critical, for the
+packages that ship in the app; advisories in dev tooling do not block a merge.
+`/security-review` reviews pending changes on a branch,
 so it is a per-branch gate and cannot replace an audit like this one; it is
 worth running on branches that touch input parsing, uploads, the assistant's
 tool surface or the secrets store.
