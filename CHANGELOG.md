@@ -11,19 +11,6 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
-### Breaking
-
-- **Export your blog maps again.** A blog map you've already posted still loads
-  the old version of the map library, which has a security hole. Open the
-  passage, choose **Copy blog embed** and paste the new one over the old one.
-
-### Security
-
-- **The map library has a security fix.** The maps in Helmcentral, and any blog
-  map you export from now on, use MapLibre 5.24.1. It closes a hole that could
-  let unsafe text slip past the library's own check on the HTML it shows.
-
-## [0.71.0] - 2026-12-03
 ## [0.71.0] - 2026-12-04
 
 ### Breaking
@@ -87,6 +74,17 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
     to run `systemctl unmask helmcentral` and then run it again.
 
   [Installing Helmcentral](docs/how-to/install.md) has the details.
+- **Export your blog maps again.** A blog map you've already posted still loads
+  the old version of the map library, which has a security hole. Open the
+  passage, choose **Copy blog embed** and paste the new one over the old one. If
+  you've put a page from **Download embed as HTML** somewhere, download it again
+  and replace it.
+
+### Security
+
+- **The map library has a security fix.** The maps in Helmcentral, and any blog
+  map you export from now on, use MapLibre 5.24.1. It closes a hole that could
+  let unsafe text slip past the library's own check on the HTML it shows.
 
 ### Added
 
