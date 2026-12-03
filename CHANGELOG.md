@@ -35,9 +35,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   **Set up** on the Hot Water tile, and pick the switch under "Hot water heater
   switch". Choosing one from "From the boat" makes the item for you when you save, called "Hot
   water heater", and you can rename it in Inventory. The old relay path is
-  ignored, and the log says so once. If the heater was on when you upgrade, or
-  when you delete its item or give it another switch, Helmcentral switches the
-  old switch off first, so it isn't left running. If it can't, an alarm says the
+  ignored, and the log says so once. If the heater was on when you upgrade,
+  Helmcentral switches the old switch off first. When you later delete its item or
+  give it another switch, Helmcentral sends the old switch an Off even if it
+  looks off already, so it isn't left running. If it can't, an alarm says the
   heater may still be on, and Helmcentral keeps trying, even across a restart,
   until the switch is off.
 

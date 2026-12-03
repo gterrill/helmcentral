@@ -289,6 +289,21 @@ func TestSettingsPostKeepsTheHeatersRolesWhenTheBlockWontParse(t *testing.T) {
 	}
 }
 
+func TestSettingsPostOverAnUnreadableBlockIsNotRefusedForAHeaterItWontShow(t *testing.T) {
+	s := newHWSetupRig(t)
+	withTempAlarmRules(t)
+	s.breakRoles("deleted-item-id")
+	code, body := postSettings(t, s.settingsPath, func(p *settingsPayload) {
+		p.Roles = &vesselRoles{}
+	})
+	if code != http.StatusOK {
+		t.Fatalf("a Roles save was refused over a field the page doesn't show: %d %+v", code, body)
+	}
+	if code, out := s.get(); code != http.StatusOK {
+		t.Fatalf("the setup page still can't be read after the repair: %d %+v", code, out)
+	}
+}
+
 func TestHotWaterSetupWithAnUnreadableRolesBlock(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource2)

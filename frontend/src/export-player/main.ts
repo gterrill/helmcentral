@@ -42,7 +42,7 @@ import {
   terrainSourceSpec,
 } from '@/lib/terrain'
 
-import { loadMaplibre, type MaplibreSource } from './maplibre-loader'
+import { ensureStylesheet, isFetchFailure, loadMaplibre, type MaplibreSource } from './maplibre-loader'
 import { buildReplay, hullOf } from './plan'
 import { createSignLayer, type SignLayer } from './signs'
 import { TERRAIN_PROTOCOL, TERRAIN_PROTOCOL_TILES, terrainLoader } from './terrain-protocol'
@@ -694,8 +694,6 @@ export function initModal(id: string, source: MaplibreSource, doc: Document) {
   // paused, or let run to its end, stays as they left it.
   let stoppedByClose = false
 
-  let setUp = false
-
   const root = doc.getElementById(id) as HTMLElement
   const part = (name: string) => root.querySelector(`.hcp-${name}`) as HTMLElement
 
@@ -725,36 +723,67 @@ export function initModal(id: string, source: MaplibreSource, doc: Document) {
     }
   }
 
+  // Where the setup stands. Only a load that could not fetch the script goes back to 'idle' for the
+  // next press; a build that threw, bad card data and a script that loaded without MapLibre would
+  // fail the same way again, so they end in 'done' and are not run twice.
+  //   idle: nothing in flight, never pressed or the last fetch failed
+  //   loading: one load in flight, shared by every press until it settles
+  //   done: built, or failed for a reason a retry would not change; or loaded but the
+  //     dialog was closed, which pendingLib says (the next open builds)
+  let phase: 'idle' | 'loading' | 'done' = 'idle'
+
+  const start = () => {
+    phase = 'loading'
+    try {
+      // A retry starts from the first press's screen: no error, Play back. This comes before the
+      // early path, which a retry takes when another card on the page loaded MapLibre meanwhile.
+      styleFailed = false
+      part('error').hidden = true
+      part('btn').hidden = false
+      const onStyleError = (err: Error) => {
+        console.error(err)
+        styleFailed = true
+        showNotice()
+      }
+      const have = (doc.defaultView as (Window & { maplibregl?: Lib }) | null)?.maplibregl
+      if (have) {
+        // Another card or the theme brought the script; its stylesheet may not be ours, or a first try
+        // of ours may have failed, so make sure this page has the one this embed needs.
+        ensureStylesheet(source, doc, onStyleError)
+        phase = 'done'
+        build(have)
+        return
+      }
+      const data = JSON.parse((doc.getElementById(`${id}-data`) as HTMLElement).textContent as string) as ExportData
+      part('title').textContent = data.title
+      part('dates').textContent = data.dates
+      part('notice').textContent = 'Loading the map'
+      part('notice').hidden = false
+      loadMaplibre(source, doc, onStyleError).then((lib) => {
+        if (dialog.open) {
+          phase = 'done'
+          build(lib)
+        } else {
+          phase = 'done'
+          pendingLib = lib
+        }
+      }, (err: unknown) => {
+        phase = isFetchFailure(err) ? 'idle' : 'done'
+        fail(err)
+      })
+    } catch (err) {
+      phase = 'done'
+      fail(err)
+    }
+  }
+
   launch.addEventListener('click', () => {
     dialog.showModal()
-    if (!setUp) {
-      // Marked first: a setup that failed is not run again on the next press.
-      setUp = true
-      try {
-        const have = (doc.defaultView as (Window & { maplibregl?: Lib }) | null)?.maplibregl
-        if (have) {
-          build(have)
-          return
-        }
-        const data = JSON.parse((doc.getElementById(`${id}-data`) as HTMLElement).textContent as string) as ExportData
-        part('title').textContent = data.title
-        part('dates').textContent = data.dates
-        part('notice').textContent = 'Loading the map'
-        part('notice').hidden = false
-        const onStyleError = (err: Error) => {
-          console.error(err)
-          styleFailed = true
-          showNotice()
-        }
-        loadMaplibre(source, doc, onStyleError).then((lib) => {
-          if (dialog.open) build(lib)
-          else pendingLib = lib
-        }, fail)
-      } catch (err) {
-        fail(err)
-      }
+    if (phase === 'idle') {
+      start()
       return
     }
+    if (phase === 'loading') return
     if (pendingLib) {
       const lib = pendingLib
       pendingLib = null

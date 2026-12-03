@@ -302,6 +302,9 @@ func updateSettingsHandler(c echo.Context) error {
 			// The block doesn't parse, but the heater's two fields may still be
 			// readable in it, and a save that repairs the block must not blank them.
 			kept = heaterRolesFromRaw(settings)
+			// They are what is saved, so validation treats them as unchanged
+			// instead of newly chosen. The other roles are still nothing saved.
+			current.Roles = &kept
 		}
 		normalized.Roles.HotWaterHeater = kept.HotWaterHeater
 		normalized.Roles.SolarChargersToWatch = kept.SolarChargersToWatch

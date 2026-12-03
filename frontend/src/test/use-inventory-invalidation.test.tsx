@@ -12,6 +12,7 @@ import {
   type EquipmentItem,
   type InventoryZone,
 } from '@/hooks/use-inventory'
+import { saveHotWaterSetup } from '@/hooks/use-hot-water'
 import { useApiQuery } from '@/lib/api-query'
 import { completeMaintenanceRule, useMaintenanceLogEntries, useMaintenanceRules } from '@/hooks/use-maintenance'
 
@@ -42,6 +43,30 @@ describe('cross-hook invalidation', () => {
     await act(async () => { await createEquipment(BLANK_DRAFT) })
 
     await waitFor(() => expect(result.current.items).toHaveLength(2))
+  })
+
+  it('saving the hot water setup re-reads what the item it may have made changes, as an equipment write does', async () => {
+    const setup = { hot_water_heater: 'a', heater_name: 'Heater', heater_source: 'electrical.switches.x' }
+    const api = stubApi({
+      'GET /api/inventory/equipment': { items: [] },
+      'GET /api/setup/status': { steps: [] },
+      'GET /api/vessel/discovery': { groups: [] },
+      'GET /api/hot-water': { mode: 'auto' },
+      'PUT /api/hot-water/setup': setup,
+    })
+    const reads = (path: string) => api.mock.calls.filter(([url]) => String(url).endsWith(path)).length
+    renderHook(() => useEquipment({}))
+    renderHook(() => useApiQuery({ queryKey: ['/api/setup/status'], path: '/api/setup/status' }))
+    renderHook(() => useApiQuery({ queryKey: ['/api/vessel/discovery'], path: '/api/vessel/discovery' }))
+    await waitFor(() => expect(reads('/api/vessel/discovery')).toBe(1))
+    await waitFor(() => expect(reads('/api/setup/status')).toBe(1))
+    await waitFor(() => expect(reads('/api/inventory/equipment')).toBe(1))
+
+    await act(async () => { await saveHotWaterSetup({ hot_water_heater_source: 'electrical.switches.x' } as never) })
+
+    await waitFor(() => expect(reads('/api/inventory/equipment')).toBe(2))
+    await waitFor(() => expect(reads('/api/setup/status')).toBe(2))
+    await waitFor(() => expect(reads('/api/vessel/discovery')).toBe(2))
   })
 
   it('deleteEquipment re-reads the settings, whose roles the delete may have cleared', async () => {

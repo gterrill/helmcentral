@@ -45,6 +45,9 @@ type hwSaved struct {
 	WriteAt         int64
 	BackoffUntil    int64
 	BackoffDelay    int64
+	// RelayPath is the switch the rules last ran, so a restart can tell the
+	// wiring changed while the program was stopped.
+	RelayPath string
 }
 
 func savedOf(st hwState, w hwWriteRecord) hwSaved {
@@ -58,6 +61,7 @@ func savedOf(st hwState, w hwWriteRecord) hwSaved {
 		MorningDate: st.MorningDate, MorningEnd: unixOrZero(st.MorningEnd),
 		WriteWant: w.Want, WriteAt: unixOrZero(w.At),
 		BackoffUntil: unixOrZero(w.BackoffUntil), BackoffDelay: int64(w.BackoffDelay / time.Second),
+		RelayPath: st.RelayPath,
 	}
 }
 
@@ -65,7 +69,7 @@ func (v hwSaved) state() (hwState, hwWriteRecord) {
 	st := hwState{
 		Mode: v.Mode, ModeSource: v.ModeSource, OverrideUntil: timeOrZero(v.OverrideUntil), OverrideMinutes: int(v.OverrideMinutes),
 		OffSawLow: v.OffSawLow, OffOnShore: v.OffOnShore, LastAutoOff: timeOrZero(v.LastAutoOff),
-		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd),
+		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd), RelayPath: v.RelayPath,
 	}
 	wr := hwWriteRecord{
 		Want: v.WriteWant, At: timeOrZero(v.WriteAt),
@@ -111,16 +115,21 @@ func newHotWaterStore(dbPath string) (*hotWaterStore, error) {
 			return nil, fmt.Errorf("create hot water tables: %w", err)
 		}
 	}
-	// override_minutes came after the first release of the table.
-	var have int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('hot_water_state') WHERE name = 'override_minutes'`).Scan(&have); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("read hot water table: %w", err)
-	}
-	if have == 0 {
-		if _, err := db.Exec(`ALTER TABLE hot_water_state ADD COLUMN override_minutes INTEGER NOT NULL DEFAULT 0`); err != nil {
+	// These columns came after the first release of the table.
+	for _, col := range []struct{ name, def string }{
+		{"override_minutes", "INTEGER NOT NULL DEFAULT 0"},
+		{"relay_path", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		var have int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('hot_water_state') WHERE name = ?`, col.name).Scan(&have); err != nil {
 			db.Close()
-			return nil, fmt.Errorf("add hot water override_minutes: %w", err)
+			return nil, fmt.Errorf("read hot water table: %w", err)
+		}
+		if have == 0 {
+			if _, err := db.Exec(`ALTER TABLE hot_water_state ADD COLUMN ` + col.name + ` ` + col.def); err != nil {
+				db.Close()
+				return nil, fmt.Errorf("add hot water %s: %w", col.name, err)
+			}
 		}
 	}
 	return &hotWaterStore{db: db}, nil
@@ -148,9 +157,9 @@ func (s *hotWaterStore) loadState() (hwSaved, error) {
 	var v hwSaved
 	var saw, onShore, want int
 	err := s.db.QueryRow(`SELECT mode, mode_source, override_until, override_minutes, off_saw_low, off_on_shore, last_auto_off,
-		morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s FROM hot_water_state WHERE id = 1`).
+		morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s, relay_path FROM hot_water_state WHERE id = 1`).
 		Scan(&v.Mode, &v.ModeSource, &v.OverrideUntil, &v.OverrideMinutes, &saw, &onShore, &v.LastAutoOff,
-			&v.MorningDate, &v.MorningEnd, &want, &v.WriteAt, &v.BackoffUntil, &v.BackoffDelay)
+			&v.MorningDate, &v.MorningEnd, &want, &v.WriteAt, &v.BackoffUntil, &v.BackoffDelay, &v.RelayPath)
 	if errors.Is(err, sql.ErrNoRows) {
 		return hwSaved{Mode: hwModeAuto}, nil
 	}
@@ -165,15 +174,15 @@ func (s *hotWaterStore) saveState(v hwSaved) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO hot_water_state (id, mode, mode_source, override_until, override_minutes, off_saw_low, off_on_shore,
-		last_auto_off, morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		last_auto_off, morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s, relay_path)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, mode_source=excluded.mode_source,
 		override_until=excluded.override_until, override_minutes=excluded.override_minutes, off_saw_low=excluded.off_saw_low, off_on_shore=excluded.off_on_shore,
 		last_auto_off=excluded.last_auto_off, morning_date=excluded.morning_date, morning_end=excluded.morning_end,
 		write_want=excluded.write_want, write_at=excluded.write_at,
-		backoff_until=excluded.backoff_until, backoff_delay_s=excluded.backoff_delay_s`,
+		backoff_until=excluded.backoff_until, backoff_delay_s=excluded.backoff_delay_s, relay_path=excluded.relay_path`,
 		v.Mode, v.ModeSource, v.OverrideUntil, v.OverrideMinutes, b2i(v.OffSawLow), b2i(v.OffOnShore), v.LastAutoOff,
-		v.MorningDate, v.MorningEnd, b2i(v.WriteWant), v.WriteAt, v.BackoffUntil, v.BackoffDelay)
+		v.MorningDate, v.MorningEnd, b2i(v.WriteWant), v.WriteAt, v.BackoffUntil, v.BackoffDelay, v.RelayPath)
 	if err != nil {
 		return fmt.Errorf("save hot water state: %w", err)
 	}

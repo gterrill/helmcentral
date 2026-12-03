@@ -74,6 +74,16 @@ type hwPending struct {
 	want bool
 	at   time.Time
 	text string
+	cmd  *hwSentCmd
+}
+
+// hwSentCmd is the last command sent to one switch: what it asked and when it
+// was sent or last answered. A command may still land after its answer, or
+// after the switch was let go of, so a relay that then follows it is our own
+// command and not a hand on the switch.
+type hwSentCmd struct {
+	want bool
+	at   time.Time
 }
 
 // hwTimedOut is the last write that went unanswered, kept so a relay that
@@ -99,6 +109,10 @@ type hotWaterController struct {
 	nameOf   func(source string) string
 	location func(t telemetryReader) *time.Location
 
+	// now is the clock. A write's answer is stamped when it returns, not when
+	// its tick began.
+	now func() time.Time
+
 	wg sync.WaitGroup
 	mu sync.Mutex
 
@@ -121,14 +135,25 @@ type hotWaterController struct {
 	ctlProblem *hwProblem
 
 	// pendingOff holds the switches the heater was let go of whose Off is not
-	// confirmed yet. It is kept in the store, so a restart keeps trying. offFailed
-	// says why the last try on each failed, and a switch in it keeps the "may
-	// still be on" alarm raised. offBusy marks a try in flight. startChecked is
+	// confirmed yet, each with its own offState. A path in it is what pending
+	// means. It is kept in the store, so a restart keeps trying. startChecked is
 	// whether the once-only upgrade switch-off has been considered.
-	pendingOff   map[string]bool
-	offFailed    map[string]string
-	offBusy      map[string]bool
+	pendingOff map[string]*offState
+	// offsOut counts the Off commands to each switch that have been sent and not
+	// answered. It lives apart from pendingOff, whose entry is dropped when the
+	// switch becomes the heater's again while its Off is still out.
+	offsOut      map[string]int
 	startChecked bool
+	// lastSent is the last command sent to each switch (noteSentLocked).
+	lastSent map[string]*hwSentCmd
+	// queueFailed is set while a let-go Off could not be stored, so the failure
+	// is logged once and not on every tick.
+	queueFailed bool
+	// pendingOffStale is set while the stored pending-off list still holds a
+	// path retryOffLocked dropped, because saving the shorter list failed.
+	pendingOffStale bool
+	// puttingPath is the switch the write in flight (putting) is going to.
+	puttingPath string
 
 	// Alarm bookkeeping: when each problem was first seen, which are raised.
 	problemSince map[string]time.Time
@@ -153,6 +178,7 @@ var globalHotWater = newHotWaterController()
 func newHotWaterController() *hotWaterController {
 	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
 	return &hotWaterController{
+		now:          time.Now,
 		read:         func() telemetryReader { return globalSignalKSnapshot.liveSelfTelemetry(time.Now().UTC()) },
 		wiring:       func() (hwWiring, error) { return loadHotWaterWiring(settingsPath) },
 		writable:     hotWaterRelayWritable,
@@ -352,14 +378,49 @@ func (c *hotWaterController) load() error {
 	c.st, c.write = saved.state()
 	c.saved = saved
 	c.cfg = settings.config()
-	c.pendingOff, c.offFailed, c.offBusy = map[string]bool{}, map[string]string{}, map[string]bool{}
+	c.pendingOff = map[string]*offState{}
 	for _, p := range pending {
 		// Not confirmed before the restart, so the alarm stays up until it is.
-		c.pendingOff[p] = true
-		c.offFailed[p] = "not confirmed before the last restart"
+		c.pendingOff[p] = &offState{failed: "not confirmed before the last restart"}
 	}
 	c.loaded = true
 	return nil
+}
+
+// offState is what one switch waiting to be switched Off carries. failed says
+// why the last try failed, and a switch with a reason keeps the "may still be
+// on" alarm raised, unless the switch reads off. busy marks a try in flight.
+//
+// SignalK answers 202 for a command it has only accepted, so an accepted Off
+// is not a confirmed one: accepted holds when the Off was accepted and the
+// switch is being followed until it reads off (zero once that times out).
+// everAccepted says an Off has been accepted since the switch was queued: only
+// then does a reading of off let the switch go, since an earlier reading may
+// predate an On. readsOff is the latest reading (unknown counts as not off).
+// next and delay are the switch's own backoff.
+type offState struct {
+	failed       string
+	busy         bool
+	cmd          *hwSentCmd // the Off in flight
+	accepted     time.Time
+	everAccepted bool
+	readsOff     bool
+	next         time.Time
+	delay        time.Duration
+}
+
+// nextBackoff is the wait after a failure: 30 seconds the first time, then
+// double the last, up to ten minutes.
+func nextBackoff(prev time.Duration) time.Duration {
+	if prev > 0 {
+		return min(2*prev, hotWaterWriteBackoffMax)
+	}
+	return hotWaterWriteBackoffFirst
+}
+
+// hwRefused reports whether SignalK refused the command's login.
+func hwRefused(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "status 401") || strings.Contains(err.Error(), "status 403"))
 }
 
 func (c *hotWaterController) event(at time.Time, kind, text string) {
@@ -484,32 +545,66 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		c.logOnce("could not read the roles: " + err.Error())
 		return nil
 	}
+	c.pruneSentLocked(now)
+	if c.relayPath == "" && c.st.RelayPath != "" && c.st.RelayPath != w.RelayPath &&
+		!(w.RelayPath == "" && c.st.RelayPath == w.LegacyRelayPath) {
+		// The switch the heater ran on before the restart is not the heater's now:
+		// it was changed or cleared while the program was stopped. It is let go of
+		// like one changed while running. When its Off can't be stored the saved
+		// switch is kept, and the next tick tries again.
+		if err := c.queueOffLocked(c.st.RelayPath, now); err != nil {
+			return nil
+		}
+		c.write = hwWriteRecord{}
+		c.forgetRelayLocked()
+	}
 	if w.RelayPath != c.relayPath {
 		// Another relay, or none: nothing sent or waited for belongs to this one.
 		// The first tick after a load has no relay yet, so it only adopts the
 		// path and keeps the saved write record.
 		if c.relayPath != "" {
 			// The heater is not left running on a switch nobody manages any more.
-			wasOn := (c.lastIn.Relay.Known && c.lastIn.Relay.On) || (c.write.Want && !c.write.At.IsZero())
-			if wasOn {
-				c.switchOffOldLocked(c.relayPath, now)
+			// Whatever it reads, it gets one Off: an On may be in flight, given
+			// up on, or the switch may be unreadable. When the Off can't be stored
+			// nothing changes, and the next tick tries again.
+			if err := c.queueOffLocked(c.relayPath, now); err != nil {
+				return nil
 			}
 			c.pending, c.timedOut, c.ctlProblem = nil, nil, nil
 			c.write = hwWriteRecord{}
+			c.forgetRelayLocked()
 		}
 		c.relayPath = w.RelayPath
+		// A command of ours to this switch may still land.
+		c.adoptLateLocked(w.RelayPath, now)
 	}
 	if !c.startChecked {
 		c.startChecked = true
-		// An upgrade drops the stored relay path. If the last command was On,
-		// switch that relay off once, so the heater isn't left running.
-		if w.RelayPath == "" && w.LegacyRelayPath != "" && c.write.Want && !c.write.At.IsZero() {
-			c.switchOffOldLocked(w.LegacyRelayPath, now)
-			c.write = hwWriteRecord{}
+		// An upgrade drops the stored relay path. If the saved state says the
+		// heater was on (the last command was On, or it was switched on by hand
+		// at its own switch, whatever its timer says now), switch that relay off
+		// once, so the heater isn't left running. The saved state is cleared and
+		// stored, so the next start does not do it again. The live reading of the
+		// old relay is not used: the operator may use it for something else now.
+		// When the Off can't be stored the saved state is kept and the check is
+		// tried again next tick.
+		if w.RelayPath == "" && w.LegacyRelayPath != "" {
+			commanded := c.write.Want && !c.write.At.IsZero()
+			byHand := c.st.Mode == hwModeOn
+			if commanded || byHand {
+				if err := c.queueOffLocked(w.LegacyRelayPath, now); err != nil {
+					c.startChecked = false
+				} else {
+					c.write = hwWriteRecord{}
+					c.forgetRelayLocked()
+					c.st.Mode, c.st.ModeSource = hwModeAuto, ""
+					c.st.OverrideUntil, c.st.OverrideMinutes = time.Time{}, 0
+				}
+			}
 		}
 	}
 	t := c.read()
-	c.retryOffLocked(t)
+	c.retryOffLocked(t, now)
 	in := c.readInput(t, w, now)
 	var loc *time.Location
 	if in.Relay.Set {
@@ -534,6 +629,7 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 				word = "on"
 			}
 			c.event(now, word, "Heater switched "+word+". "+c.pending.text)
+			c.forgetSentLocked(w.RelayPath, c.pending.cmd) // seen followed: nothing is left to land
 			c.pending, c.ctlProblem = nil, nil
 			c.write.BackoffUntil, c.write.BackoffDelay = time.Time{}, 0
 		case !in.Relay.Known && now.Sub(c.pending.at) > hotWaterEchoTimeout:
@@ -560,7 +656,10 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 			if lt.want {
 				word = "on"
 			}
-			c.event(now, word, "Heater switched "+word+", after the switch was slow to answer.")
+			c.event(now, word, "Heater switched "+word+", by an earlier command from Helmcentral.")
+			if cmd := c.lastSent[lt.path]; cmd != nil && cmd.want == lt.want {
+				c.forgetSentLocked(lt.path, cmd)
+			}
 			c.timedOut, c.ctlProblem = nil, nil
 			c.write.BackoffUntil, c.write.BackoffDelay = time.Time{}, 0
 		case lt.path != w.RelayPath || now.Sub(lt.at) > hotWaterLateEchoWindow:
@@ -581,10 +680,14 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		}
 	}
 
-	if !d.Inactive && !d.NoWrite && in.Relay.Known && c.pending == nil && !c.putting && d.Want != in.Relay.On && !now.Before(c.write.BackoffUntil) {
-		c.pending = &hwPending{want: d.Want, at: now, text: d.Text}
+	if !d.Inactive && !d.NoWrite && in.Relay.Known && c.pending == nil && !c.putting && d.Want != in.Relay.On && !now.Before(c.write.BackoffUntil) && c.offsOut[w.RelayPath] == 0 {
+		// A late command is kept only while the relay reads the other way from
+		// it, and a write is sent only when the relay reads the other way from the
+		// write. So the two ask for the same thing, and this write's pending
+		// covers the late one: clearing timedOut here loses nothing.
+		c.pending = &hwPending{want: d.Want, at: now, text: d.Text, cmd: c.noteSentLocked(w.RelayPath, d.Want, now)}
 		c.timedOut = nil
-		c.putting = true
+		c.putting, c.puttingPath = true, w.RelayPath
 		c.wg.Add(1)
 		go c.doPut(w.RelayPath, d.Want, c.pending, now)
 	}
@@ -598,86 +701,252 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 	return events
 }
 
-// switchOffOldLocked notes that a relay the controller no longer manages must
-// be switched Off. The path is saved before anything is sent, so a restart
-// can't lose it. The tick then sends the command, and sends it again on each
-// tick until the Off is confirmed (retryOffLocked).
-func (c *hotWaterController) switchOffOldLocked(path string, now time.Time) {
-	c.event(now, "off", "Switching the heater off: its switch is no longer set.")
-	log.Printf("hot water: switching %s off, because it is no longer the heater's switch", path)
-	if c.pendingOff == nil {
-		c.pendingOff, c.offFailed, c.offBusy = map[string]bool{}, map[string]string{}, map[string]bool{}
-	}
-	c.pendingOff[path] = true
-	c.savePendingOffLocked()
+// forgetRelayLocked drops what the rules last saw of the heater's switch. Once a
+// switch is let go, choosing it again starts from nothing, so a reading that
+// differs from the last one is not taken for a hand on the switch.
+func (c *hotWaterController) forgetRelayLocked() {
+	c.st.RelayPath, c.st.RelaySeen, c.st.RelayOn = "", false, false
 }
 
-func (c *hotWaterController) savePendingOffLocked() {
+// queueOffLocked notes that a relay the controller no longer manages must be
+// switched Off, whatever it reads. The path is saved before anything is sent,
+// so a restart can't lose it. The tick then sends the command, and sends it
+// again until the switch has been sent an Off and reads off (retryOffLocked).
+//
+// The switch always gets a fresh offState, so an Off accepted in an earlier
+// spell (the heater moved away, came back, and moved away again) does not count
+// for this one. A reason from an earlier try is kept, so a standing alarm does
+// not blink.
+//
+// It returns the error of the save. Then nothing is queued, in memory or in the
+// store, and the caller keeps what it had so the next tick tries again.
+func (c *hotWaterController) queueOffLocked(path string, now time.Time) error {
+	if c.pendingOff == nil {
+		c.pendingOff = map[string]*offState{}
+	}
+	old := c.pendingOff[path]
+	fresh := &offState{}
+	if old != nil {
+		fresh.failed = old.failed
+	}
+	c.pendingOff[path] = fresh
+	if err := c.savePendingOffLocked(); err != nil {
+		if old != nil {
+			c.pendingOff[path] = old
+		} else {
+			delete(c.pendingOff, path)
+		}
+		if !c.queueFailed {
+			c.queueFailed = true
+			log.Printf("hot water: could not store that %s must be switched off, so nothing is sent yet: %v", path, err)
+		}
+		return err
+	}
+	c.queueFailed = false
+	c.event(now, "off", "Switching the heater off: its switch is no longer set.")
+	log.Printf("hot water: switching %s off, because it is no longer the heater's switch", path)
+	return nil
+}
+
+// noteSentLocked records a command about to be sent to path, and returns the
+// record so the answer can refresh it.
+func (c *hotWaterController) noteSentLocked(path string, want bool, now time.Time) *hwSentCmd {
+	if c.lastSent == nil {
+		c.lastSent = map[string]*hwSentCmd{}
+	}
+	cmd := &hwSentCmd{want: want, at: now}
+	c.lastSent[path] = cmd
+	return cmd
+}
+
+// answeredLocked is the answer to a command: its time moves to now, since it
+// may land any time after, unless SignalK refused it, which is definite.
+func (c *hotWaterController) answeredLocked(path string, cmd *hwSentCmd, err error, now time.Time) {
+	if cmd == nil || c.lastSent[path] != cmd {
+		return // a newer command to this switch has taken its place
+	}
+	if hwRefused(err) {
+		delete(c.lastSent, path)
+		return
+	}
+	cmd.at = now
+}
+
+// forgetSentLocked drops cmd as path's last command, once the switch has been
+// seen to follow it. A newer command to the same path is left alone, and an
+// answer that arrives later finds nothing to refresh (answeredLocked).
+func (c *hotWaterController) forgetSentLocked(path string, cmd *hwSentCmd) {
+	if cmd != nil && c.lastSent[path] == cmd {
+		delete(c.lastSent, path)
+	}
+}
+
+// pruneSentLocked forgets commands too old to land.
+func (c *hotWaterController) pruneSentLocked(now time.Time) {
+	for p, cmd := range c.lastSent {
+		if now.Sub(cmd.at) > hotWaterLateEchoWindow {
+			delete(c.lastSent, p)
+		}
+	}
+}
+
+// adoptLateLocked is called when path is the heater's switch and a command of
+// ours to it may still be on its way: the last one sent, within the window,
+// that the switch does not already read. The relay then following it is that
+// command's echo, so it is kept as the late write. Commands older than the
+// window are forgotten.
+func (c *hotWaterController) adoptLateLocked(path string, now time.Time) {
+	c.pruneSentLocked(now)
+	cmd := c.lastSent[path]
+	if cmd == nil || path != c.relayPath {
+		return
+	}
+	if on, known := c.read().Bool(path); known && on == cmd.want {
+		return
+	}
+	c.timedOut = &hwTimedOut{path: path, want: cmd.want, at: cmd.at}
+}
+
+// failOffLocked records that an Off did not take, raises the alarm, and backs
+// the next try off like a failed write: 30 seconds, doubling to ten minutes.
+// There is no giving up: the alarm stays while the switch can't be confirmed off.
+func (c *hotWaterController) failOffLocked(path string, st *offState, reason string, now time.Time) {
+	st.delay = nextBackoff(st.delay)
+	st.next = now.Add(st.delay)
+	if st.failed != reason {
+		log.Printf("hot water: could not switch %s off: %s. Trying again.", path, reason)
+	}
+	st.failed = reason
+}
+
+func (c *hotWaterController) savePendingOffLocked() error {
 	paths := make([]string, 0, len(c.pendingOff))
 	for p := range c.pendingOff {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	if err := c.store.savePendingOff(paths); err != nil {
-		c.logOnce(err.Error())
-	}
+	return c.store.savePendingOff(paths)
 }
 
-// retryOffLocked sends Off to every switch still waiting for it, one try in
-// flight per switch, on its own goroutine. A switch drops off the list when the
-// heater is set to use it again, or when it reads Off.
-func (c *hotWaterController) retryOffLocked(t telemetryReader) {
+// retryOffLocked sends Off to every switch still waiting for it, on its own
+// goroutine. A switch drops off the list when the heater is set to use it
+// again, or when an Off has been accepted since it was queued and it reads off
+// now. A reading of off alone is not enough: it may predate an On that is still
+// to land, and a restart forgets what was accepted, so the Off goes out again.
+//
+// SignalK answers 202 to a command it has only accepted, so an accepted Off
+// keeps the switch waiting until it reads off. One that has not read off within
+// hotWaterEchoTimeout, or can't be read at all, is a failure, as a refused Off
+// is. Each switch backs off on its own (failOffLocked); the first try is at
+// once, also after a restart. A failed try on a switch that reads off keeps
+// retrying quietly (leftOnProblem).
+//
+// Each switch has at most one try in flight, but tries to different switches
+// overlap. No Off is sent while a write to the same switch is still out, so an
+// accepted Off is always later than any On to that switch. This runs before
+// syncAlarmsLocked in the same tick, so the alarm sees this tick's reading.
+func (c *hotWaterController) retryOffLocked(t telemetryReader, now time.Time) {
 	changed := false
-	for path := range c.pendingOff {
+	for path, st := range c.pendingOff {
+		on, known := t.Bool(path)
 		if c.relayPath == path {
 			log.Printf("hot water: %s is the heater's switch again, so it is no longer waiting to be switched off", path)
-		} else if on, known := t.Bool(path); known && !on {
+			delete(c.pendingOff, path)
+			changed = true
+			continue // an Off of ours that lands later was kept by adoptLateLocked
+		}
+		st.readsOff = known && !on
+		if c.putting && c.puttingPath == path {
+			continue // an On to this switch is still out: wait for it to land
+		}
+		if st.everAccepted && st.readsOff {
 			log.Printf("hot water: %s reads off, so it is no longer waiting to be switched off", path)
-		} else {
-			if !c.offBusy[path] {
-				c.offBusy[path] = true
-				c.wg.Add(1)
-				go c.doOff(path)
+			delete(c.pendingOff, path)
+			if cmd := c.lastSent[path]; cmd != nil && !cmd.want {
+				c.forgetSentLocked(path, cmd) // the Off was followed
 			}
+			changed = true
 			continue
 		}
-		delete(c.pendingOff, path)
-		delete(c.offFailed, path)
-		changed = true
+		if !st.accepted.IsZero() {
+			if now.Sub(st.accepted) <= hotWaterEchoTimeout {
+				continue // accepted: wait for the switch to follow
+			}
+			st.accepted = time.Time{}
+			c.failOffLocked(path, st, "the switch did not read off after the command", now)
+		}
+		if st.busy || now.Before(st.next) {
+			continue
+		}
+		st.busy = true
+		st.cmd = c.noteSentLocked(path, false, now)
+		if c.offsOut == nil {
+			c.offsOut = map[string]int{}
+		}
+		c.offsOut[path]++
+		c.wg.Add(1)
+		go c.doOff(path, st)
 	}
-	if changed {
-		c.savePendingOffLocked()
+	if changed || c.pendingOffStale {
+		if err := c.savePendingOffLocked(); err != nil {
+			// The stored list still names a path dropped here. It is saved again on
+			// the next tick, until it sticks; the failure is logged once.
+			if !c.pendingOffStale {
+				log.Printf("hot water: could not store the shorter list of switches to switch off, will try again: %v", err)
+			}
+			c.pendingOffStale = true
+		} else {
+			c.pendingOffStale = false
+		}
 	}
 }
 
 // doOff is one try at switching a let-go relay Off. A failure is logged when
-// its reason changes, not on every tick, and keeps the alarm raised.
-func (c *hotWaterController) doOff(path string) {
+// its reason changes, not on every tick, and keeps the alarm raised. Accepted
+// is not confirmed: the tick drops the switch when it reads off.
+//
+// st is the offState the try was started for. If the switch was dropped while
+// the command was out, or let go of again since (a new offState), the answer
+// belongs to an older request and is ignored.
+func (c *hotWaterController) doOff(path string, st *offState) {
 	defer c.wg.Done()
 	err := c.put(path, false)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.offBusy[path] = false
-	if !c.pendingOff[path] {
-		return // dropped while the command was out
+	if c.offsOut[path] > 1 {
+		c.offsOut[path]--
+	} else {
+		delete(c.offsOut, path)
 	}
-	if err == nil {
-		log.Printf("hot water: switched %s off", path)
-		delete(c.pendingOff, path)
-		delete(c.offFailed, path)
-		c.savePendingOffLocked()
+	st.busy = false
+	now := c.now() // when the answer came, not when the tick began
+	c.answeredLocked(path, st.cmd, err, now)
+	if c.pendingOff[path] != st {
+		// The switch was dropped from the list while the Off was out. If it is the
+		// heater's again and has not gone off yet, this Off may still land.
+		if path == c.relayPath && c.pending == nil {
+			c.adoptLateLocked(path, now)
+		}
 		return
 	}
-	if c.offFailed[path] != err.Error() {
-		log.Printf("hot water: could not switch %s off: %v. Trying again.", path, err)
+	if err != nil {
+		c.failOffLocked(path, st, err.Error(), now)
+		return
 	}
-	c.offFailed[path] = err.Error()
+	log.Printf("hot water: asked %s to switch off", path)
+	st.accepted, st.everAccepted = now, true
 }
 
-// leftOnProblem is the standing alarm while any let-go switch may still be on.
+// leftOnProblem is the standing alarm while any let-go switch may still be on:
+// a try has failed and the switch does not currently read off. A switch that
+// can't be read counts as not off. A restart sets the reason on every saved
+// path, so the alarm rises after one only if the switch does not read off.
 func (c *hotWaterController) leftOnProblem() *hwProblem {
 	var names []string
-	for path := range c.offFailed {
+	for path, st := range c.pendingOff {
+		if st.failed == "" || st.readsOff {
+			continue
+		}
 		names = append(names, strings.TrimSuffix(strings.TrimPrefix(path, "electrical.switches."), ".state"))
 	}
 	if len(names) == 0 {
@@ -695,10 +964,7 @@ func (c *hotWaterController) leftOnProblem() *hwProblem {
 // failure, doubling to ten minutes while it keeps failing. A write seen on the
 // relay starts it over.
 func (c *hotWaterController) failWriteLocked(now time.Time, p hwProblem, eventText string) {
-	delay := hotWaterWriteBackoffFirst
-	if c.write.BackoffDelay > 0 {
-		delay = min(2*c.write.BackoffDelay, hotWaterWriteBackoffMax)
-	}
+	delay := nextBackoff(c.write.BackoffDelay)
 	c.write.BackoffDelay, c.write.BackoffUntil = delay, now.Add(delay)
 	c.ctlProblem = &p
 	c.event(now, "write_failed", eventText)
@@ -711,18 +977,36 @@ func (c *hotWaterController) doPut(path string, want bool, sent *hwPending, now 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.putting = false
+	answered := c.now()
+	c.answeredLocked(path, sent.cmd, err, answered)
+	if path != c.relayPath {
+		// The switch stopped being the heater's while the write was out. It must
+		// not be recorded against the new one. The tick queued the old switch for
+		// an Off when it changed, and held that Off back until this write ended.
+		if err != nil {
+			log.Printf("hot water: write to %s failed after it was given up on: %v", path, err)
+		}
+		return
+	}
 	if err == nil {
 		c.write.Want, c.write.At = want, now
 		c.persistLocked()
+		if c.pending == nil {
+			// Not waited for any more: the relay may still follow it.
+			c.adoptLateLocked(path, answered)
+		}
 		return
 	}
 	if c.pending != sent {
 		// The echo timeout already counted this write, or it was replaced.
 		log.Printf("hot water: write to %s failed after it was given up on: %v", path, err)
+		if c.pending == nil {
+			c.adoptLateLocked(path, answered)
+		}
 		return
 	}
 	c.pending = nil
-	refused := strings.Contains(err.Error(), "status 401") || strings.Contains(err.Error(), "status 403")
+	refused := hwRefused(err)
 	if !refused {
 		// The outcome is unknown: the GX may have switched despite the error
 		// (an HTTP timeout, say), so the relay following is this write's echo,

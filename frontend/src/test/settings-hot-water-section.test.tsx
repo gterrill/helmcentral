@@ -1,23 +1,30 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { HotWaterSettingsProvider, useHotWaterSettingsFormContext } from '@/components/settings/hot-water-settings-context'
 import { HotWaterSection } from '@/components/settings/sections/hot-water-section'
 import { ApiError } from '@/lib/api-query'
 
-const saveMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const initialSetup = {
+  hot_water_heater: 'item-2', heater_name: 'Immersion heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', solar_chargers_to_watch: ['288'],
+  on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
+  floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
+}
+// What the server holds now; a test swaps it to stand for a refetch.
+const served = vi.hoisted(() => ({ setup: null as unknown as typeof initialSetup }))
+// A save answers with the setup it was given, as the server does.
+const saveMock = vi.hoisted(() => vi.fn((setup: Record<string, unknown>) => Promise.resolve({ ...setup, heater_name: '', heater_source: '' })))
+// Holds the next save open; the returned function answers it.
+function holdNextSave(): (view: unknown) => void {
+  let finish: (view: unknown) => void = () => undefined
+  saveMock.mockImplementationOnce(() => new Promise<{ heater_name: string; heater_source: string }>((resolve) => { finish = resolve as (view: unknown) => void }))
+  return (view) => finish(view)
+}
 
-vi.mock('@/hooks/use-hot-water', () => {
-  const setup = {
-    hot_water_heater: 'item-2', heater_name: 'Immersion heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', solar_chargers_to_watch: ['288'],
-    on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
-    floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
-  }
-  return {
-    useHotWaterSetup: () => ({ setup, error: null }),
-    saveHotWaterSetup: saveMock,
-  }
-})
+vi.mock('@/hooks/use-hot-water', () => ({
+  useHotWaterSetup: () => ({ setup: served.setup, error: null }),
+  saveHotWaterSetup: saveMock,
+}))
 vi.mock('@/hooks/use-inventory', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-inventory')>()),
   useEquipment: () => ({
@@ -52,10 +59,11 @@ vi.mock('@/hooks/use-vessel-state', () => ({
 }))
 
 function Probe() {
-  const { dirty, save, reset, update } = useHotWaterSettingsFormContext()
+  const { dirty, save, reset, update, saving } = useHotWaterSettingsFormContext()
   return (
     <div>
       <span data-testid="dirty">{String(dirty)}</span>
+      <span data-testid="saving">{String(saving)}</span>
       <button onClick={() => update({ solar_chargers_to_watch: ['288', '289'] })}>chargers 288 289</button>
       <button onClick={() => update({ solar_chargers_to_watch: ['289', '288'] })}>chargers 289 288</button>
       <button onClick={() => void save().catch(() => undefined)}>save</button>
@@ -64,19 +72,139 @@ function Probe() {
   )
 }
 
-function renderSection() {
-  return render(
+function Page() {
+  return (
     <HotWaterSettingsProvider>
       <HotWaterSection />
       <Probe />
-    </HotWaterSettingsProvider>,
+    </HotWaterSettingsProvider>
   )
+}
+
+function renderSection() {
+  return render(<Page />)
 }
 
 const input = (id: string) => document.querySelector(`#hot-water-${id}`) as HTMLInputElement
 
 describe('Settings -> Hot water', () => {
-  beforeEach(() => saveMock.mockClear())
+  beforeEach(() => {
+    saveMock.mockClear()
+    served.setup = { ...initialSetup }
+  })
+
+  it('keeps an edited field when the setup is read again, and takes the new value of the fields left alone', () => {
+    const view = renderSection()
+    fireEvent.change(input('floor_percent'), { target: { value: '40' } })
+    // A refetch (a remount, a focus) hands the provider a new object.
+    served.setup = { ...initialSetup, morning_time: '08:00' }
+    view.rerender(<Page />)
+    expect(input('floor_percent')).toHaveValue(40)
+    expect(input('morning_time')).toHaveValue('08:00')
+    expect(screen.getByTestId('dirty')).toHaveTextContent('true')
+    // Reset goes to what the server now holds.
+    fireEvent.click(screen.getByText('reset'))
+    expect(input('floor_percent')).toHaveValue(50)
+    expect(input('morning_time')).toHaveValue('08:00')
+    // A clean draft follows a change made elsewhere.
+    served.setup = { ...initialSetup, hot_water_heater: 'item-1' }
+    view.rerender(<Page />)
+    expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('item-1')
+    expect(screen.getByTestId('dirty')).toHaveTextContent('false')
+  })
+
+  it('is clean after saving a switch chosen from the boat, once the server names the item it made', async () => {
+    const finish = holdNextSave()
+    const view = renderSection()
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'source:electrical.switches.gx.gxInternalRelay1' } })
+    expect(screen.getByTestId('dirty')).toHaveTextContent('true')
+    fireEvent.click(screen.getByText('save'))
+    const answer = { ...initialSetup, hot_water_heater: 'item-1', heater_name: 'Hot water heater', heater_source: 'electrical.switches.gx.gxInternalRelay1' }
+    // As in the app, the cache takes the answer (and the provider sees it) before the save call returns.
+    served.setup = answer
+    view.rerender(<Page />)
+    finish(answer)
+    await waitFor(() => expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('item-1'))
+    await waitFor(() => expect(screen.getByTestId('dirty')).toHaveTextContent('false'))
+    expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('item-1')
+  })
+
+  it('locks the fields while a save runs: an edit or a reset changes nothing, and the answer becomes the draft', async () => {
+    const finish = holdNextSave()
+    renderSection()
+    fireEvent.change(input('floor_percent'), { target: { value: '40' } })
+    fireEvent.click(screen.getByText('save'))
+    expect(screen.getByTestId('saving')).toHaveTextContent('true')
+    expect(input('floor_percent')).toBeDisabled()
+    fireEvent.click(screen.getByText('chargers 288 289'))
+    fireEvent.click(screen.getByText('reset'))
+    expect(input('floor_percent')).toHaveValue(40)
+    await act(async () => { finish({ ...initialSetup, floor_percent: 40 }) })
+    await waitFor(() => expect(screen.getByTestId('saving')).toHaveTextContent('false'))
+    expect(input('floor_percent')).toHaveValue(40)
+    expect(input('floor_percent')).not.toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Solar charger 289' })).not.toBeChecked()
+    expect(screen.getByTestId('dirty')).toHaveTextContent('false')
+  })
+
+  it('takes the server answer as the draft after a boat switch is saved, even if the cache moved first', async () => {
+    const finish = holdNextSave()
+    const view = renderSection()
+    const choice = () => screen.getByLabelText('Hot water heater switch')
+    fireEvent.change(choice(), { target: { value: 'source:electrical.switches.gx.gxInternalRelay1' } })
+    fireEvent.click(screen.getByText('save'))
+    const answer = { ...initialSetup, hot_water_heater: 'item-1', heater_name: 'Hot water heater', heater_source: 'electrical.switches.gx.gxInternalRelay1' }
+    served.setup = answer
+    view.rerender(<Page />)
+    await act(async () => { finish(answer) })
+    await waitFor(() => expect(choice()).toHaveValue('item-1'))
+    expect(screen.getByTestId('dirty')).toHaveTextContent('false')
+  })
+
+  it('leaves the draft as it was and unlocks when a save fails', async () => {
+    saveMock.mockRejectedValueOnce(new Error('nope'))
+    renderSection()
+    fireEvent.change(input('floor_percent'), { target: { value: '40' } })
+    fireEvent.click(screen.getByText('save'))
+    await waitFor(() => expect(screen.getByTestId('saving')).toHaveTextContent('false'))
+    expect(input('floor_percent')).toHaveValue(40)
+    expect(input('floor_percent')).not.toBeDisabled()
+    expect(screen.getByTestId('dirty')).toHaveTextContent('true')
+    fireEvent.change(input('floor_percent'), { target: { value: '45' } })
+    expect(input('floor_percent')).toHaveValue(45)
+  })
+
+  it('hands a second save called while one is out the same answer, and the same failure', async () => {
+    let context: ReturnType<typeof useHotWaterSettingsFormContext> | null = null
+    function Capture() {
+      context = useHotWaterSettingsFormContext()
+      return null
+    }
+    let fail: (err: Error) => void = () => undefined
+    saveMock.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    render(
+      <HotWaterSettingsProvider>
+        <HotWaterSection />
+        <Capture />
+      </HotWaterSettingsProvider>,
+    )
+    fireEvent.change(input('floor_percent'), { target: { value: '40' } })
+    let first: Promise<void> = Promise.resolve()
+    let second: Promise<void> = Promise.resolve()
+    act(() => {
+      first = context!.save()
+      second = context!.save()
+    })
+    const outcomes = Promise.allSettled([first, second])
+    await act(async () => { fail(new Error('nope')) })
+    const settled = await outcomes
+    expect(saveMock).toHaveBeenCalledTimes(1)
+    expect(settled.map((s) => s.status)).toEqual(['rejected', 'rejected'])
+    // Once it has failed, a new save is a new request.
+    saveMock.mockResolvedValueOnce({ ...initialSetup, floor_percent: 40 } as never)
+    await act(async () => { await context!.save() })
+    expect(saveMock).toHaveBeenCalledTimes(2)
+  })
 
   it('shows every timing and threshold the server holds', () => {
     renderSection()
