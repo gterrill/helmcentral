@@ -154,19 +154,97 @@ unrelated to the change under review.
 
 ### 7. The security posture is documented, not fixed
 
-Helmcentral has no authentication, sets `AllowOrigins: ["*"]`, and exposes
-generator start/stop and CZone switching. Publishing the repo means strangers
-will follow the README onto their own boat networks.
+At the first release Helmcentral had no authentication, set
+`AllowOrigins: ["*"]`, and exposed generator start/stop and CZone switching.
+Publishing the repo means strangers will follow the README onto their own boat
+networks.
 
-Adding authentication was considered and deferred — it is a substantial piece
-of work and gating the release on it would delay everything else. Instead the
-constraint is stated prominently in the README, `docs/configuration.md`, the
-installer's closing output and the GoReleaser release notes footer: trusted LAN
-only, do not port-forward, use a VPN or an authenticating reverse proxy for
-remote access. Authentication is the first item on the roadmap.
+Adding authentication was deferred then, and the constraint was stated in the
+README, `docs/configuration.md`, the installer's closing output and the
+GoReleaser release notes footer. ADR 0040 has since added login, but it is off
+by default (`auth.mode: none`). Until the operator turns it on in Settings,
+Security, anyone on the network can control connected equipment. The
+installer's closing output and the release notes footer now say exactly that:
+trusted boat network only, and no port-forwarding, even with login on.
 
-This accepts the existing security limitations for release while making them
-explicit to new operators.
+This accepts the default-open posture for release while making it explicit to
+new operators.
+
+### 8. What the installer guarantees
+
+`install.sh` is a function-wrapped script ending in `main "$@"`, so a `curl | sh`
+cut short runs nothing. These behaviours matter on an upgrade.
+
+**Checksum coverage.** The installer downloads the archive and the plugin
+bundle, then verifies both against `checksums.txt` before it installs either.
+GoReleaser lists the bundle there through `checksum.extra_files`. A missing
+download, a missing entry or a mismatch stops the install. Releases up to
+v0.70.0 predate that listing, so only for those, and only when the entry is
+absent, the installer warns that the bundle is unverified and carries on. A
+listed bundle is always verified, and a version it cannot parse stops the
+install.
+
+**Unit rendering.** The installer renders a temporary copy of
+`packaging/helmcentral.service` with the install's user, working directory,
+`HELMCENTRAL_STATE_DIR`, `SETTINGS_FILE`, `ReadWritePaths` and `ExecStart`, and
+installs that. The shipped file stays as the defaults. With no explicit
+`HELMCENTRAL_PREFIX` or `HELMCENTRAL_STATE_DIR`, the installer reads both from
+the installed unit, so a plain re-run does not move an install to an empty
+state dir. It reads a value only when exactly one uncommented line mentions it,
+in the plain form `Environment=HELMCENTRAL_STATE_DIR=<value>` with no quotes or
+spaces, or as a single `ExecStart=` ending in `/helmcentral`. Anything else,
+including a missing line, stops the install and names the variable to set, so
+no default is guessed.
+
+**Hand-edited units and drop-ins.** Before any download, the installer
+checks the lines that decide where and as whom the service runs: every uncommented `Environment=` line is
+`PORT=8080`, `HELMCENTRAL_STATE_DIR=<its value>` or `SETTINGS_FILE=<that value>/settings.yaml`,
+`User=` and `Group=` name `helmcentral` or `root`, and `EnvironmentFile=`
+is absent. Otherwise the installer names the lines and stops. It replaces the
+rest of the unit, so other edits belong in a drop-in. A port belongs in a
+`helmcentral.service.d` drop-in, and the report shows that port, or 8080. An
+explicit `HELMCENTRAL_STATE_DIR` skips only the state and settings comparison,
+so a broken state line can be fixed. A drop-in that sets `ExecStart`, `User`,
+`Group`, `WorkingDirectory`, `EnvironmentFile`, `HELMCENTRAL_STATE_DIR` or
+`SETTINGS_FILE`, or clears `Environment=`, also stops the install, because it would override the rendered unit. Everything else
+in a drop-in stays.
+
+**Paths.** Because the unit sets `ProtectHome` and `PrivateTmp`, a service
+install refuses `/home`, `/root`, `/run/user`, `/var/run/user`, `/tmp`,
+`/var/tmp` and anything beneath them. On Linux the state dir, and the prefix
+when a service is installed, must be absolute, use only `A-Za-z0-9/._-` and
+contain no `//`, `.` or `..` parts. macOS has no limits.
+
+**Ownership of the state dir.** The installer runs `chown -R` on the state dir
+for the service user, on every Linux install. A denylist of shared folders was
+tried and dropped, since it could never name every shared folder. Instead,
+before any download, the state dir must be absent, an empty folder, the folder
+the installed unit names, or a folder holding `data`, `cache` and `plugins`
+together. Anything else, a file included, stops the install and suggests
+`/var/lib/helmcentral` or `/opt/helmcentral`. An empty shared folder such as
+`/srv` passes, which is accepted. The installer looks through `sudo`, so a
+private folder is seen. It also refuses a path with a symbolic link in any
+existing part, for the state dir always and for the prefix when a service is
+installed, except the top-level `/bin`, `/sbin` and `/lib*` links that distros
+use. The prefix is never chowned and has no content rule.
+
+**Order.** The installer decides the service user (existing, `useradd`,
+`adduser` or root) before it downloads, renders and checks the unit before
+`install_binary`, and only then creates the group and user. A bad archive
+changes nothing. The group is made whether or not the user exists, with
+`groupadd --system` or `addgroup -S`, because the chown names a group. A new
+user joins it with `useradd --gid` or `adduser -G`. `EXIT` removes the
+temporary folder, and `INT`, `TERM` and `HUP` exit with 130, 143 and 129.
+
+**Restart.** After `daemon-reload` the installer runs `enable`, then
+`reset-failed` (its failure for a never-loaded unit is expected, silenced and ignored),
+then `restart`, so an upgrade runs the new binary even when the unit had hit
+its start limit. Anchor watch and alarms pause for a few seconds. A restart
+that fails, or a service that is not active after the check, makes the
+installer print a warning and exit 1.
+
+Only `armv7l` maps to the armv7 archive. `armv6l` and `arm` stop the install
+before any download, because no ARMv6 binary is published.
 
 ## Consequences
 

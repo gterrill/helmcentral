@@ -90,6 +90,9 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  # List the plugin bundle too, so install.sh can verify it like the archives.
+  extra_files:
+    - glob: ./dist-plugins/helmcentral-plugins*.tar.gz
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot"
@@ -118,5 +121,8 @@ release:
   footer: |
     ---
 
-    **Security:** Helmcentral has no authentication and is intended for a
-    trusted boat LAN only. Do not port-forward it to the internet.
+    **Security:** Helmcentral has a login, but it is off by default
+    (`auth.mode: none`). Until you turn it on in Settings, Security, anyone on
+    your network can control connected equipment. Use it on a trusted boat
+    network only, and do not port-forward it to the internet, even with login
+    on.
