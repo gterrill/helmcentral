@@ -16,7 +16,10 @@
 #   HELMCENTRAL_PREFIX    binary install dir (default: /usr/local/bin, or the
 #                         one the installed service already uses)
 #   HELMCENTRAL_STATE_DIR state dir (default: /var/lib/helmcentral, or the one
-#                         the installed service already uses)
+#                         the installed service already uses). On Linux the
+#                         service user owns all of it, so it must be new,
+#                         empty or already Helmcentral's, not a shared
+#                         folder such as /opt or /srv.
 #   HELMCENTRAL_UNIT_DIR  systemd unit dir (default: /etc/systemd/system). For
 #                         tests, so they never touch the real one.
 
@@ -42,7 +45,7 @@ fetch_stdout() {
   esac
 }
 
-cleanup() { rm -rf "$TMP"; }
+cleanup() { [ -z "${TMP:-}" ] || rm -rf "$TMP"; }
 
 # The last release whose checksums.txt did not list the plugin bundle.
 LAST_UNLISTED_BUNDLE=0.70.0
@@ -98,8 +101,9 @@ strip_slashes() {
   printf '%s\n' "$p"
 }
 
-# check_service_path <variable name> <path>: dies unless the unit can use it.
-check_service_path() {
+# check_path_shape <variable name> <path>: dies unless the path is plain enough
+# to be written into the unit.
+check_path_shape() {
   label=$1
   p=$2
   case $p in
@@ -116,11 +120,110 @@ check_service_path() {
   case "$p/" in
     */./* | */../*) die "$label ($p) must not contain . or .. parts" ;;
   esac
-  for d in /home /root /run/user /tmp /var/tmp; do
-    case $p in
-      "$d" | "$d"/*) die "$label ($p) is under $d, which the service cannot reach: its unit hides /home, /root and /run/user (ProtectHome) and gives it a private /tmp and /var/tmp (PrivateTmp). Choose a place such as /opt or /var/lib." ;;
+}
+
+# check_hidden <variable name> <path>: dies when the service's unit hides the path.
+check_hidden() {
+  for d in /home /root /run/user /var/run/user /tmp /var/tmp; do
+    case $2 in
+      "$d" | "$d"/*) die "$1 ($2) is under $d, which the service cannot reach: its unit hides /home, /root and /run/user (ProtectHome) and gives it a private /tmp and /var/tmp (PrivateTmp). Choose a place such as /opt/helmcentral or /var/lib/helmcentral." ;;
     esac
   done
+}
+
+# no_links <variable name> <path> <yes to let the usual /bin-style links
+# through>: dies when a part of the path that exists is a link. The service
+# user is made the owner of the state dir, and a link could aim that at
+# anything.
+no_links() {
+  nl_rest=${2#/}
+  nl_path=
+  while [ -n "$nl_rest" ]; do
+    nl_path=$nl_path/${nl_rest%%/*}
+    case $nl_rest in
+      */*) nl_rest=${nl_rest#*/} ;;
+      *) nl_rest= ;;
+    esac
+    if $SUDO test -L "$nl_path"; then
+      case $3:$nl_path in
+        yes:/bin | yes:/sbin | yes:/lib | yes:/lib32 | yes:/lib64 | yes:/libx32) continue ;;
+      esac
+      die "$1 ($2) goes through a link ($nl_path). Use the real path."
+    fi
+  done
+}
+
+# check_state_dir: on Linux the service user is made the owner of everything in
+# the state dir, so it must be new, empty, the one the installed unit names, or
+# already Helmcentral's (data, cache and plugins together). Looks with $SUDO so
+# a private folder is seen too.
+check_state_dir() {
+  [ "$GOOS" = linux ] || return 0
+  no_links HELMCENTRAL_STATE_DIR "$STATE_DIR" no
+  $SUDO test -e "$STATE_DIR" || return 0
+  if $SUDO test -d "$STATE_DIR"; then
+    entries=$($SUDO ls -A "$STATE_DIR") || die "cannot look inside $STATE_DIR"
+    [ -n "$entries" ] || return 0
+    [ "$STATE_DIR" != "$UNIT_STATE" ] || return 0
+    if $SUDO test -d "$STATE_DIR/data" && $SUDO test -d "$STATE_DIR/cache" && $SUDO test -d "$STATE_DIR/plugins"; then
+      return 0
+    fi
+  fi
+  die "HELMCENTRAL_STATE_DIR ($STATE_DIR) already exists, and is a file or a folder that doesn't look like Helmcentral's (one holding data, cache and plugins folders). The service user is made the owner of everything in the state directory. Use a new folder, such as /var/lib/helmcentral or /opt/helmcentral."
+}
+
+# check_dropins: a drop-in that sets any of these would override the unit this
+# script writes, so the install would not do what it says. The port is fine.
+check_dropins() {
+  for f in "$UNIT_DIR"/helmcentral.service.d/*.conf; do
+    [ -f "$f" ] || continue
+    if grep -v '^[[:space:]]*[#;]' "$f" | grep -Eq '^[[:space:]]*(ExecStart|User|Group|WorkingDirectory|EnvironmentFile)[[:space:]]*=|^[[:space:]]*Environment[[:space:]]*=[[:space:]]*$|HELMCENTRAL_STATE_DIR|SETTINGS_FILE'; then
+      die "$f sets ExecStart, User, Group, WorkingDirectory, EnvironmentFile, HELMCENTRAL_STATE_DIR or SETTINGS_FILE, or clears Environment. A drop-in overrides the unit this script writes, so the install would not use the locations and user it chooses. Remove those settings from the file, then set HELMCENTRAL_STATE_DIR and HELMCENTRAL_PREFIX in the environment instead. A drop-in can still set the port."
+    fi
+  done
+}
+
+# check_unit: a unit edited by hand would be overwritten, so stop first and
+# name each line. The state dir and settings file lines are not compared when
+# HELMCENTRAL_STATE_DIR is set, which is how a broken state line gets fixed.
+check_unit() {
+  [ "$WITH_SERVICE" = yes ] && [ -f "$UNIT_FILE" ] || return 0
+  skip='^$'
+  [ -z "${HELMCENTRAL_STATE_DIR:-}" ] || skip='^[[:space:]]*Environment="?(HELMCENTRAL_STATE_DIR|SETTINGS_FILE)='
+  edited=$(grep -v '^[[:space:]]*[#;]' "$UNIT_FILE" \
+    | grep -E '^[[:space:]]*(Environment|EnvironmentFile|User|Group)[[:space:]]*=' \
+    | grep -Ev "$skip" \
+    | grep -vxF -e Environment=PORT=8080 -e "Environment=HELMCENTRAL_STATE_DIR=$UNIT_STATE" \
+      -e "Environment=SETTINGS_FILE=$UNIT_STATE/settings.yaml" -e User=helmcentral -e Group=helmcentral -e User=root -e Group=root \
+      -e "Environment=HELMCENTRAL_STATE_DIR=$UNIT_STATE_RAW" -e "Environment=SETTINGS_FILE=$UNIT_STATE_RAW/settings.yaml" || true)
+  [ -n "$edited" ] || return 0
+  msg="the installed service's unit ($UNIT_FILE) has been edited by hand, and this script would overwrite it. These lines differ from what it writes:
+$edited"
+  case $edited in
+    *=PORT=* | *\"PORT=* | *" PORT="*) msg="$msg
+To change the port, put these two lines in $UNIT_DIR/helmcentral.service.d/override.conf, put Environment=PORT=8080 back in the unit, and run the script again:
+  [Service]
+  Environment=PORT=<the port you want>" ;;
+  esac
+  if [ -n "$(printf '%s\n' "$edited" | grep -Ev '=[[:space:]]*"?PORT=' || true)" ]; then
+    msg="$msg
+Restore the other lines to what the script writes, and run it again."
+  fi
+  die "$msg"
+}
+
+# unit_line <pattern> <setting> <variable>: sets LINE to the one uncommented
+# line of the installed unit that matches, and dies if there is none or more
+# than one, saying which variable to set instead.
+unit_line() {
+  nl='
+'
+  found=$(grep -v '^[[:space:]]*[#;]' "$UNIT_FILE" | grep -E -e "$1" || true)
+  case $found in
+    '') die "the installed service's unit ($UNIT_FILE) has no $2 line, so the install location cannot be read from it. Set $3." ;;
+    *"$nl"*) die "the installed service's unit ($UNIT_FILE) has more than one $2 line, so the install location cannot be read from it. Set $3." ;;
+  esac
+  LINE=$found
 }
 
 # resolve_locations: PREFIX and STATE_DIR from the environment, else from the
@@ -131,32 +234,46 @@ resolve_locations() {
   UNIT_FILE=$UNIT_DIR/helmcentral.service
   PREFIX=${HELMCENTRAL_PREFIX:-}
   STATE_DIR=${HELMCENTRAL_STATE_DIR:-}
+  UNIT_STATE=
+
+  if [ "$WITH_SERVICE" = yes ]; then
+    check_dropins
+  fi
 
   if [ "$WITH_SERVICE" = yes ] && [ -f "$UNIT_FILE" ]; then
+    UNIT_STATE=$(grep -v '^[[:space:]]*[#;]' "$UNIT_FILE" | sed -n 's/^Environment=HELMCENTRAL_STATE_DIR=//p' | head -n 1)
+    UNIT_STATE_RAW=$UNIT_STATE
+    UNIT_STATE=$(strip_slashes "$UNIT_STATE")
     if [ -z "$STATE_DIR" ]; then
-      STATE_DIR=$(sed -n 's/^Environment=HELMCENTRAL_STATE_DIR=//p' "$UNIT_FILE" | head -n 1)
-      if [ -n "$STATE_DIR" ]; then
-        info "Keeping the state directory of the installed service: $STATE_DIR"
-      fi
+      unit_line HELMCENTRAL_STATE_DIR HELMCENTRAL_STATE_DIR "HELMCENTRAL_STATE_DIR to the state folder"
+      tab=$(printf '\t')
+      case $LINE in
+        Environment=HELMCENTRAL_STATE_DIR=?*) STATE_DIR=${LINE#Environment=HELMCENTRAL_STATE_DIR=} ;;
+        *) die "the installed service's state directory line ($LINE) is not in the plain form Environment=HELMCENTRAL_STATE_DIR=/path, so the install location cannot be read from it. Set HELMCENTRAL_STATE_DIR to the state folder." ;;
+      esac
+      case $STATE_DIR in
+        *\"* | *\'* | *' '* | *"$tab"*) die "the installed service's state directory ($STATE_DIR) has a quote or a space in it, so the install location cannot be read from it. Set HELMCENTRAL_STATE_DIR to the state folder." ;;
+      esac
+      info "Keeping the state directory of the installed service: $STATE_DIR"
     fi
     if [ -z "$PREFIX" ]; then
-      exec_line=$(sed -n 's/^ExecStart=//p' "$UNIT_FILE" | head -n 1)
-      if [ -n "$exec_line" ]; then
-        case $exec_line in
-          /*/helmcentral) PREFIX=${exec_line%/helmcentral} ;;
-          *) die "the installed service's ExecStart ($exec_line) is not a plain path ending in /helmcentral, so the install location cannot be read from it. Set HELMCENTRAL_PREFIX to the folder holding the binary." ;;
-        esac
-        info "Keeping the install directory of the installed service: $PREFIX"
-      fi
+      unit_line '^[[:space:]]*ExecStart[[:space:]]*=' ExecStart "HELMCENTRAL_PREFIX to the folder holding the binary"
+      case $LINE in
+        ExecStart=/*/helmcentral) PREFIX=${LINE#ExecStart=}; PREFIX=${PREFIX%/helmcentral} ;;
+        *) die "the installed service's ExecStart ($LINE) is not a plain path ending in /helmcentral, so the install location cannot be read from it. Set HELMCENTRAL_PREFIX to the folder holding the binary." ;;
+      esac
+      info "Keeping the install directory of the installed service: $PREFIX"
     fi
   fi
 
   PREFIX=$(strip_slashes "${PREFIX:-/usr/local/bin}")
   STATE_DIR=$(strip_slashes "${STATE_DIR:-/var/lib/helmcentral}")
 
+  [ "$GOOS" != linux ] || check_path_shape HELMCENTRAL_STATE_DIR "$STATE_DIR"
   if [ "$WITH_SERVICE" = yes ]; then
-    check_service_path HELMCENTRAL_PREFIX "$PREFIX"
-    check_service_path HELMCENTRAL_STATE_DIR "$STATE_DIR"
+    check_path_shape HELMCENTRAL_PREFIX "$PREFIX"
+    check_hidden HELMCENTRAL_PREFIX "$PREFIX"
+    check_hidden HELMCENTRAL_STATE_DIR "$STATE_DIR"
   fi
 }
 
@@ -166,6 +283,8 @@ get_privileges() {
     if command -v sudo >/dev/null 2>&1; then
       SUDO="sudo"
       info "Installing to $PREFIX and $STATE_DIR requires sudo."
+      # The checks below read a failing sudo as "not there", so prove it works.
+      sudo true || die "sudo did not work, so nothing was changed"
     else
       die "run as root, or install sudo"
     fi
@@ -263,27 +382,66 @@ install_binary() {
   $SUDO install -m 0755 "$TMP/helmcentral" "$PREFIX/helmcentral"
 }
 
-prepare_state() {
+# decide_service_user: who the service runs as, and how to get that user. It
+# changes nothing, so a later check can still stop the install first.
+decide_service_user() {
   SERVICE_USER=helmcentral
+  USER_ACTION=none
   if [ "$GOOS" = linux ]; then
-    if ! id "$SERVICE_USER" >/dev/null 2>&1; then
-      info "Creating system user '$SERVICE_USER'..."
-      if command -v useradd >/dev/null 2>&1; then
-        $SUDO useradd --system --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
-      elif command -v adduser >/dev/null 2>&1; then
-        $SUDO adduser -S -H -h "$STATE_DIR" -s /sbin/nologin "$SERVICE_USER"
-      else
-        warn "no useradd/adduser found; the service will run as root"
-        SERVICE_USER=root
-      fi
+    if id "$SERVICE_USER" >/dev/null 2>&1; then
+      USER_ACTION=none
+    elif command -v useradd >/dev/null 2>&1; then
+      USER_ACTION=useradd
+    elif command -v adduser >/dev/null 2>&1; then
+      USER_ACTION=adduser
+    else
+      warn "no useradd/adduser found; the service will run as root"
+      SERVICE_USER=root
     fi
   fi
+}
 
+# group_exists <name>
+group_exists() {
+  if command -v getent >/dev/null 2>&1; then
+    getent group "$1" >/dev/null 2>&1
+  else
+    grep -q "^$1:" /etc/group
+  fi
+}
+
+# create_service_user: makes the user decide_service_user chose, and its group.
+# The group is made whether or not the user is there, because the chown names
+# one, and the user joins it with --gid and -G since useradd --user-group fails
+# when the group exists.
+create_service_user() {
+  [ "$GOOS" = linux ] && [ "$SERVICE_USER" != root ] || return 0
+  if ! group_exists "$SERVICE_USER"; then
+    info "Creating group '$SERVICE_USER'..."
+    if command -v groupadd >/dev/null 2>&1; then
+      $SUDO groupadd --system "$SERVICE_USER"
+    else
+      $SUDO addgroup -S "$SERVICE_USER"
+    fi
+  fi
+  case $USER_ACTION in
+    useradd)
+      info "Creating system user '$SERVICE_USER'..."
+      $SUDO useradd --system --gid "$SERVICE_USER" --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
+      ;;
+    adduser)
+      info "Creating system user '$SERVICE_USER'..."
+      $SUDO adduser -S -D -H -G "$SERVICE_USER" -h "$STATE_DIR" -s /sbin/nologin "$SERVICE_USER"
+      ;;
+  esac
+}
+
+prepare_state() {
   info "Preparing state directory $STATE_DIR..."
   $SUDO mkdir -p "$STATE_DIR/data" "$STATE_DIR/cache" "$STATE_DIR/plugins"
 
   # Never clobber an existing config on upgrade.
-  if [ ! -f "$STATE_DIR/settings.yaml" ] && [ -f "$TMP/settings.example.yaml" ]; then
+  if ! $SUDO test -f "$STATE_DIR/settings.yaml" && [ -f "$TMP/settings.example.yaml" ]; then
     $SUDO cp "$TMP/settings.example.yaml" "$STATE_DIR/settings.yaml"
     info "Seeded $STATE_DIR/settings.yaml from the example."
   fi
@@ -322,6 +480,13 @@ render_unit() {
   done
 }
 
+not_running() {
+  warn "the service was installed but is not running."
+  echo "  Check:      journalctl -u helmcentral -n 50" >&2
+  exit 1
+}
+
+# install_service: installs the unit render_unit made, and restarts the service.
 install_service() {
   if [ "$WITH_SERVICE" != yes ]; then
     started=skipped
@@ -329,13 +494,16 @@ install_service() {
   fi
 
   info "Installing systemd unit..."
-  render_unit
   $SUDO mkdir -p "$UNIT_DIR"
   $SUDO install -m 0644 "$RENDERED" "$UNIT_FILE"
   $SUDO systemctl daemon-reload
   $SUDO systemctl enable helmcentral
+  # A unit that failed too often stays failed and refuses a restart until it
+  # is reset. Resetting a unit that was never loaded fails, which is expected
+  # and fine, so the result is ignored.
+  $SUDO systemctl reset-failed helmcentral 2>/dev/null || true
   # Restart, not start: on an upgrade the old binary is still running.
-  $SUDO systemctl restart helmcentral
+  $SUDO systemctl restart helmcentral || not_running
 
   # Give it a moment to fail fast on a broken state dir rather than reporting
   # success for a unit that is already restarting.
@@ -343,14 +511,22 @@ install_service() {
   if $SUDO systemctl is-active --quiet helmcentral; then
     started=yes
   else
-    warn "the service was installed but is not running."
-    echo "  Check:      journalctl -u helmcentral -n 50" >&2
-    exit 1
+    not_running
   fi
 }
 
+# service_port: the port systemd gives the service, drop-ins included.
+service_port() {
+  port=$($SUDO systemctl show -p Environment --value helmcentral | tr ' ' '\n' | sed -n 's/^"\{0,1\}PORT=\([0-9][0-9]*\)"\{0,1\}$/\1/p' | tail -n 1)
+  port=${port:-8080}
+}
+
 report() {
-  port="${PORT:-8080}"
+  if [ "$started" = yes ]; then
+    service_port
+  else
+    port="${PORT:-8080}"
+  fi
   host=$(hostname 2>/dev/null || echo localhost)
 
   echo
@@ -389,16 +565,32 @@ EOF
 main() {
   REPO="${HELMCENTRAL_REPO:-gterrill/helmcentral}"
 
+  # A normal user on Debian lacks these, and useradd lives there.
+  PATH=$PATH:/usr/sbin:/sbin
   check_tools
   detect_platform
   resolve_locations
+  decide_service_user
   get_privileges
+  check_state_dir
+  [ "$WITH_SERVICE" != yes ] || no_links HELMCENTRAL_PREFIX "$PREFIX" yes
+  check_unit
   resolve_version
 
+  TMP=""
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
   TMP=$(mktemp -d)
-  trap cleanup EXIT INT TERM
 
   download_and_verify
+  # Render and check the unit before anything is installed or created, so an
+  # archive with a bad unit changes nothing.
+  if [ "$WITH_SERVICE" = yes ]; then
+    render_unit
+  fi
+  create_service_user
   install_binary
   prepare_state
   install_service

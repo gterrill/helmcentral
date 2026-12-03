@@ -37,6 +37,23 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   switched off once. If the Off doesn't work, an alarm says the heater may still
   be on, and Helmcentral keeps trying, even across a restart, until the switch
   is off.
+- **The install script now stops if the service file, a drop-in or the state
+  folder is not what it expects.** Before it downloads anything, it stops if you
+  edited the `Environment`, `EnvironmentFile`, `User` or `Group` lines in
+  `/etc/systemd/system/helmcentral.service`, and it names each one. It replaces
+  the rest of the file, so move any other edits into a drop-in first. To change the port, put `[Service]` and `Environment=PORT=<port>`
+  in `/etc/systemd/system/helmcentral.service.d/override.conf`, put
+  `Environment=PORT=8080` back in the service file and run the script again.
+  Other `Environment` lines can move to a drop-in too, but put `User`, `Group`
+  and `SETTINGS_FILE` back as they were. A drop-in that sets
+  `ExecStart`, `User`, `Group`, `WorkingDirectory`, `EnvironmentFile`,
+  `HELMCENTRAL_STATE_DIR` or `SETTINGS_FILE`, or has an empty `Environment=`,
+  also stops it, so remove those lines. On Linux the state folder can be new,
+  empty, the one the installed service uses, or one that already holds `data`,
+  `cache` and `plugins` folders. Anything else stops it, so use a new folder such as
+  `/var/lib/helmcentral` or `/opt/helmcentral`. A state folder, or a program
+  folder when there's a service, that goes through a symbolic link is refused,
+  so give the real path.
 
 ### Added
 
@@ -102,15 +119,29 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - **Re-running the install script now starts the new version.** It used to
   leave the old program running until the next restart. The script now
-  restarts the service, so anchor watch and alarms pause for a few seconds, and
-  if the service isn't running afterwards it says so and stops with an error
-  instead of reporting a good install.
+  restarts the service, so anchor watch and alarms pause for a few seconds. It
+  clears a "failed" mark from an earlier crash first, so a unit that had
+  given up still restarts. If the service can't restart, or isn't running
+  afterwards, the script says so and stops with an error instead of reporting a
+  good install.
 - **The install script keeps a custom install and state location.** A location
   set with `HELMCENTRAL_PREFIX` or `HELMCENTRAL_STATE_DIR` now reaches the
   service, and a plain re-run reads the locations from the installed service
-  instead of switching to the defaults and an empty state folder. The script
-  refuses `/home`, `/root`, `/run/user`, `/tmp` and `/var/tmp`, which the
-  service can't see, before it changes anything.
+  instead of switching to the defaults and an empty state folder. If the
+  installed service's file doesn't show a location in the plain form the
+  script expects, it stops and asks you to set `HELMCENTRAL_STATE_DIR` or
+  `HELMCENTRAL_PREFIX` rather than guessing. The script refuses `/home`,
+  `/root`, `/run/user`, `/var/run/user`, `/tmp` and `/var/tmp`, which the
+  service can't see, before it changes anything. The report shows the port
+  the service really uses.
+- **The install script works on Alpine and checks the service's unit before
+  installing.** The service user now gets a group of its own, including when
+  the user already exists without one, so the state folder can be handed to
+  it. The script no longer prints a harmless error from clearing an old failed
+  mark. A release
+  archive with a damaged service unit is caught before anything is installed or
+  created. Pressing Ctrl+C, or a dropped connection, now stops the script and
+  cleans up after it.
 - **The install script checks the plugin bundle as well as the program.** It
   downloads and verifies both before installing either, and stops if the bundle
   is missing or doesn't match. Releases up to v0.70.0 never listed the bundle, so

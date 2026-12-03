@@ -33,9 +33,9 @@ anything, and it stops if either one doesn't match. Then it does four things:
 
 **Re-run it any time to upgrade.** Settings and data are left alone. The script
 restarts the service so the new version is the one running, which means anchor
-watch and alarms pause for a few seconds. If the service isn't running a couple
-of seconds after the restart, the script says so and stops with an error
-instead of reporting a good install.
+watch and alarms pause for a few seconds. If the service can't restart, or
+isn't running a couple of seconds after, the script says so. It then stops with
+an error instead of reporting a good install.
 
 Pin a version or change locations with `HELMCENTRAL_VERSION`,
 `HELMCENTRAL_PREFIX` and `HELMCENTRAL_STATE_DIR`. The service uses whatever
@@ -43,11 +43,38 @@ locations you choose. A later plain re-run, without those set, picks them up
 from the installed service, so it doesn't start a new empty install somewhere
 else. Set them again to move an install on purpose.
 
-The service can't see `/home`, `/root`, `/run/user`, `/tmp` or `/var/tmp`, so
-the script refuses those for either location, and anything under them, before
-it changes anything. Use a place such as `/opt` or `/var/lib` instead. The
-locations may use only letters, digits and `/ . _ -`. Without a service, such
-as on macOS, there are no such limits.
+If it can't read a location from the installed service in that plain form, it
+stops and tells you which variable to set, rather than guessing.
+
+The script writes the service file itself. It stops before downloading anything
+if you've edited the `Environment`, `EnvironmentFile`, `User` or `Group` lines,
+and it names each one. It replaces the rest of the file, so keep any other edits
+in a drop-in. To change the port,
+put `Environment=PORT=<port>` under `[Service]` in
+`/etc/systemd/system/helmcentral.service.d/override.conf`, put `PORT=8080` back
+in the service file, and run the script again. For any other line, restore it.
+Setting `HELMCENTRAL_STATE_DIR` is still the way to fix a broken state folder
+line.
+
+A drop-in file in `helmcentral.service.d` may set the port or anything else,
+except `ExecStart`, `User`, `Group`, `WorkingDirectory`, `EnvironmentFile`,
+`HELMCENTRAL_STATE_DIR`, `SETTINGS_FILE` and an empty `Environment=`. Those would override what the script installs, so it stops
+and names the file.
+
+The service can't see `/home`, `/root`, `/run/user`, `/var/run/user`, `/tmp` or
+`/var/tmp`, so the script refuses those for either location, and anything
+under them, before it changes anything. Use a place such as `/opt/helmcentral`
+or `/var/lib/helmcentral` instead. On Linux the state folder may use only letters, digits and `/ . _ -`,
+and so may the program's folder when there's a service. On macOS there are no
+such limits.
+
+On Linux the service's user takes ownership of everything in the state
+folder. So the script accepts `HELMCENTRAL_STATE_DIR` only if it doesn't exist
+yet, is an empty folder, is the folder the installed service already uses, or
+already holds `data`, `cache` and `plugins` folders. Anything else, including a
+file, stops the install. It also stops if the path goes through a symbolic
+link, and the same goes for the program's folder when there's a service. Give
+the state a new folder, such as `/var/lib/helmcentral` or `/opt/helmcentral`.
 
 The script runs on the 64-bit boards and on the 32-bit ARMv7 ones, which means
 a Pi 2 or later. It refuses the older ARMv6 boards (Pi 1, Pi Zero, Zero W and

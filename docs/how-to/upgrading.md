@@ -3,7 +3,8 @@
 Re-running `install.sh` upgrades in place and preserves your settings and data.
 It restarts the service, so the new version is the one running when it
 finishes, and anchor watch and alarms pause for a few seconds. It keeps the
-install and state locations you chose the first time. The notes below cover the releases that required manual steps.
+install and state locations you chose the first time. The notes below cover the
+releases that required manual steps.
 
 If you're installing fresh, none of this applies.
 
