@@ -2,6 +2,7 @@
 # Cases for gofmt-edited.sh: `sh scripts/hooks/gofmt-edited-test.sh`.
 set -u
 hook=$(dirname "$0")/gofmt-edited.sh
+root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
@@ -11,10 +12,17 @@ bad() {
 	fail=1
 }
 
-# A stand-in Helmcentral checkout: a git repo with scripts/gofmt-check.sh.
+# A stand-in Helmcentral checkout: a git repo with scripts/gofmt-check.sh, and
+# what the pinned gofmt needs: its helper and backend/go.mod.
+pin() {
+	mkdir -p "$1/scripts/lib"
+	cp "$root/scripts/lib/pinned-gofmt.sh" "$1/scripts/lib/"
+	cp "$root/backend/go.mod" "$1/backend/"
+}
 hc=$work/hc
 mkdir -p "$hc/scripts" "$hc/backend"
 : >"$hc/scripts/gofmt-check.sh"
+pin "$hc"
 git -C "$hc" init -q
 b=$hc/backend
 
@@ -58,6 +66,7 @@ cmp -s "$b/third_party/lib/v.go" "$work/v.before" || bad "third_party file was f
 vt=$work/third_party/hc
 mkdir -p "$vt/scripts" "$vt/backend"
 : >"$vt/scripts/gofmt-check.sh"
+pin "$vt"
 git -C "$vt" init -q
 printf 'package x\nfunc  F( ) {\nreturn\n}\n' >"$vt/backend/u.go"
 run_path "$vt/backend/u.go"
