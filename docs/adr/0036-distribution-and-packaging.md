@@ -197,36 +197,81 @@ including a missing line, stops the install and names the variable to set, so
 no default is guessed.
 
 **Hand-edited units and drop-ins.** Before any download, the installer
-checks the lines that decide where and as whom the service runs: every uncommented `Environment=` line is
-`PORT=8080`, `HELMCENTRAL_STATE_DIR=<its value>` or `SETTINGS_FILE=<that value>/settings.yaml`,
-`User=` and `Group=` name `helmcentral` or `root`, and `EnvironmentFile=`
-is absent. Otherwise the installer names the lines and stops. It replaces the
+checks the lines that decide where and as whom the service runs. Each
+uncommented `Environment=` line must be `PORT=8080`, `HELMCENTRAL_STATE_DIR=<its
+value>` or `SETTINGS_FILE=<that value>/settings.yaml`. `User=` and `Group=`
+must name the user this run would use, and `EnvironmentFile=` must be absent. A
+line that ends in a backslash never matches, because it carries on into the
+next one. Otherwise the installer names the lines and stops. It replaces the
 rest of the unit, so other edits belong in a drop-in. A port belongs in a
-`helmcentral.service.d` drop-in, and the report shows that port, or 8080. An
-explicit `HELMCENTRAL_STATE_DIR` skips only the state and settings comparison,
-so a broken state line can be fixed. A drop-in that sets `ExecStart`, `User`,
+`helmcentral.service.d` drop-in, and the report shows that port, or 8080.
+
+A user mismatch is not a hand edit, and gets its own message with a way out:
+delete the unit and run again with both locations set. Two cases qualify. One
+is root where this run would use `helmcentral`, left by an earlier root
+fallback. The other is `helmcentral` where this run falls back to root, which
+v0.70.0 wrote whether or not the user could exist (the service could never
+start). The second message also offers creating the user. An unmodified root
+fallback re-runs untouched.
+
+An explicit `HELMCENTRAL_STATE_DIR` skips a state line that holds that one
+assignment (blanks around it, quotes and trailing blanks allowed) and a
+settings line that holds one assignment naming the old or the new state dir's
+`settings.yaml`, so a broken state line can be fixed. A line with a second
+assignment, or a settings file elsewhere, stops the install. The old state dir
+comes from the one `Environment=` line that names it, read the same way.
+
+The installer proves `sudo` before anything else, lists the unit folder through
+it (a folder that is not there holds nothing), and reads the unit and the
+drop-ins the same way. It dies when one exists and cannot be listed or read,
+rather than treating it as clean. A unit that exists by name but links to
+`/dev/null` is masked, so the installer stops and tells the operator to run
+`systemctl unmask helmcentral`. A dangling link or a unit that is not a regular
+file stops it too, named. A link to a real unit file reads as before. Drop-ins
+follow systemd: names starting with a dot, and entries that `test -f` says are
+not regular files, are skipped. A drop-in that sets `ExecStart`, `User`,
 `Group`, `WorkingDirectory`, `EnvironmentFile`, `HELMCENTRAL_STATE_DIR` or
-`SETTINGS_FILE`, or clears `Environment=`, also stops the install, because it would override the rendered unit. Everything else
-in a drop-in stays.
+`SETTINGS_FILE`, or clears `Environment=`, also stops the install, because it
+would override the rendered unit. Everything else in a drop-in stays.
 
 **Paths.** Because the unit sets `ProtectHome` and `PrivateTmp`, a service
 install refuses `/home`, `/root`, `/run/user`, `/var/run/user`, `/tmp`,
-`/var/tmp` and anything beneath them. On Linux the state dir, and the prefix
-when a service is installed, must be absolute, use only `A-Za-z0-9/._-` and
-contain no `//`, `.` or `..` parts. macOS has no limits.
+`/var/tmp`, `/var/home` and `/var/roothome` (Silverblue's real home folders)
+and anything beneath them. On Linux the state dir, and the prefix when a service
+is installed, must use only `A-Za-z0-9/._-` and contain no `//`, `.` or `..`
+parts, and the prefix must be absolute whether or not there is a service. macOS
+has no limits.
 
 **Ownership of the state dir.** The installer runs `chown -R` on the state dir
 for the service user, on every Linux install. A denylist of shared folders was
 tried and dropped, since it could never name every shared folder. Instead,
 before any download, the state dir must be absent, an empty folder, the folder
 the installed unit names, or a folder holding `data`, `cache` and `plugins`
-together. Anything else, a file included, stops the install and suggests
-`/var/lib/helmcentral` or `/opt/helmcentral`. An empty shared folder such as
+together, or a restored backup (a `data` folder holding `helmcentral.sqlite`
+or `secrets.key`). A folder holding only `lost+found` counts as empty. These
+markers are the only widening. Anything else, a file included, stops the
+install and suggests `/var/lib/helmcentral` or `/opt/helmcentral`, leaving out
+the one just refused. An empty shared folder such as
 `/srv` passes, which is accepted. The installer looks through `sudo`, so a
-private folder is seen. It also refuses a path with a symbolic link in any
-existing part, for the state dir always and for the prefix when a service is
-installed, except the top-level `/bin`, `/sbin` and `/lib*` links that distros
-use. The prefix is never chowned and has no content rule.
+private folder is seen. It also refuses a state dir with a symbolic link in any
+existing part, always.
+
+The prefix is never chowned and has no content rule, but its real location
+matters. When a service is installed, or the service user is not root, the
+installer finds the nearest existing part of the prefix, resolves it with
+`sudo readlink -f`, and appends the rest as `REAL_PREFIX`. It stops when that
+resolution fails or comes back empty, when a link leads nowhere, and when the
+path has `.` or `..` parts. A link list was tried and dropped: no list of
+allowed links can be right for every distribution, while the real location
+always is. `/usr/local` pointing to `/var/usrlocal` on Silverblue and CoreOS
+needs no special case. With a service, the installer checks `REAL_PREFIX`
+against the hidden folders and the characters a unit may hold. Whatever the service, when the service user is not
+root, `REAL_PREFIX` cannot be the state dir or inside it, because the chown
+would give the service user its own program. The state dir is link-free, so
+that comparison is exact, and it runs before the download. A state dir inside
+the program folder is fine, except at or under the program file itself. From
+then on the prefix is `REAL_PREFIX`: `ExecStart` and the binary install use it,
+so neither runs through a link the service user could change.
 
 **Order.** The installer decides the service user (existing, `useradd`,
 `adduser` or root) before it downloads, renders and checks the unit before

@@ -24,6 +24,7 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   let unsafe text slip past the library's own check on the HTML it shows.
 
 ## [0.71.0] - 2026-12-03
+## [0.71.0] - 2026-12-04
 
 ### Breaking
 
@@ -50,22 +51,42 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   be on, and Helmcentral keeps trying, even across a restart, until the switch
   is off.
 - **The install script now stops if the service file, a drop-in or the state
-  folder is not what it expects.** Before it downloads anything, it stops if you
-  edited the `Environment`, `EnvironmentFile`, `User` or `Group` lines in
-  `/etc/systemd/system/helmcentral.service`, and it names each one. It replaces
-  the rest of the file, so move any other edits into a drop-in first. To change the port, put `[Service]` and `Environment=PORT=<port>`
-  in `/etc/systemd/system/helmcentral.service.d/override.conf`, put
-  `Environment=PORT=8080` back in the service file and run the script again.
-  Other `Environment` lines can move to a drop-in too, but put `User`, `Group`
-  and `SETTINGS_FILE` back as they were. A drop-in that sets
-  `ExecStart`, `User`, `Group`, `WorkingDirectory`, `EnvironmentFile`,
-  `HELMCENTRAL_STATE_DIR` or `SETTINGS_FILE`, or has an empty `Environment=`,
-  also stops it, so remove those lines. On Linux the state folder can be new,
-  empty, the one the installed service uses, or one that already holds `data`,
-  `cache` and `plugins` folders. Anything else stops it, so use a new folder such as
-  `/var/lib/helmcentral` or `/opt/helmcentral`. A state folder, or a program
-  folder when there's a service, that goes through a symbolic link is refused,
-  so give the real path.
+  folder is not what it expects.** It stops before it downloads anything, and
+  the message names the line or folder. It replaces the rest of the service
+  file, so what you may need to do is:
+  - If you edited `Environment`, `EnvironmentFile`, `User` or `Group` lines
+    in `/etc/systemd/system/helmcentral.service`, put `User`, `Group` and
+    `SETTINGS_FILE` back as they were, and remove any `EnvironmentFile`, since
+    the file the script writes has none. Move other
+    `Environment` lines into a drop-in. To change the port, put
+    `Environment=PORT=<port>` under `[Service]` in
+    `helmcentral.service.d/override.conf` and put `Environment=PORT=8080` back
+    in the service file.
+  - Remove `ExecStart`, `User`, `Group`, `WorkingDirectory`,
+    `EnvironmentFile`, `HELMCENTRAL_STATE_DIR` and `SETTINGS_FILE` settings,
+    and an empty `Environment=`, from any drop-in.
+  - If the service file runs as `root` and this machine can now create the
+    `helmcentral` user, the script stops. If it runs as `helmcentral` on a
+    machine with no `useradd` or `adduser`, as v0.70.0 wrote it there, the
+    script stops too. Either way the message says what to do: delete the file
+    and run the script again with `HELMCENTRAL_PREFIX` and
+    `HELMCENTRAL_STATE_DIR` set, or create the user.
+  - On Linux the state folder must be new, empty, the one the installed service
+    uses, or already Helmcentral's, including a restored backup. Anything else
+    stops the script, so use a folder such as `/var/lib/helmcentral`.
+  - The program's folder can't be the state folder or inside it. The script
+    works out where the folder really is, so a link doesn't get round this. If
+    your install is laid out that way, run the script with `HELMCENTRAL_PREFIX`
+    set to another folder, such as `/usr/local/bin`. The state folder may be
+    inside the program's folder, but not at the program file itself.
+  - On Linux, `HELMCENTRAL_PREFIX` must be a full path starting with `/`.
+  - The state folder may go through no symbolic link, so give its real path.
+    The program's folder may go through links, as `/usr/local` does on Fedora
+    Silverblue, as long as it really sits somewhere the service can use.
+  - If the service is masked (`systemctl mask`), the script stops and tells you
+    to run `systemctl unmask helmcentral` and then run it again.
+
+  [Installing Helmcentral](docs/how-to/install.md) has the details.
 
 ### Added
 
@@ -149,11 +170,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 - **The install script works on Alpine and checks the service's unit before
   installing.** The service user now gets a group of its own, including when
   the user already exists without one, so the state folder can be handed to
-  it. The script no longer prints a harmless error from clearing an old failed
-  mark. A release
-  archive with a damaged service unit is caught before anything is installed or
-  created. Pressing Ctrl+C, or a dropped connection, now stops the script and
-  cleans up after it.
+  it. A release archive with a damaged service unit is caught before anything
+  is installed or created. Pressing Ctrl+C, or a dropped connection, now stops
+  the script and cleans up after it.
 - **The install script checks the plugin bundle as well as the program.** It
   downloads and verifies both before installing either, and stops if the bundle
   is missing or doesn't match. Releases up to v0.70.0 never listed the bundle, so
