@@ -10,7 +10,7 @@ import { useHotWaterSettingsFormContext } from '@/components/settings/hot-water-
  * page's own Save bar.
  */
 export function HotWaterSection() {
-  const { draft, update, errors, serverErrors, loadError } = useHotWaterSettingsFormContext()
+  const { draft, setup, update, errors, serverErrors, loadError, saving } = useHotWaterSettingsFormContext()
 
   return (
     <SettingsLayout title="Hot water">
@@ -22,7 +22,7 @@ export function HotWaterSection() {
         {draft === null && !loadError && (
           <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Loading…</p>
         )}
-        {draft !== null && <HotWaterSetupForm draft={draft} onChange={update} errors={errors} serverErrors={serverErrors} />}
+        {draft !== null && <HotWaterSetupForm draft={draft} onChange={update} errors={errors} serverErrors={serverErrors} readOnly={saving} savedSetup={setup} />}
       </FormSection>
     </SettingsLayout>
   )

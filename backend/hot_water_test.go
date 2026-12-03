@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,11 +34,20 @@ type hwRig struct {
 	followPut bool // the relay takes the value of each write
 	gate      chan struct{}
 	now       time.Time
+	// clock is now as the controller's goroutines read it. Set it with setNow.
+	clock atomic.Int64
+}
+
+// setNow moves the rig's clock, and the controller's with it.
+func (r *hwRig) setNow(t time.Time) {
+	r.now = t
+	r.clock.Store(t.UnixNano())
 }
 
 func newHWRig(t *testing.T) *hwRig {
 	t.Helper()
-	r := &hwRig{t: t, followPut: true, now: hwNoon, samples: map[string]telemetrySample{}}
+	r := &hwRig{t: t, followPut: true, samples: map[string]telemetrySample{}}
+	r.setNow(hwNoon)
 	r.wiring = hwWiring{RelayPath: hwTestRelay, ShorePath: hwTestShore, ShoreLabel: "The shore charger", SocPath: hwTestSoc}
 	r.setRelay(false)
 	r.setStage(hwTestShore, "off")
@@ -45,6 +55,7 @@ func newHWRig(t *testing.T) *hwRig {
 	store := newTestHotWaterStore(t)
 	r.c = &hotWaterController{
 		store:        store,
+		now:          func() time.Time { return time.Unix(0, r.clock.Load()).UTC() },
 		read:         func() telemetryReader { return fakeTelemetry{Samples: r.copySamples()} },
 		wiring:       func() (hwWiring, error) { return r.wiring, nil },
 		writable:     func(string) (bool, error) { return true, nil },
@@ -113,7 +124,7 @@ func (r *hwRig) putCount() int {
 
 // tick moves the clock a second and runs one pass, returning its alarm events.
 func (r *hwRig) tick() []alarmEvent {
-	r.now = r.now.Add(time.Second)
+	r.setNow(r.now.Add(time.Second))
 	events := r.c.tick(r.now)
 	r.c.wg.Wait()
 	return events
@@ -504,9 +515,9 @@ func TestSlowFailedWriteNotCountedTwice(t *testing.T) {
 	r.setStage(hwTestShore, "bulk")
 	r.gate = make(chan struct{})
 	r.putErr = errors.New("dial tcp: i/o timeout")
-	r.now = r.now.Add(time.Second)
+	r.setNow(r.now.Add(time.Second))
 	r.c.tick(r.now) // the write goes out and hangs
-	r.now = r.now.Add(hotWaterEchoTimeout + time.Second)
+	r.setNow(r.now.Add(hotWaterEchoTimeout + time.Second))
 	r.c.tick(r.now) // the echo timeout counts it once
 	close(r.gate)
 	r.c.wg.Wait() // the slow failure arrives

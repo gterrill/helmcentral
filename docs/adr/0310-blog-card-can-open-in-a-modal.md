@@ -59,14 +59,31 @@ key handler listens on the whole page.
 
 ## When it can't run
 
-A map that fails to start (no WebGL, say), or a MapLibre script that fails to
-load or fails its integrity check, shows the card's usual map error in the
-dialog and logs the cause. A reader who closes the dialog while the script is
-still loading gets no map until the next open, which builds it and plays. A
-MapLibre script already on the page that finished without defining the library
-fails at once rather than leaving the dialog loading. A stylesheet that fails
-is logged and named in the card's notice, and the map still plays. The setup runs once: a later press opens the
-dialog on the same message rather than stacking another map.
+The dialog shows the card's usual map error and logs the cause when the map
+fails to start (no WebGL, say), when the card's data is unreadable, and when
+the MapLibre script loads without defining the library. Those would fail the
+same way again, so the setup runs once and a later press reopens the dialog on
+the same message rather than stacking another map. The same holds for a
+MapLibre script already on the page that finished without defining the library,
+which fails at once rather than leaving the dialog loading.
+
+A script that cannot be fetched is different, because the network may come
+back. A failed script leaves the page, and the next press asks for it again,
+clearing the error and showing "Loading the map" with the button back. Every
+launcher on the page can retry, and launchers pressed together share the one
+new request. A failure that lands while the dialog is closed is retried on the
+next open the same way.
+
+A reader who closes the dialog while the script is still loading, or reopens it,
+causes no second load and no second map. The load that is in flight builds
+the map for whichever open finds it done; if the dialog is shut by then, the
+next open builds it and plays.
+
+A stylesheet that fails is logged and named in the card's notice, and the map
+still plays. The failed stylesheet also leaves the page, so a retried load asks for it again.
+That holds when the page already has MapLibre too: the press still adds the
+stylesheet if the page lacks this card's address, and a failure there shows the
+same notice.
 
 ## What leaves the boat
 

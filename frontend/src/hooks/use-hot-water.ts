@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { equipmentChanged } from '@/hooks/use-inventory'
 import { apiRequest, invalidateQueries, setQueryData, useApiQuery } from '@/lib/api-query'
 import type { HotWaterSetup, HotWaterSetupView, HotWaterStatus } from '@/lib/hot-water'
 import { useSelection } from '@/lib/selection'
@@ -122,14 +123,24 @@ export function useHotWater(enabled = true) {
 
 // ── settings ─────────────────────────────────────────────────────────────────
 
-/** Saves the whole setup or none of it; the server checks everything before it writes. */
-export async function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterSetupView> {
-  const saved = await apiRequest<HotWaterSetupView>(SETUP_PATH, { method: 'PUT', json: setup })
+/**
+ * One write of the setup, wherever it comes from. It may have made the heater's
+ * equipment item, so the readers of equipment, the setup steps and discovery
+ * read again, as after any equipment write.
+ */
+async function putSetup(body: Partial<HotWaterSetup>): Promise<HotWaterSetupView> {
+  const saved = await apiRequest<HotWaterSetupView>(SETUP_PATH, { method: 'PUT', json: body })
   setQueryData<HotWaterSetupView>([SETUP_PATH], saved)
   // The tile's status follows the setup: read it now, so a tile that said
   // "Not set up" leaves that state without waiting for the next poll.
   void invalidateQueries([STATUS_PATH])
+  equipmentChanged()
   return saved
+}
+
+/** Saves the whole setup or none of it; the server checks everything before it writes. */
+export function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterSetupView> {
+  return putSetup(setup)
 }
 
 /**
@@ -138,13 +149,8 @@ export async function saveHotWaterSetup(setup: HotWaterSetup): Promise<HotWaterS
  * the "accepts commands" check are the same. Everything else in the setup is
  * kept as saved.
  */
-export async function makeHeaterFromSwitch(source: string): Promise<HotWaterSetupView> {
-  const saved = await apiRequest<HotWaterSetupView>(SETUP_PATH, { method: 'PUT', json: { hot_water_heater_source: source } })
-  setQueryData<HotWaterSetupView>([SETUP_PATH], saved)
-  void invalidateQueries([STATUS_PATH])
-  void invalidateQueries(['/api/inventory/equipment'])
-  void invalidateQueries(['/api/setup/status'])
-  return saved
+export function makeHeaterFromSwitch(source: string): Promise<HotWaterSetupView> {
+  return putSetup({ hot_water_heater_source: source })
 }
 
 /** The setup the server holds; read tier, so a sign-in that can't change it still sees it. */

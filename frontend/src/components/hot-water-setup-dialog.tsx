@@ -20,13 +20,11 @@ interface HotWaterSetupDialogProps {
 }
 
 function SetupBody({ canAdmin, onClose }: { canAdmin: boolean; onClose: () => void }) {
-  const { draft, update, errors, serverErrors, loadError, dirty, save, reset } = useHotWaterSettingsFormContext()
-  const [saving, setSaving] = useState(false)
+  const { draft, setup, update, errors, serverErrors, loadError, dirty, save, reset, saving } = useHotWaterSettingsFormContext()
   const [saveError, setSaveError] = useState<string | null>(null)
   const invalid = Object.keys(errors).length > 0
 
   const onSave = async () => {
-    setSaving(true)
     setSaveError(null)
     try {
       await save()
@@ -35,8 +33,6 @@ function SetupBody({ canAdmin, onClose }: { canAdmin: boolean; onClose: () => vo
       // A refusal that names a field shows under it; the line here says it too,
       // so a field scrolled out of sight is still explained.
       setSaveError(err instanceof Error ? err.message : 'Could not save the hot water setup.')
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -52,7 +48,7 @@ function SetupBody({ canAdmin, onClose }: { canAdmin: boolean; onClose: () => vo
       {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
       {draft === null && !loadError && <p className="text-sm text-muted-foreground">Loading…</p>}
       {draft !== null && (
-        <HotWaterSetupForm draft={draft} onChange={update} errors={errors} serverErrors={serverErrors} readOnly={!canAdmin || saving} />
+        <HotWaterSetupForm draft={draft} onChange={update} errors={errors} serverErrors={serverErrors} readOnly={!canAdmin || saving} savedSetup={setup} />
       )}
 
       <DialogFooter>

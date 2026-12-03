@@ -16,8 +16,10 @@ vi.mock('@/hooks/use-inventory', async (importOriginal) => ({
   useEquipment: () => ({ items: equipment }),
   createEquipment: (input: unknown) => createEquipmentMock(input),
 }))
+// The form reads no setup of its own: a second read per mount would hand the
+// provider a new object and reset the draft. Any call here fails the test.
 vi.mock('@/hooks/use-hot-water', () => ({
-  useHotWaterSetup: () => ({ setup: savedView, error: null }),
+  useHotWaterSetup: () => { throw new Error('the form must take the saved setup from its caller') },
 }))
 
 const row = (source: string, instance: string, metrics: { label: string; text: string }[], extra: Record<string, unknown> = {}) => ({
@@ -59,7 +61,7 @@ let latest: HotWaterSetupDraft
 function Harness({ setup = base, readOnly = false }: { setup?: HotWaterSetup; readOnly?: boolean }) {
   const [draft, setDraft] = useState(() => toSetupDraft(setup))
   latest = draft
-  return <HotWaterSetupForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} errors={{}} readOnly={readOnly} />
+  return <HotWaterSetupForm draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} errors={{}} readOnly={readOnly} savedSetup={savedView} />
 }
 
 function HarnessWithError({ field, message }: { field: 'hot_water_heater_source'; message: string }) {

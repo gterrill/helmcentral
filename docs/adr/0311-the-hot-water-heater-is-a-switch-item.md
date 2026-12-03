@@ -80,23 +80,71 @@ therefore leaves no item behind. The operator can rename the item in Inventory.
 
 **The switch is switched off when it is let go.** The old stored path, a deleted
 heater item, and a heater given another switch all leave a relay that may be on.
-When the controller's wiring loses its relay or changes it, and the relay was
-last read On or last commanded On, the controller commands the old relay Off
-before dropping it, and says so in the heater's log. On the first tick after an
-upgrade the wiring has no heater, so the controller uses the ignored
-`hot_water_relay` path for that one command, when its saved state says the last
-command was On.
+When the controller's wiring loses its relay or changes it, the controller
+commands the old relay Off before dropping it, and says so in the heater's log.
+It does so whatever the relay reads, because the reading may be stale, an On
+may be in flight or given up on and yet land, or the relay may be unreadable.
+The cost is one needless Off to a relay that was already off.
+
+On the first tick after an upgrade the wiring has no heater, so the controller
+uses the ignored `hot_water_relay` path for that one command. It sends it when
+the saved state says the heater was on: the last command was On, or someone
+switched the heater on at its own switch, whatever its timer says now. It
+never reads the old relay, which the operator may have given another use. The
+saved state is cleared and stored in the same tick, so the next start does
+not switch a relay off again.
 
 The path goes into the hot water store as pending-off before anything is sent
-(`hot_water_pending_off`). Each tick the controller sends Off again to every
-pending switch, one try in flight per switch, until one of three things
-happens: the Off succeeds, the switch reads Off, or the operator chooses that
-switch as the heater again. Then the path leaves the store. A failure is logged
-when its reason changes, not on every tick. While a switch is pending after a
-failure, a "Hot Water Heater May Still Be On" alarm names it. After a restart
-every pending switch counts as failed, so the alarm is raised again at once and
-the retries go on. The one gap left is the second or so between the heater being
-let go and the next tick noticing; a restart in that window loses the path.
+(`hot_water_pending_off`). SignalK answers 202 to a command it has only
+accepted, so an accepted Off is not a confirmed one. The controller keeps the
+path pending and follows the switch. The path leaves the store when an Off has
+been accepted since it was queued and the switch reads Off now, or when the
+operator chooses it as the heater again. A reading of Off alone is not enough:
+it may be older than an On that has yet to land. A switch that has not read Off
+within the echo timeout of an accepted Off, or that can't be read at all,
+counts as failed, as does a refused or failed Off. A failure is logged when its
+reason changes.
+
+A "Hot Water Heater May Still Be On" alarm names a switch while a try on it has
+failed and it does not read Off now; a switch that can't be read counts as not
+off. A failed try on a switch that reads Off keeps retrying quietly, with no
+alarm. There is no dismiss and no giving up.
+
+Each pending switch backs off on its own, as a failed heater write does: 30
+seconds after the first failure, doubling to ten minutes. The first try is at
+once, after a restart too, and a switch has no second Off while an earlier one
+is awaited. Tries to different switches overlap. After a restart every pending
+switch counts as failed and none as accepted, so an Off goes out again first,
+and the alarm rises at once only for a switch that does not read Off.
+
+An On that lands after its switch stopped being the heater's is not written
+into the new switch's record. No Off is sent to a switch while a write to it is
+still out, and no On is sent to a switch while an Off to it is still out, so
+the two never race. Letting a switch go also forgets what the rules last saw of
+it, so choosing it again is not read as a hand on the switch. Each time a switch
+is let go it gets a fresh pending record, so an Off accepted in an earlier spell
+(the heater moved away, came back, and moved away again) does not count.
+
+A command of ours may land after we have stopped waiting for it. The controller
+keeps the last command it sent to each switch, with its time, and refreshes the
+time when the answer comes back. A refused command is forgotten, because a
+refusal is definite. When a switch becomes the heater's, and when an answer
+comes back for a switch that is already the heater's with nothing waiting on
+it, a command from the last ten minutes that the switch does not already read
+is kept as a late write. The switch then following it is that command, not a
+hand on the switch. This covers an On that was out while the heater moved away
+and back, and an Off that timed out, or was accepted more than 30 seconds
+earlier, before its switch was chosen again. A command older than ten minutes,
+or one that was refused, is not kept, so a flip after that is an outside switch.
+A write the rules send next asks for the same thing as the late one, so its own
+pending covers both.
+
+The switch the heater ran on is stored with the rest of its state. At the first
+tick after a restart, a stored switch that is no longer the heater's, because the
+wiring changed while the program was stopped, is let go of like one changed
+while running. A heater cleared while running stores no switch, so a later
+restart sends nothing. If the pending Off can't be stored, nothing is sent and
+nothing changes: the next tick tries again, and the failure is logged once.
 
 **A save that changes the heater's switch checks the new switch.** Choosing an
 item, editing the heater item's source, and an ADR 0220 swap or move all give the

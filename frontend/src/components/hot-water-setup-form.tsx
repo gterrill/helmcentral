@@ -1,7 +1,6 @@
 import { ChoiceList } from '@/components/patterns'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useHotWaterSetup } from '@/hooks/use-hot-water'
 import { useEquipment } from '@/hooks/use-inventory'
 import { useSignalKPaths } from '@/hooks/use-signalk-paths'
 import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
@@ -12,6 +11,7 @@ import {
   switchSourceOfStatePath,
   type HotWaterSetupDraft,
   type HotWaterSetupField,
+  type HotWaterSetupView,
 } from '@/lib/hot-water'
 import { discoveryRows, notReportingText } from '@/lib/vessel-settings'
 import { selectTimeZone } from '@/lib/vessel-time'
@@ -28,6 +28,8 @@ interface HotWaterSetupFormProps {
   serverErrors?: Partial<Record<HotWaterSetupField, string>>
   /** Shows the values and changes nothing. */
   readOnly?: boolean
+  /** The setup the server holds, from the provider that owns the draft: names a saved heater whose item is not in the list. */
+  savedSetup?: HotWaterSetupView | null
 }
 
 /**
@@ -36,7 +38,7 @@ interface HotWaterSetupFormProps {
  * rules. Settings > Hot water and the Hot Water tile's Set up dialog both
  * render it over the same draft (ADR 0309).
  */
-export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, readOnly = false }: HotWaterSetupFormProps) {
+export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, readOnly = false, savedSetup = null }: HotWaterSetupFormProps) {
   const { discovery } = useVesselDiscovery()
   const { paths: livePaths, loading: pathsLoading, error: pathsError } = useSignalKPaths(true)
   const timeZone = useVesselStateSelector(selectTimeZone)
@@ -48,7 +50,6 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // nothing behind. Whether the switch takes commands is not in the live paths,
   // so SignalK is asked when the choice is saved, and its refusal shows here.
   const { items } = useEquipment({})
-  const { setup } = useHotWaterSetup()
   const switchItems = items
     .filter((item) => item.source_kind === 'switch')
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -67,8 +68,8 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   const chosenItem = switchItems.find((item) => item.id === draft.hot_water_heater)
   // A saved heater whose item isn't in the list (still loading, or one that lost its switch) stays visible.
   const heaterMissing = draft.hot_water_heater !== '' && chosenItem === undefined
-  const heaterMissingLabel = setup !== null && setup.hot_water_heater === draft.hot_water_heater && setup.heater_name !== ''
-    ? `${setup.heater_name} · ${setup.heater_source}`
+  const heaterMissingLabel = savedSetup !== null && savedSetup.hot_water_heater === draft.hot_water_heater && savedSetup.heater_name !== ''
+    ? `${savedSetup.heater_name} · ${savedSetup.heater_source}`
     : 'Item no longer assigned'
   const heaterError = errorOf('hot_water_heater') ?? errorOf('hot_water_heater_source')
 

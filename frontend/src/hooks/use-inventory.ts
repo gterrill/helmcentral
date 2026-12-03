@@ -308,7 +308,7 @@ function equipmentListsChanged() {
 }
 
 // An item's own fields (profile, status) decide which maintenance jobs it has.
-function equipmentChanged() {
+export function equipmentChanged() {
   invalidateQueries([EQUIPMENT])
   // Storing an item hides its jobs and services; its profile decides the rest.
   invalidateJobsAndServices()
