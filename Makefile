@@ -51,22 +51,17 @@ workflow-lint:
 #
 # frontend/node_modules is 453MB and is not tracked, so a fresh worktree would
 # need its own `npm ci` before vitest or tsc would run at all. It gets a
-# symlink to this checkout's copy instead, which is correct as long as the
-# branch does not change frontend/package-lock.json, and makes the worktree
-# usable a second after it is created rather than a few minutes. This
-# checkout's copy lags whenever origin/main has changed a dependency since its
-# last install, so the target checks the link against the worktree's lockfile
-# (`make check-frontend-deps`) and, on a mismatch, swaps it for the worktree's
-# own `npm ci`. If that install fails (no network), the worktree is left with
-# no node_modules and the target fails. Ship's test step runs the check again,
-# for a branch that has merged origin/main since. frontend's .gitignore lists
-# node_modules without a trailing slash so this link is
-# ignored; a slash there matches directories only and leaves it untracked.
-#
-# That symlink points at shared state: `npm install` run inside the worktree
-# writes into THIS checkout's node_modules, for every session using it. If the
-# branch does change dependencies, replace the link with a real install
-# (rm frontend/node_modules && npm ci) in the worktree before touching them.
+# copy-on-write clone of this checkout's copy instead: about ten seconds and a
+# few MB of disk, and an install in one worktree cannot change another's. Before
+# 2026-12-04 it was a link, and `npm ci` through one emptied this checkout's
+# copy; worktrees made earlier still have the link, so run `rm
+# frontend/node_modules` there before any npm install. This checkout's copy lags
+# whenever origin/main has changed a dependency since its last install, so the
+# target checks the clone against the worktree's lockfile (`make
+# check-frontend-deps`) and, on a mismatch, runs `npm ci` in the worktree. If
+# that install fails (no network), the worktree is left with no node_modules and
+# the target fails. Ship's test step runs the check again, for a branch that has
+# merged origin/main since.
 #
 # The dev stack is not duplicated. docker-compose.dev.yml binds fixed host
 # ports (8080, 5173, 8090, 5174), so only one checkout can run it; a worktree
@@ -82,10 +77,10 @@ worktree:
 	@# One worktree at a time: parallel runs collide on .git/config and skip steps.
 	@sh scripts/worktree.sh "$(NAME)" "$(CURDIR)" "$(STACK_ON)"
 	@cd "../$(notdir $(CURDIR))-$(NAME)/frontend" && if node "$(CURDIR)/scripts/check-frontend-deps.mjs" .; then \
-		echo "worktree: ../$(notdir $(CURDIR))-$(NAME)  (branch $(NAME), node_modules symlinked)"; \
+		echo "worktree: ../$(notdir $(CURDIR))-$(NAME)  (branch $(NAME), node_modules cloned)"; \
 	else \
-		echo "worktree: running npm ci in the worktree instead of using the link"; \
-		rm node_modules; \
+		echo "worktree: running npm ci in the worktree"; \
+		rm -rf node_modules; \
 		npm ci || { rm -rf node_modules; \
 			echo "worktree: npm ci failed, so the worktree has no node_modules. Run npm ci in its frontend once it can reach the registry."; exit 1; }; \
 	fi

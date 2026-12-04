@@ -96,7 +96,7 @@ for branch in $(git for-each-ref --format='%(refname:short)' refs/heads); do
 
   echo "$branch (merged)"
   if [ -n "$wt" ]; then
-    # The node_modules link points at this checkout's real install. Remove the
+    # An older worktree's node_modules link points at this checkout's real install. Remove the
     # link itself, never its target, before git removes the directory.
     [ -L "$wt/frontend/node_modules" ] && run rm "$wt/frontend/node_modules"
     run git worktree remove "$wt"

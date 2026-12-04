@@ -20,10 +20,31 @@ dir=../$(basename "$main")-$name
 git fetch origin
 git worktree add --no-track -b "$name" "$dir" "origin/${stack_on:-main}"
 git -C "$dir" config core.hooksPath .githooks
-ln -s "$main/frontend/node_modules" "$dir/frontend/node_modules"
 if [ -n "$stack_on" ]; then
 	mark=$(git rev-parse "origin/$stack_on")
 	git config "branch.$name.stackedon" "$stack_on"
 	git config "branch.$name.basemark" "$mark"
 	echo "stacked on $stack_on at $(git rev-parse --short "$mark")"
+fi
+
+# A copy-on-write clone, so an install here cannot change the main checkout's.
+# npm's record of an install (.package-lock.json) is missing while one runs and
+# new after it, so a clone taken during one is thrown away. The clone is moved
+# into place only when whole, without Vite's and tsc's caches. Without one, `make
+# worktree` runs npm ci.
+src=$main/frontend/node_modules
+new=$dir/frontend/node_modules.partial
+case $(uname -s) in
+Darwin) clone="cp -Rc" ;;
+*) clone="cp -R --reflink=auto" ;;
+esac
+record() { ls -lLi "$src/.package-lock.json" 2>/dev/null; }
+before=$(record || true)
+# The /. copies what a link points at, should $main's own be one.
+if [ -n "$before" ] && mkdir "$new" && $clone "$src/." "$new" && [ "$(record || true)" = "$before" ]; then
+	rm -rf "$new/.vite" "$new/.vite-temp" "$new/.tmp"
+	mv "$new" "$dir/frontend/node_modules"
+else
+	echo "worktree: could not clone $src, or an install was running there"
+	rm -rf "$new"
 fi

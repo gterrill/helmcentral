@@ -324,8 +324,8 @@ cd frontend && npm test && npm run lint
 
 If you're working in two sessions at once, `make worktree NAME=<short-name>`
 gives the second its own checkout next to this one, with
-`frontend/node_modules` linked so tests run straight away. Only one checkout
-can run the dev stack, since the ports are fixed.
+its own clone of `frontend/node_modules` so tests run straight away. Only one
+checkout can run the dev stack, since the ports are fixed.
 
 Docker workflows, the isolated end-to-end stack and release builds:
 [docs/developers/development.md](docs/developers/development.md).
