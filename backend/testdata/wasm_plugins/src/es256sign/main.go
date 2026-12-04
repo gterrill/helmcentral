@@ -1,5 +1,5 @@
 // es256sign is a disposable feasibility spike, NOT a real plugin. It exists
-// only to answer one question empirically: can TinyGo 0.41.1, targeting
+// only to answer one question empirically: can TinyGo (first proven on 0.41.1, fixture now built with 0.45.0), targeting
 // wasip1 (this repo's existing WASM-plugin toolchain), compile and run
 // crypto/ecdsa + crypto/elliptic (P-256) + crypto/x509 (PKCS8 parsing) +
 // crypto/sha256 + crypto/rand inside a WASM guest module, well enough to

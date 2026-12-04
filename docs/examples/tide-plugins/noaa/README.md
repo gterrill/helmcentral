@@ -27,10 +27,10 @@ same build pattern as Helmcentral's test fixtures
 this directory instead. From the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:latest sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/tide-plugins/noaa &&
   go mod tidy &&
-  tinygo build -o noaa.wasm -target wasip1 -buildmode c-shared main.go
+  tinygo build -no-debug -o noaa.wasm -target wasip1 -buildmode c-shared main.go
 "
 ```
 
@@ -44,7 +44,7 @@ equivalent commands are:
 
 ```sh
 go mod tidy
-tinygo build -o noaa.wasm -target wasip1 -buildmode c-shared main.go
+tinygo build -no-debug -o noaa.wasm -target wasip1 -buildmode c-shared main.go
 ```
 
 ## Installing it

@@ -1,6 +1,6 @@
 // Disposable feasibility spike (see backend/testdata/wasm_plugins/src/es256sign/main.go
 // for the "why"). Not wired into any real plugin contract; proves whether
-// TinyGo 0.41.1 -> wasip1 can sign an ES256 JWT in-guest, for a future Apple
+// TinyGo (first proven on 0.41.1, fixture now built with 0.45.0) -> wasip1 can sign an ES256 JWT in-guest, for a future Apple
 // WeatherKit WASM plugin. Safe to delete this file plus
 // backend/testdata/wasm_plugins/ once that question is settled elsewhere.
 package main

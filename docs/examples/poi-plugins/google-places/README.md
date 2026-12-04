@@ -101,14 +101,14 @@ build. Because of this split, always build the whole package directory
 ## Building it
 
 Requires only Docker (no local TinyGo install needed), pinned to
-`tinygo/tinygo:0.41.1`, the same version pinned for this repo's WASM test
+`tinygo/tinygo:0.45.0`, the same version pinned for this repo's WASM test
 fixtures. From the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/poi-plugins/google-places &&
   go mod tidy &&
-  tinygo build -o google-places.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o google-places.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 

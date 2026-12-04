@@ -268,10 +268,10 @@ complete TinyGo implementation for the NOAA CO-OPS API, written directly for
 this interface rather than ported from BOM.
 
 ```bash
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:latest sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/tide-plugins/noaa &&
   go mod tidy &&
-  tinygo build -o noaa.wasm -target wasip1 -buildmode c-shared main.go
+  tinygo build -no-debug -o noaa.wasm -target wasip1 -buildmode c-shared main.go
 "
 ```
 
@@ -281,10 +281,10 @@ wave, and forecast-warning plugins are multi-file packages that use `.` as the
 build target:
 
 ```bash
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:latest sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/weather-plugins/open-meteo &&
   go mod tidy &&
-  tinygo build -o open-meteo.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o open-meteo.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 

@@ -18,7 +18,7 @@ require (
 	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/ringsaturn/tzf v1.2.5
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/tetratelabs/wazero v1.9.0
+	github.com/tetratelabs/wazero v1.12.0
 	github.com/xeipuuv/gojsonschema v1.2.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.48.0
