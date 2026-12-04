@@ -62,7 +62,7 @@ services:
 
   frontend-dev:
     profiles: ["dev"]
-    image: node:20-alpine
+    image: node:26-alpine
     working_dir: /workspace/frontend
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
     # No CHOKIDAR_USEPOLLING/CHOKIDAR_INTERVAL here on purpose — see the watch
@@ -135,7 +135,7 @@ services:
 
   frontend-e2e:
     profiles: ["e2e"]
-    image: node:20-alpine
+    image: node:26-alpine
     working_dir: /workspace/frontend
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5174"
     environment:

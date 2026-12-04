@@ -65,7 +65,7 @@ make logs    # tail both services, Ctrl-C to stop tailing (containers keep runni
 ```
 
 `frontend-dev` is `npm run dev -- --host 0.0.0.0 --port 5173` inside a
-`node:20-alpine` container with the repo bind-mounted, so edits under
+`node:26-alpine` container with the repo bind-mounted, so edits under
 `frontend/src` hot-reload with no rebuild needed. `backend-dev` runs
 under `air` (Go hot-reload) similarly for `backend/`.
 

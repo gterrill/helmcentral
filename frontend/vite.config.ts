@@ -356,5 +356,9 @@ export default defineConfig(({ mode }) => ({
     // happy-dom document across files leaves mounted trees behind, breaking every
     // getByText that then matches twice.
     pool: 'threads',
+    // Node 25 and later define a localStorage of their own, undefined without
+    // --localstorage-file, and it hides happy-dom's. Off, the tests use
+    // happy-dom's, as they did on Node 24.
+    execArgv: ['--no-experimental-webstorage'],
   },
 }))

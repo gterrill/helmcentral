@@ -52,6 +52,8 @@ Only the CSS pipeline changed. The JS target is untouched, so this upgrade moves
 - The client bundle shrank from 654 kB gzip to 620 kB.
 - `@vitejs/plugin-react` moves to 6.x, whose `oxc-transform-react`, `@rolldown/plugin-babel` and `babel-plugin-react-compiler` peers are all declared optional and are not installed. React Fast Refresh was verified working without them.
 - `frontend/src/test/toolchain-node-floor.test.ts` pins the Vite major against the node major in both `Dockerfile` and `frontend/Dockerfile`. Vite 7 raised the node floor to `^20.19.0 || >=22.12.0` while `frontend/Dockerfile` was still `node:18-alpine`. That image is not on the release path — releases build from the root `Dockerfile`, which was already `node:24-alpine`, and CI's release dry run runs goreleaser on node 24. What it does serve is the `frontend` service of `docker compose --profile prod`, so the break would have hit anyone running the compose production stack rather than a tagged release. The test covers both files so neither can drift from the pinned Vite again.
+- **Node 26 everywhere, 2026-12-04.** Both Dockerfiles, the dev and e2e containers, CI and the release workflow run Node 26. The dev containers and `frontend/Dockerfile` had stayed on Node 20, past its end of life, while CI ran 24. The same test now fails when any of them names a different major.
+- `lib` in `tsconfig.json` is ES2022. The code already used `Array.prototype.at`, which type-checked only because older `@types/node` pulled the newer libraries in. The emitted JS target is still ES2020.
 
 ## Addendum: the entry chunk has its own, older JS floor
 

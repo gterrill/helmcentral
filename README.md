@@ -303,7 +303,7 @@ missing rather than serving old pages.
 
 ## Development
 
-You need Go (the version in `backend/go.mod`) and Node.js 20 or newer. From the
+You need Go (the version in `backend/go.mod`) and Node.js 26. From the
 repository root, in two terminals:
 
 ```sh

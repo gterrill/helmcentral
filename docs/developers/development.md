@@ -1,10 +1,10 @@
 # Development
 
-Requires **Go 1.22** and **Node.js 20 or newer**.
+Requires **Go 1.22** and **Node.js 26**.
 
 The Go toolchain is deliberately pinned at 1.22, and several dependencies are
-held back to match, so do not let `go get -u` bump the `go` directive. CI and
-release builds run Node 24; the dev containers run Node 20.
+held back to match, so do not let `go get -u` bump the `go` directive. CI,
+release builds and the dev containers all run Node 26.
 
 ## Running it
 

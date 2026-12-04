@@ -19,6 +19,15 @@ const dockerfiles = {
   'frontend/Dockerfile (compose prod)': readFileSync(resolve('Dockerfile'), 'utf8'),
 }
 
+const repoFile = (path: string) => readFileSync(resolve('..', path), 'utf8')
+
+// Every place that names a Node version: they move together, so what CI tests
+// is what the release builds on and what a developer runs.
+const nodePins = [
+  ...['Dockerfile', 'frontend/Dockerfile', 'docker-compose.dev.yml'].map((path) => ({ path, pin: /\bnode:(\d+)-alpine/g })),
+  ...['.github/workflows/ci.yml', '.github/workflows/release.yml'].map((path) => ({ path, pin: /node-version:\s*(\d+)/g })),
+]
+
 function majorOf(range: string | undefined) {
   const m = range?.match(/(\d+)/)
   return m ? Number(m[1]) : 0
@@ -31,6 +40,12 @@ describe('frontend toolchain', () => {
     for (const major of bases) {
       expect(major).toBeGreaterThanOrEqual(20)
     }
+  })
+
+  it.each(nodePins)('$path runs the Node major that @types/node describes', ({ path, pin }) => {
+    const majors = [...repoFile(path).matchAll(pin)].map((m) => Number(m[1]))
+    expect(majors.length).toBeGreaterThan(0)
+    expect(new Set(majors)).toEqual(new Set([majorOf(packageJson.devDependencies?.['@types/node'])]))
   })
 
   it('is on a vite branch that still receives security fixes', () => {
