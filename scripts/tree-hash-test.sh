@@ -309,7 +309,7 @@ cp "$root/scripts/check.sh" "$root/scripts/tree-hash.sh" "$root/scripts/gofmt-ch
 cp -R "$root/scripts/lib" "$chk/scripts/lib"
 printf 'backend/tmp/\n' >"$chk/.gitignore"
 printf 'package x\n' >"$chk/backend/x.go"
-printf 'module x\n\ngo 1.26.0\n\ntoolchain go1.26.11\n' >"$chk/backend/go.mod"
+printf 'module x\n\ngo 1.27.0\n\ntoolchain go1.27.4\n' >"$chk/backend/go.mod"
 mkdir -p "$work/goroot/bin"
 printf '#!/bin/sh\nexit 0\n' >"$work/goroot/bin/gofmt"
 chmod +x "$work/goroot/bin/gofmt"

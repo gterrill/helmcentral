@@ -108,6 +108,7 @@ stub() {
 }
 stub "$bin" uname 'case $1 in -s) echo "$STUB_UNAME_S" ;; -m) echo "$STUB_UNAME_M" ;; esac'
 stub "$bin" id 'case $1 in -u) echo "$STUB_ID_U" ;; *) [ "$STUB_USER_EXISTS" = 1 ] ;; esac'
+stub "$bin" sw_vers 'echo "${STUB_MACOS:-15.1}"'
 stub "$bin" sudo '[ -z "${STUB_SUDO_LS_FAIL:-}" ] || [ "$1" != ls ] || exit 1
 [ -z "${STUB_SUDO_CAT_FAIL:-}" ] || [ "$1" != cat ] || exit 1
 [ -z "${STUB_SUDO_FAIL:-}" ] || exit 1
@@ -1240,6 +1241,28 @@ logged '^systemctl' || bad "21: HELMCENTRAL_EXTRA_PATH was not added to PATH: $(
 fresh
 inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
 logged '^systemctl' && bad "21: reached a systemctl outside the stubs"
+
+# 22. Releases after v0.71.0 need macOS 13. An older Mac is refused before the
+# download, and can still install v0.71.0.
+mkrelease v0.72.0
+for v in 10.15.7 11.7.10 12.7.6; do
+	fresh
+	inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 STUB_MACOS=$v HELMCENTRAL_VERSION=v0.72.0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+	expect_die "22 macOS $v" "macOS 13"
+	[ ! -e "$P/helmcentral" ] || bad "22 macOS $v: installed the binary"
+	logged 'curl.*tar.gz' && bad "22 macOS $v: downloaded the archive"
+	fresh
+	inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 STUB_MACOS=$v HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+	[ "$rc" -eq 0 ] || bad "22 macOS $v, v0.71.0 exited $rc: $(cat "$err")"
+done
+for v in 13.0 14.6.1 26.1; do
+	fresh
+	inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 STUB_MACOS=$v HELMCENTRAL_VERSION=v0.72.0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+	[ "$rc" -eq 0 ] || bad "22 macOS $v exited $rc: $(cat "$err")"
+done
+fresh
+inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 STUB_MACOS=unknown HELMCENTRAL_VERSION=v0.72.0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "22 unreadable macOS version" "macOS version"
 
 [ "$fail" -eq 0 ] && echo "install: all cases passed"
 exit "$fail"

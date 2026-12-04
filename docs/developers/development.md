@@ -1,9 +1,10 @@
 # Development
 
-Requires **Go 1.22** and **Node.js 26**.
+Requires **Go 1.27** and **Node.js 26**.
 
-The Go toolchain is deliberately pinned at 1.22, and several dependencies are
-held back to match, so do not let `go get -u` bump the `go` directive. CI,
+`backend/go.mod` names the exact Go release, and CI builds with that one.
+`modernc.org/sqlite` and `wazero` are held back for upgrades of their own, so
+don't bump everything with `go get -u ./...`. CI,
 release builds and the dev containers all run Node 26.
 
 ## Running it

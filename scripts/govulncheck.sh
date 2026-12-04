@@ -24,7 +24,7 @@ if [ "$(go env GOTOOLCHAIN)" = auto ]; then
 	export GOTOOLCHAIN
 fi
 
-govulncheck=golang.org/x/vuln/cmd/govulncheck@v1.9.0
+govulncheck=golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
 # One advisory per line: the OSV id, then why it's excused. An excuse states
 # why the code is safe, not just that the scan is noisy. When an excused id
@@ -32,8 +32,6 @@ govulncheck=golang.org/x/vuln/cmd/govulncheck@v1.9.0
 # database changes under every branch at once, so failing on it would turn
 # unrelated PRs red. Delete the entry then.
 excused='
-GO-2026-6875 echo/v4 reverse proxy forwarding X-Real-IP. Fixed in v4.16.3 (GHSA-99jh-6h7p-pp36, Echo CHANGELOG), which go.mod requires, but OSV still lists no fixed v4 version. Helmcentral uses no echo proxy middleware either.
-GO-2026-6872 echo/v4 rate limiter trusting X-Forwarded-For. Fixed in v4.16.3 (GHSA-246p-cpwv-v3jq), which go.mod requires, but OSV still lists no fixed v4 version. Helmcentral uses no echo rate limiter, and sets its own IPExtractor (client_ip.go).
 '
 
 command -v jq >/dev/null || { echo "govulncheck: jq is required" >&2; exit 1; }

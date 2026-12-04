@@ -147,7 +147,7 @@ journalctl -u helmcentral -f
 ```
 
 On macOS the script installs the binary and prints how to run it, but it
-doesn't set up a launchd service. On Windows, download the `.zip` from the
+doesn't set up a launchd service. You need macOS 13 or newer. On Windows, download the `.zip` from the
 [releases page](https://github.com/gterrill/helmcentral/releases).
 
 ## Manual binary download

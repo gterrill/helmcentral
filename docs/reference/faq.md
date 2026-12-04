@@ -30,7 +30,7 @@ via a web browser on your phones, tablets, and screens. Here's what you need:
   `signalk-derived-data` plugin for true wind and other worked-out navigation
   figures. If you have a Victron GX, add `signalk-venus-plugin` too, so that
   you get generator and detailed electrical readings.
-- **A computer on the boat:** Linux, macOS or Windows. Linux builds cover
+- **A computer on the boat:** Linux, macOS 13 or newer, or Windows. Linux builds cover
   x86-64, arm64 and armv7, which covers the Raspberry Pi 2 and every later
   model, including the Zero 2 W. The older ARMv6 boards aren't covered: the
   Pi 1, Pi Zero, Zero W and Compute Module 1. On Linux it runs as a
