@@ -82,13 +82,13 @@ downloaded.
 
 ## Building
 
-Requires only Docker, pinned to `tinygo/tinygo:0.41.1`. From the repo root:
+Requires only Docker, pinned to `tinygo/tinygo:0.45.0`. From the repo root:
 
 ```sh
-docker run --rm -e HOME=/tmp -e GOTOOLCHAIN=local -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -e HOME=/tmp -e GOTOOLCHAIN=local -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/lightning-plugins/ukmo-lightning &&
   go mod download &&
-  tinygo build -o ukmo-lightning.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o ukmo-lightning.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 

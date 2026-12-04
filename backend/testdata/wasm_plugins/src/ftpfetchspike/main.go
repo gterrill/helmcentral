@@ -2,7 +2,7 @@
 // +build !std
 
 // ftpfetchspike is a disposable feasibility spike, NOT a real plugin. It
-// exists only to answer one question empirically: can a TinyGo 0.41.1
+// exists only to answer one question empirically: can a TinyGo (first proven on 0.41.1, now built with 0.45.0)
 // wasip1 guest, via a hand-written //go:wasmimport declaration, call a
 // custom (non-built-in) Extism host function and get real bytes back -
 // specifically, bytes fetched by the HOST over anonymous FTP, since a WASM

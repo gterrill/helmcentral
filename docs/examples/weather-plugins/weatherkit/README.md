@@ -61,14 +61,14 @@ this split, always build the whole package directory (`.`), not just
 ## Building it
 
 Requires only Docker (no local TinyGo install needed), pinned to
-`tinygo/tinygo:0.41.1`, the same version pinned for this repo's WASM
+`tinygo/tinygo:0.45.0`, the same version pinned for this repo's WASM
 test fixtures, to avoid `:latest` drift. From the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/weather-plugins/weatherkit &&
   go mod tidy &&
-  tinygo build -o weatherkit.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o weatherkit.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 
@@ -85,7 +85,7 @@ equivalent commands are:
 
 ```sh
 go mod tidy
-tinygo build -o weatherkit.wasm -target wasip1 -buildmode c-shared .
+tinygo build -no-debug -o weatherkit.wasm -target wasip1 -buildmode c-shared .
 ```
 
 ## Getting Apple WeatherKit credentials

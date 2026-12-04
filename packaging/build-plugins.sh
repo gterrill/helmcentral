@@ -1,10 +1,10 @@
 #!/bin/sh
 # Builds the bundled reference WASM plugins with TinyGo.
 #
-# Intended to run inside tinygo/tinygo:0.41.1 (pinned to match this repo's
+# Intended to run inside tinygo/tinygo:0.45.0 (pinned to match this repo's
 # other TinyGo fixtures) from the repo root:
 #
-#   docker run --rm -v "$PWD:/src" -w /src tinygo/tinygo:0.41.1 \
+#   docker run --rm -v "$PWD:/src" -w /src tinygo/tinygo:0.45.0 \
 #     sh packaging/build-plugins.sh docs/examples ./plugins
 #
 # That plain form works locally, where Docker Desktop's bind mounts ignore host
@@ -38,7 +38,9 @@ build() {
   mkdir -p "$OUT/$category"
   cd "$SRC/$src_dir"
   go mod download
-  tinygo build -o "$OUT/$category/$name.wasm" -target wasip1 -buildmode c-shared .
+  # -no-debug drops the DWARF sections (most of the file since TinyGo
+  # 0.43) and keeps the name section, so panics still name the function.
+  tinygo build -no-debug -o "$OUT/$category/$name.wasm" -target wasip1 -buildmode c-shared .
 
   # Sidecars declare each plugin's network and secret allowances, load-time
   # config defaults, and operator-editable config fields; the backend

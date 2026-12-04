@@ -47,14 +47,14 @@ hour).
 
 ## Building
 
-Requires only Docker, pinned to `tinygo/tinygo:0.41.1` to avoid `:latest`
+Requires only Docker, pinned to `tinygo/tinygo:0.45.0` to avoid `:latest`
 drift. From the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/upper-air-plugins/open-meteo-upper &&
   go mod tidy &&
-  tinygo build -o open-meteo-upper.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o open-meteo-upper.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 

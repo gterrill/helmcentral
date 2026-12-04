@@ -27,10 +27,10 @@
 // backend/testdata/wasm_plugins/src/<name>/ fixtures - see
 // backend/wasm_plugin_test.go's regeneration comment):
 //
-//	docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+//	docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
 //	  cd backend/testdata/wasm_plugins/src &&
 //	  go mod tidy &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/ftpfetchspike.wasm -target wasip1 -buildmode c-shared ./ftpfetchspike
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/ftpfetchspike.wasm -target wasip1 -buildmode c-shared ./ftpfetchspike
 //	"
 //
 // This test requires real internet access to ftp.bom.gov.au:21 (BOM's own

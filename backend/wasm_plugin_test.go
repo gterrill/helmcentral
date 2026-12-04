@@ -2,19 +2,24 @@
 //
 // The compiled .wasm fixtures under backend/testdata/wasm_plugins/ are built
 // from the TinyGo sources under backend/testdata/wasm_plugins/src/<name>/
-// using the tinygo/tinygo:0.41.1 Docker image, sharing one go.mod the same
+// using the tinygo/tinygo:0.45.0 Docker image, sharing one go.mod the same
 // way backend/testdata/tide_plugins/src does. To regenerate all fixtures
 // under this directory, run from the repo root:
 //
-//	docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+//	docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
 //	  cd backend/testdata/wasm_plugins/src &&
 //	  go mod tidy &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/es256sign.wasm -target wasip1 -buildmode c-shared ./es256sign &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/configecho.wasm -target wasip1 -buildmode c-shared ./configecho &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/describedvalid.wasm -target wasip1 -buildmode c-shared ./describedvalid &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/describederror.wasm -target wasip1 -buildmode c-shared ./describederror &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/poivalid.wasm -target wasip1 -buildmode c-shared ./poivalid &&
-//	  tinygo build -o /src/backend/testdata/wasm_plugins/lightningvalid.wasm -target wasip1 -buildmode c-shared ./lightningvalid
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/es256sign.wasm -target wasip1 -buildmode c-shared ./es256sign &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/configecho.wasm -target wasip1 -buildmode c-shared ./configecho &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/describedvalid.wasm -target wasip1 -buildmode c-shared ./describedvalid &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/describederror.wasm -target wasip1 -buildmode c-shared ./describederror &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/poivalid.wasm -target wasip1 -buildmode c-shared ./poivalid &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/lightningvalid.wasm -target wasip1 -buildmode c-shared ./lightningvalid &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/weathervalid.wasm -target wasip1 -buildmode c-shared ./weathervalid &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/wavevalid.wasm -target wasip1 -buildmode c-shared ./wavevalid &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/warningsvalid.wasm -target wasip1 -buildmode c-shared ./warningsvalid &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/ftpfetch.wasm -target wasip1 -buildmode c-shared ./ftpfetch &&
+//	  tinygo build -no-debug -o /src/backend/testdata/wasm_plugins/ftpfetchspike.wasm -target wasip1 -buildmode c-shared ./ftpfetchspike
 //	"
 //
 // describedvalid and describederror back the description()-export tests in

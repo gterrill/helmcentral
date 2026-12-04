@@ -448,14 +448,14 @@ this split, always build the whole package directory (`.`), not just
 ## Building it
 
 Requires only Docker (no local TinyGo install needed), pinned to
-`tinygo/tinygo:0.41.1`, the same version pinned for this repo's WASM test
+`tinygo/tinygo:0.45.0`, the same version pinned for this repo's WASM test
 fixtures. From the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/poi-plugins/osm-overpass &&
   go mod tidy &&
-  tinygo build -o osm-overpass.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o osm-overpass.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 

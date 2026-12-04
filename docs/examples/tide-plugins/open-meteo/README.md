@@ -59,10 +59,10 @@ mean sea level), and the error body for a latitude of 999.
 build it alone, with Docker, from the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/tide-plugins/open-meteo &&
   go mod download &&
-  tinygo build -o open-meteo.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o open-meteo.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 

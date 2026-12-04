@@ -3,9 +3,8 @@
 Requires **Go 1.27** and **Node.js 26**.
 
 `backend/go.mod` names the exact Go release, and CI builds with that one.
-`wazero` is held back for an upgrade of its own, and `modernc.org/libc` has to
-stay at the version `modernc.org/sqlite` names in its `go.mod`, so don't bump
-everything with `go get -u ./...`. CI,
+`modernc.org/libc` has to stay at the version `modernc.org/sqlite` names in its
+`go.mod`, so don't bump everything with `go get -u ./...`. CI,
 release builds and the dev containers all run Node 26.
 
 ## Running it

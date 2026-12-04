@@ -38,15 +38,15 @@ just `main.go` by name, as described below.
 ## Building it
 
 Requires only Docker (no local TinyGo install needed), pinned to
-`tinygo/tinygo:0.41.1`, the same version pinned for this repo's
+`tinygo/tinygo:0.45.0`, the same version pinned for this repo's
 WASM test fixtures (see `backend/wasm_tide_provider_test.go`'s regeneration
 comment), to avoid `:latest` drift. From the repo root:
 
 ```sh
-docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.41.1 sh -c "
+docker run --rm -v $(pwd):/src -w /src tinygo/tinygo:0.45.0 sh -c "
   cd docs/examples/tide-plugins/bom &&
   go mod tidy &&
-  tinygo build -o bom.wasm -target wasip1 -buildmode c-shared .
+  tinygo build -no-debug -o bom.wasm -target wasip1 -buildmode c-shared .
 "
 ```
 
@@ -64,7 +64,7 @@ equivalent commands are:
 
 ```sh
 go mod tidy
-tinygo build -o bom.wasm -target wasip1 -buildmode c-shared .
+tinygo build -no-debug -o bom.wasm -target wasip1 -buildmode c-shared .
 ```
 
 Both the BOM and NOAA plugins are also built and installed automatically as
