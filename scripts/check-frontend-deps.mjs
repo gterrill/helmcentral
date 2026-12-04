@@ -1,8 +1,8 @@
 // Checks that a frontend's node_modules holds exactly what its
 // package-lock.json pins, by comparing the lockfile with the record npm keeps
 // of the last install (node_modules/.package-lock.json). A worktree's
-// node_modules is a link to the main checkout's, which lags whenever
-// origin/main changes a dependency. An optional package built for another
+// node_modules is cloned from the main checkout's (an older worktree's links to
+// it), which lags whenever origin/main changes a dependency. An optional package built for another
 // platform, or needed only by one, is never installed here, so its absence is
 // skipped.
 // Usage: node scripts/check-frontend-deps.mjs <frontend dir>

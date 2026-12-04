@@ -48,7 +48,7 @@
   than resolving it yourself.
 - For anything more than a small edit, work in your own checkout:
   `make worktree NAME=<short-name>` creates one alongside this directory with
-  `frontend/node_modules` symlinked, so tests run immediately. Only one
+  its own clone of `frontend/node_modules`, so tests run immediately. Only one
   checkout can run the dev stack; use the one that is already up.
 - An isolated worktree session refuses Bash commands it cannot verify stay
   inside the worktree. Run one plain command per call with absolute paths,
