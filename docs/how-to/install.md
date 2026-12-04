@@ -46,35 +46,94 @@ else. Set them again to move an install on purpose.
 If it can't read a location from the installed service in that plain form, it
 stops and tells you which variable to set, rather than guessing.
 
-The script writes the service file itself. It stops before downloading anything
-if you've edited the `Environment`, `EnvironmentFile`, `User` or `Group` lines,
-and it names each one. It replaces the rest of the file, so keep any other edits
-in a drop-in. To change the port,
-put `Environment=PORT=<port>` under `[Service]` in
-`/etc/systemd/system/helmcentral.service.d/override.conf`, put `PORT=8080` back
-in the service file, and run the script again. For any other line, restore it.
+The script writes the service file itself. It asks for `sudo` first, and then
+reads the file and its drop-ins with it. It stops if it can't read one.
+
+It stops before downloading anything if you've edited the `Environment`,
+`EnvironmentFile`, `User` or `Group` lines, and it names each one. It replaces
+the rest of the file, so keep any other edits in a drop-in. Put `User`, `Group`
+and `SETTINGS_FILE` back as they were, because a drop-in can't hold them, and
+remove any `EnvironmentFile` line, because the file the script writes has none.
+`SETTINGS_FILE` must name the `settings.yaml` in the state folder. Other
+`Environment` lines can move to a drop-in.
+
+If the service is masked, which `systemctl mask` does, the script stops and
+tells you to run `systemctl unmask helmcentral` and then run it again. A service
+file that is a link to nowhere, or not a regular file, stops it too and is
+named. A link to a real service file works as it did.
+
+To change the port, put `Environment=PORT=<port>` under `[Service]` in
+`/etc/systemd/system/helmcentral.service.d/override.conf`, put
+`Environment=PORT=8080` back in the service file, and run the script again. A
+line that carries on over the next one, with a backslash at the end, also
+stops the script. Join it up or restore it.
+
+`User` and `Group` must be the user this run would use, and two cases get their
+own message:
+
+- **`root`, with `useradd` there now:** An earlier run wrote `root` because the
+  machine had no `useradd`. Delete the service file and run the script again
+  with `HELMCENTRAL_PREFIX` and `HELMCENTRAL_STATE_DIR` set to where the install
+  is.
+- **`helmcentral`, with no `useradd` or `adduser`:** That's how v0.70.0 wrote
+  the file on such a machine, and the service could never start. Create the
+  `helmcentral` user, or delete the file and run the script again with both
+  variables set to run as `root`.
+
 Setting `HELMCENTRAL_STATE_DIR` is still the way to fix a broken state folder
-line.
+line. It skips a state folder line that holds that one setting and nothing else,
+with or without quotes and blanks around it. It also accepts a settings line
+that names the old or the new state folder's `settings.yaml`. A line that sets
+something more alongside it stops the script, and so does a state line it can't
+read. In that case, restore the line to `Environment=HELMCENTRAL_STATE_DIR=/path`.
+Leave only one such line.
 
 A drop-in file in `helmcentral.service.d` may set the port or anything else,
 except `ExecStart`, `User`, `Group`, `WorkingDirectory`, `EnvironmentFile`,
-`HELMCENTRAL_STATE_DIR`, `SETTINGS_FILE` and an empty `Environment=`. Those would override what the script installs, so it stops
-and names the file.
+`HELMCENTRAL_STATE_DIR`, `SETTINGS_FILE` and an empty `Environment=`. Those
+would override what the script installs, so it stops and names the file. Names
+that start with a dot, and anything that isn't a regular file, are skipped,
+because systemd ignores them too.
 
-The service can't see `/home`, `/root`, `/run/user`, `/var/run/user`, `/tmp` or
-`/var/tmp`, so the script refuses those for either location, and anything
-under them, before it changes anything. Use a place such as `/opt/helmcentral`
-or `/var/lib/helmcentral` instead. On Linux the state folder may use only letters, digits and `/ . _ -`,
-and so may the program's folder when there's a service. On macOS there are no
-such limits.
+The service can't see `/home`, `/root`, `/run/user`, `/var/run/user`, `/tmp`,
+`/var/tmp`, or `/var/home` and `/var/roothome` (the real home folders on Fedora
+Silverblue), so the script refuses those for either location, and anything under
+them, before it changes anything. For the state use a place such as
+`/var/lib/helmcentral` or `/opt/helmcentral`. For the program use
+`/usr/local/bin` or `/opt/helmcentral-bin`. On Linux the state folder may use
+only letters, digits and `/ . _ -`, and so may the program's folder when there's
+a service. On macOS there are no such limits.
 
-On Linux the service's user takes ownership of everything in the state
-folder. So the script accepts `HELMCENTRAL_STATE_DIR` only if it doesn't exist
-yet, is an empty folder, is the folder the installed service already uses, or
-already holds `data`, `cache` and `plugins` folders. Anything else, including a
-file, stops the install. It also stops if the path goes through a symbolic
-link, and the same goes for the program's folder when there's a service. Give
-the state a new folder, such as `/var/lib/helmcentral` or `/opt/helmcentral`.
+On Linux the service's user takes ownership of everything in the state folder.
+So the script accepts `HELMCENTRAL_STATE_DIR` only in these cases:
+
+- it doesn't exist yet
+- it's an empty folder (one holding only `lost+found` counts)
+- it's the folder the installed service already uses
+- it already holds `data`, `cache` and `plugins` folders
+- it's a restored backup, which is a `data` folder with `helmcentral.sqlite` or
+  `secrets.key` in it
+
+Anything else, including a file, stops the install. It also stops if the state
+path goes through a symbolic link. Give the state a new folder, such as
+`/var/lib/helmcentral` or `/opt/helmcentral`.
+
+For the same reason, the program's folder can't be the state folder or inside
+it, or the service's user would own its own program. A state folder inside the
+program's folder is fine, unless it's at or under the program file itself
+(`helmcentral` in that folder). The script stops before downloading. If the installed
+service already has that layout, run the script with `HELMCENTRAL_PREFIX` set to
+another folder.
+
+On Linux, `HELMCENTRAL_PREFIX` must be a full path starting with `/`. The script
+works out where the program's folder really is, following any symbolic links,
+checks that place and installs there, so the service file names the real folder.
+So a link is fine when it leads somewhere allowed, such
+as `/usr/local` on Fedora Silverblue, and refused when it leads into the state
+folder or somewhere the service can't see. A link that leads nowhere stops the
+script, and so does a path with `.` or `..` parts. The state folder may go
+through no link at all. The program's folder is checked this way when there's a
+service, and on any Linux install where the service user isn't `root`.
 
 The script runs on the 64-bit boards and on the 32-bit ARMv7 ones, which means
 a Pi 2 or later. It refuses the older ARMv6 boards (Pi 1, Pi Zero, Zero W and

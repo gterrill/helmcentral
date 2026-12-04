@@ -19,11 +19,39 @@ mkdir -p "$base" || {
 	echo "install-test: failed because it cannot create the work directory $base. Set INSTALL_TEST_DIR to a folder you can write."
 	exit 1
 }
-work=$(mktemp -d "$base/install-test.XXXXXX")
-trap 'rm -rf "$work"' EXIT
-realwork=$(cd -P "$work" && pwd -P)
+# The cleanup trap deletes this folder, so it is set only once mktemp has
+# really made a new, non-empty, absolute path under $base.
+work=$(mktemp -d "$base/install-test.XXXXXX") || {
+	echo "install-test: failed because mktemp could not make a work directory under $base."
+	exit 1
+}
+case $work in
+"$base"/install-test.?*) ;;
+*)
+	echo "install-test: failed because mktemp gave '$work', not a new folder named $base/install-test.*."
+	exit 1
+	;;
+esac
+[ -d "$work" ] && [ ! -L "$work" ] && [ -z "$(ls -A "$work")" ] || {
+	echo "install-test: failed because $work is not a new, empty directory."
+	exit 1
+}
 # The installer refuses a state dir that goes through a link, so use the real path.
+realwork=$(cd -P "$work" && pwd -P) || {
+	echo "install-test: failed because it cannot enter $work."
+	rmdir "$work"
+	exit 1
+}
+case $realwork in
+/?*) ;;
+*)
+	echo "install-test: failed because the real path of $work came back empty."
+	rmdir "$work"
+	exit 1
+	;;
+esac
 work=$realwork
+trap 'rm -rf "$work"' EXIT
 for w in "$work" "$realwork"; do
 	case $w in
 	/home | /home/* | /root | /root/* | /run/user | /run/user/* | /var/run/user | /var/run/user/* | /tmp | /tmp/* | /var/tmp | /var/tmp/* | *[!A-Za-z0-9/._-]* | *//*)
@@ -62,7 +90,7 @@ bin=$work/bin
 ubin=$work/ubin
 sbin=$work/sbin
 mkdir "$bin" "$ubin" "$sbin" "$work/tmp"
-for t in tar gzip sed awk grep mktemp install mkdir rm cp head tr cat dirname wc cut mv chmod ln basename ls tail true sha256sum shasum test; do
+for t in tar gzip sed awk grep mktemp install mkdir rm cp head tr cat dirname wc cut mv chmod ln basename ls tail true readlink sha256sum shasum test; do
 	p=$(command -v "$t" 2>/dev/null) || continue
 	case $p in
 	/*) ln -s "$p" "$bin/$t" ;;
@@ -81,7 +109,14 @@ stub() {
 stub "$bin" uname 'case $1 in -s) echo "$STUB_UNAME_S" ;; -m) echo "$STUB_UNAME_M" ;; esac'
 stub "$bin" id 'case $1 in -u) echo "$STUB_ID_U" ;; *) [ "$STUB_USER_EXISTS" = 1 ] ;; esac'
 stub "$bin" sudo '[ -z "${STUB_SUDO_LS_FAIL:-}" ] || [ "$1" != ls ] || exit 1
+[ -z "${STUB_SUDO_CAT_FAIL:-}" ] || [ "$1" != cat ] || exit 1
 [ -z "${STUB_SUDO_FAIL:-}" ] || exit 1
+# STUB_SUDO_FIRST_FAIL=<file>: the first sudo call fails, the rest work.
+if [ -n "${STUB_SUDO_FIRST_FAIL:-}" ] && [ ! -e "$STUB_SUDO_FIRST_FAIL" ]; then : >"$STUB_SUDO_FIRST_FAIL"; exit 1; fi
+# STUB_SUDO_READONLY=1: only the commands that look.
+[ -z "${STUB_SUDO_READONLY:-}" ] || case $1 in true | test | ls | cat | readlink) ;; *) exit 1 ;; esac
+# STUB_SUDO_EAT_STDIN=1: sudo reads its standard input, as a real one may.
+[ -z "${STUB_SUDO_EAT_STDIN:-}" ] || cat >/dev/null
 exec "$@"'
 stub "$bin" curl 'url=$2
 [ -z "${STUB_CURL_SIG:-}" ] || kill -s "$STUB_CURL_SIG" "$PPID"
@@ -161,13 +196,14 @@ inst() {
 	env -i PATH="$bin:$ubin:$sbin" HOME="$work" TMPDIR="$work/tmp" LOG="$log" \
 		STUB_REL="$work/rel" STUB_LATEST=v0.71.0 STUB_UNAME_S=Linux STUB_UNAME_M=x86_64 \
 		STUB_ID_U=0 STUB_USER_EXISTS=1 STUB_GROUP_EXISTS=1 STUB_ACTIVE=0 \
-		HELMCENTRAL_UNIT_DIR="$unitdir" HELMCENTRAL_VERSION=v0.71.0 \
+		HELMCENTRAL_UNIT_DIR="$unitdir" HELMCENTRAL_VERSION=v0.71.0 HELMCENTRAL_EXTRA_PATH= \
 		"$@" "$shell" <"$script" >"$out" 2>"$err"
 	rc=$?
 }
-# A run that cannot change anything: not root, and sudo refuses.
-inst_dry() {
-	inst STUB_ID_U=1000 STUB_SUDO_FAIL=1 "$@"
+# A run that is meant to die before it changes anything: not root, and sudo
+# allows only the commands that look, so a check that regresses cannot write.
+inst_bad() {
+	inst STUB_ID_U=1000 STUB_SUDO_READONLY=1 "$@"
 }
 logged() { grep -q "$1" "$log"; }
 lineno() { grep -n "$1" "$log" | head -n1 | cut -d: -f1; }
@@ -181,7 +217,7 @@ nothing_changed() {
 		logged "^$w " && bad "$1: ran $w"
 	done
 	# sudo may look (test, ls) but not change anything.
-	grep -v '^sudo \(test\|ls\|true\)' "$log" | grep -q '^sudo ' && bad "$1: ran sudo to change something"
+	grep -v '^sudo \(test\|ls\|cat\|readlink\|true\)' "$log" | grep -q '^sudo ' && bad "$1: ran sudo to change something"
 	[ ! -e "$P/helmcentral" ] || bad "$1: installed the binary"
 	return 0
 }
@@ -239,7 +275,7 @@ grep -qxF "ExecStart=$P/helmcentral" "$unitdir/helmcentral.service" || bad "2c: 
 # 2d. An unusable ExecStart dies before anything changes and names the setting.
 fresh
 printf '[Service]\nEnvironment=HELMCENTRAL_STATE_DIR=/opt/s\nExecStart=/opt/x/foo --flag\n' >"$unitdir/helmcentral.service"
-inst_dry
+inst_bad
 expect_die "2d" "HELMCENTRAL_PREFIX"
 nothing_changed "2d"
 
@@ -247,12 +283,12 @@ nothing_changed "2d"
 # plain form, dies and says which variable to set. No default is guessed.
 fresh
 printf '[Service]\nExecStart=/opt/keep/helmcentral\n' >"$unitdir/helmcentral.service"
-inst_dry
+inst_bad
 expect_die "2e no state line" "HELMCENTRAL_STATE_DIR"
 nothing_changed "2e no state line"
 fresh
 printf '[Service]\nEnvironment=HELMCENTRAL_STATE_DIR=/opt/keep-state\n' >"$unitdir/helmcentral.service"
-inst_dry
+inst_bad
 expect_die "2e no ExecStart" "HELMCENTRAL_PREFIX"
 nothing_changed "2e no ExecStart"
 # State line: twice, quoted, with a space, in a longer Environment=, indented.
@@ -262,23 +298,24 @@ for sl in 'Environment=HELMCENTRAL_STATE_DIR=/opt/a\nEnvironment=HELMCENTRAL_STA
 	' Environment=HELMCENTRAL_STATE_DIR=/opt/a' 'Environment=HELMCENTRAL_STATE_DIR='; do
 	fresh
 	printf "[Service]\\n$sl\\nExecStart=/opt/keep/helmcentral\\n" >"$unitdir/helmcentral.service"
-	inst_dry
+	inst_bad
 	expect_die "2e state line '$sl'" "HELMCENTRAL_STATE_DIR"
 	nothing_changed "2e state line '$sl'"
 done
 for el in 'ExecStart=/opt/a/helmcentral\nExecStart=/opt/b/helmcentral' 'ExecStart =/opt/a/helmcentral' ' ExecStart=/opt/a/helmcentral'; do
 	fresh
 	printf "[Service]\\nEnvironment=HELMCENTRAL_STATE_DIR=/opt/s\\n$el\\n" >"$unitdir/helmcentral.service"
-	inst_dry
+	inst_bad
 	expect_die "2e exec line '$el'" "HELMCENTRAL_PREFIX"
 	nothing_changed "2e exec line '$el'"
 done
 # Commented lines do not count, and the live line is read.
 fresh
-printf '[Service]\n# Environment=HELMCENTRAL_STATE_DIR=/opt/old\n;ExecStart=/opt/old/helmcentral\nEnvironment=HELMCENTRAL_STATE_DIR=/opt/keep-state\nExecStart=/opt/keep/helmcentral\n' >"$unitdir/helmcentral.service"
-inst_dry
-grep -qF "/opt/keep-state" "$out" || bad "2e: state not read from the unit: $(cat "$out")"
-grep -qF "/opt/keep" "$out" || bad "2e: prefix not read from the unit: $(cat "$out")"
+printf '[Service]\n# Environment=HELMCENTRAL_STATE_DIR=/opt/old\n;ExecStart=/opt/old/helmcentral\nEnvironment=HELMCENTRAL_STATE_DIR=%s\nExecStart=%s/helmcentral\n' "$S-keep" "$P-keep" >"$unitdir/helmcentral.service"
+inst
+grep -qF "$S-keep" "$out" || bad "2e: state not read from the unit: $(cat "$out")"
+grep -qF "$P-keep" "$out" || bad "2e: prefix not read from the unit: $(cat "$out")"
+[ -x "$P-keep/helmcentral" ] || bad "2e: installed to the wrong place"
 # A drop-in that sets the state dir, the settings file, ExecStart, the user,
 # the group or the working directory would override the rendered unit, so it
 # dies naming the file, even when the environment is set.
@@ -287,7 +324,7 @@ for dl in 'Environment=HELMCENTRAL_STATE_DIR=/opt/x' 'ExecStart=' '[Service]\nEx
 	fresh
 	mkdir "$unitdir/helmcentral.service.d"
 	printf "$dl\\n" >"$unitdir/helmcentral.service.d/override.conf"
-	inst_dry HELMCENTRAL_PREFIX=/opt/ok HELMCENTRAL_STATE_DIR=/opt/ok
+	inst_bad HELMCENTRAL_PREFIX="$work/c/ok" HELMCENTRAL_STATE_DIR="$work/c/ok"
 	expect_die "2e drop-in '$dl'" "helmcentral.service.d/override.conf"
 	grep -qF 'drop-in' "$err" || bad "2e drop-in: no explanation: $(cat "$err")"
 	nothing_changed "2e drop-in '$dl'"
@@ -313,15 +350,15 @@ grep -qF ':1234/' "$out" || bad "2e no service: report lacks 1234: $(cat "$out")
 # downloaded. Each is tried as the state dir and as the prefix.
 for v in rel/dir / /a/../b /a/./b /a/.. '/a b' '/a;b' '/a$b' /a//b /home /home/x /root /root/y /run/user /run/user/1000/x /var/run/user /var/run/user/1000 /tmp /tmp/x /var/tmp /var/tmp/x; do
 	fresh
-	inst_dry HELMCENTRAL_STATE_DIR="$v" HELMCENTRAL_PREFIX=/opt/ok
+	inst_bad HELMCENTRAL_STATE_DIR="$v" HELMCENTRAL_PREFIX="$work/c/ok"
 	expect_die "2f state '$v'" "HELMCENTRAL_STATE_DIR"
 	nothing_changed "2f state '$v'"
-	inst_dry HELMCENTRAL_PREFIX="$v" HELMCENTRAL_STATE_DIR=/opt/ok
+	inst_bad HELMCENTRAL_PREFIX="$v" HELMCENTRAL_STATE_DIR="$work/c/ok"
 	expect_die "2f prefix '$v'" "HELMCENTRAL_PREFIX"
 	nothing_changed "2f prefix '$v'"
 done
 fresh
-inst_dry HELMCENTRAL_STATE_DIR=/tmp/x HELMCENTRAL_PREFIX=/opt/ok
+inst_bad HELMCENTRAL_STATE_DIR=/tmp/x HELMCENTRAL_PREFIX="$work/c/ok"
 grep -q 'PrivateTmp\|ProtectHome' "$err" || bad "2f: reason not given: $(cat "$err")"
 
 # 2g. No service: macOS has no limits at all. Linux without systemctl still
@@ -344,7 +381,7 @@ inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
 logged '^systemctl' && bad "2g linux: ran systemctl"
 for v in rel/dir / /a/../b /a/./b '/a b' /a//b; do
 	fresh
-	inst_dry PATH="$bin:$ubin" HELMCENTRAL_STATE_DIR="$v" HELMCENTRAL_PREFIX=/opt/ok
+	inst_bad PATH="$bin:$ubin" HELMCENTRAL_STATE_DIR="$v" HELMCENTRAL_PREFIX="$work/c/ok"
 	expect_die "2g linux state '$v'" "HELMCENTRAL_STATE_DIR"
 	nothing_changed "2g linux state '$v'"
 done
@@ -405,7 +442,7 @@ logged '^adduser' && bad "3 alpine user without group: made the user again"
 # 4. Only armv7l is a supported 32-bit ARM.
 for m in armv6l arm; do
 	fresh
-	inst_dry STUB_UNAME_M=$m HELMCENTRAL_PREFIX=/opt/ok HELMCENTRAL_STATE_DIR=/opt/ok
+	inst_bad STUB_UNAME_M=$m HELMCENTRAL_PREFIX="$work/c/ok" HELMCENTRAL_STATE_DIR="$work/c/ok"
 	expect_die "4 $m" "Pi Zero"
 	grep -q 'Compute Module 1' "$err" || bad "4 $m: boards not named"
 	nothing_changed "4 $m"
@@ -487,7 +524,6 @@ refused_state() {
 	# refused_state <label> [inst args]: the run died on the state dir, said
 	# what to use instead, and changed nothing.
 	expect_die "$1" "HELMCENTRAL_STATE_DIR"
-	grep -qF '/opt/helmcentral' "$err" || bad "$1: no /opt/helmcentral suggestion: $(cat "$err")"
 	grep -qF '/var/lib/helmcentral' "$err" || bad "$1: no /var/lib/helmcentral suggestion: $(cat "$err")"
 	nothing_changed "$1"
 }
@@ -660,14 +696,65 @@ refused_link "12 state link, no service" HELMCENTRAL_STATE_DIR
 # Not on macOS.
 inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$work/c/lnk/hc"
 [ "$rc" -eq 0 ] || bad "12 mac through a link exited $rc: $(cat "$err")"
-# The prefix: refused with a service, left alone without one.
+# The prefix is judged by where it really is: a link is fine when its real place
+# is allowed, and refused when that place is the state dir (or inside it), a
+# folder the service cannot see, or nowhere. The links are real ones.
 fresh
-mkdir "$work/c/real"
+mkdir -p "$work/c/real" "$S"
 ln -s "$work/c/real" "$work/c/lnk"
+ln -s "$S" "$work/c/tostate"
+ln -s "$work/c/nowhere" "$work/c/dangling"
+ln -s /home "$work/c/l2"
+ln -s "$work/c/l2" "$work/c/l1"
+refused_prefix() {
+	# refused_prefix <label> <text the error must hold>
+	expect_die "$1" "HELMCENTRAL_PREFIX"
+	grep -qF -- "$2" "$err" || bad "$1: stderr lacks '$2': $(cat "$err")"
+	nothing_changed "$1"
+}
 inst HELMCENTRAL_PREFIX="$work/c/lnk/bin" HELMCENTRAL_STATE_DIR="$S"
-refused_link "12 prefix link" HELMCENTRAL_PREFIX
-inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$work/c/lnk/bin" HELMCENTRAL_STATE_DIR="$S"
-[ "$rc" -eq 0 ] || bad "12 prefix link, no service exited $rc: $(cat "$err")"
+[ "$rc" -eq 0 ] || bad "12 prefix link elsewhere exited $rc: $(cat "$err")"
+[ -x "$work/c/real/bin/helmcentral" ] || bad "12 prefix link elsewhere: binary not in the real folder"
+inst
+[ "$rc" -eq 0 ] || bad "12 prefix link elsewhere, plain re-run exited $rc: $(cat "$err")"
+inst HELMCENTRAL_PREFIX="$work/c/tostate/bin" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix link into the state dir" "inside it"
+inst HELMCENTRAL_PREFIX="$work/c/tostate" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix link to the state dir" "inside it"
+# Where /home is itself a link (macOS), a stand-in readlink says it is /home.
+mkdir -p "$work/hbin"
+printf '#!/bin/sh\necho /home\n' >"$work/hbin/readlink"
+chmod +x "$work/hbin/readlink"
+hpath=$bin:$ubin:$sbin
+[ "$(readlink -f /home 2>/dev/null)" = /home ] || hpath=$work/hbin:$hpath
+inst PATH="$hpath" HELMCENTRAL_PREFIX="$work/c/l1/bin" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix link chain into /home" "/home"
+inst HELMCENTRAL_PREFIX="$work/c/dangling" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix dangling link" "a link to nowhere"
+inst HELMCENTRAL_PREFIX="$work/c/dangling/bin" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix below a dangling link" "a link to nowhere"
+inst HELMCENTRAL_PREFIX="bin/x" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix relative" "absolute"
+inst PATH="$bin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="bin/x" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix relative, root, no service" "absolute"
+inst HELMCENTRAL_PREFIX="$work/c/real/../x" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix with .." "HELMCENTRAL_PREFIX"
+# Without a service the prefix is still compared with the state dir, unless the
+# program would run as root (or on macOS).
+inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$work/c/tostate/bin" HELMCENTRAL_STATE_DIR="$S"
+refused_prefix "12 prefix link, no service" "inside it"
+inst PATH="$bin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="$work/c/tostate/bin" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "12 prefix link, root, no service exited $rc: $(cat "$err")"
+inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 HELMCENTRAL_PREFIX="$work/c/tostate/bin" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "12 prefix link, mac exited $rc: $(cat "$err")"
+# A readlink that fails or prints nothing stops the run.
+mkdir "$work/rbin"
+for body in 'exit 1' 'exit 0'; do
+	printf '#!/bin/sh\n%s\n' "$body" >"$work/rbin/readlink"
+	chmod +x "$work/rbin/readlink"
+	inst PATH="$work/rbin:$bin:$ubin:$sbin" HELMCENTRAL_PREFIX="$work/c/lnk/bin" HELMCENTRAL_STATE_DIR="$S"
+	refused_prefix "12 readlink '$body'" "where"
+done
 # A link in a non-existent part of the path cannot exist, and a plain path is fine.
 fresh
 inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S/deeper/still"
@@ -712,6 +799,8 @@ grep -qF 'override.conf' "$err" && bad "13 extra Environment: gave the port advi
 mkdir_unit
 edit_unit '/^Environment=PORT=/ { print; print "EnvironmentFile=/etc/hc.env"; next } { print }'
 rerun_refused "13 EnvironmentFile" "EnvironmentFile=/etc/hc.env"
+grep -qF 'Remove the EnvironmentFile' "$err" || bad "13 EnvironmentFile: no advice to remove it: $(cat "$err")"
+grep -qF ' back' "$err" && bad "13 EnvironmentFile: said to put it back: $(cat "$err")"
 mkdir_unit
 edit_unit '/^User=/ { print "User=bob"; next } { print }'
 rerun_refused "13 user" "User=bob"
@@ -726,11 +815,13 @@ mkdir_unit
 edit_unit '/^User=/ { print "User=bob"; next } /^Environment=PORT=/ { print "Environment=PORT=81"; next } { print }'
 rerun_refused "13 two lines" "User=bob"
 grep -qF 'Environment=PORT=81' "$err" || bad "13 two lines: second line not named: $(cat "$err")"
-# Either user the script itself could have written is fine.
-mkdir_unit
-edit_unit '/^User=/ { print "User=root"; next } /^Group=/ { print "Group=root"; next } { print }'
-inst
-[ "$rc" -eq 0 ] || bad "13 root unit exited $rc: $(cat "$err")"
+# Root is fine only when this run itself uses root: an install made without
+# useradd can be run again the same way.
+fresh
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "13 root install exited $rc: $(cat "$err")"
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0
+[ "$rc" -eq 0 ] || bad "13 root unit, root again, exited $rc: $(cat "$err")"
 # A different variable ending in PORT gets no port advice.
 mkdir_unit
 edit_unit '/^Environment=PORT=/ { print; print "Environment=SIGNALK_PORT=3000"; next } { print }'
@@ -759,16 +850,396 @@ grep -qF ':9090/' "$out" || bad "13 drop-in port: report lacks 9090: $(cat "$out
 # An explicit state dir fixes a broken state line: only the state and settings
 # lines are skipped.
 mkdir_unit
-edit_unit '/^Environment=HELMCENTRAL_STATE_DIR=/ { print "Environment=\"HELMCENTRAL_STATE_DIR=" s "\""; next } /^Environment=SETTINGS_FILE=/ { print "Environment=SETTINGS_FILE=/x.yaml"; next } { print }'
+edit_unit '/^Environment=HELMCENTRAL_STATE_DIR=/ { print "Environment=\"HELMCENTRAL_STATE_DIR=" s "\""; next } /^Environment=SETTINGS_FILE=/ { print "Environment=SETTINGS_FILE=" s "/settings.yaml"; next } { print }'
 inst
 expect_die "13 broken state line, plain" "HELMCENTRAL_STATE_DIR"
 inst HELMCENTRAL_STATE_DIR="$S"
 [ "$rc" -eq 0 ] || bad "13 broken state line, explicit exited $rc: $(cat "$err")"
 grep -qxF "Environment=SETTINGS_FILE=$S/settings.yaml" "$unit" || bad "13 broken state line: unit not rewritten: $(cat "$unit")"
 mkdir_unit
-edit_unit '/^Environment=SETTINGS_FILE=/ { print "Environment=SETTINGS_FILE=/x.yaml"; next } /^Environment=PORT=/ { print "Environment=PORT=81"; next } { print }'
+edit_unit '/^Environment=SETTINGS_FILE=/ { print "Environment=SETTINGS_FILE=" s "/settings.yaml"; next } /^Environment=PORT=/ { print "Environment=PORT=81"; next } { print }'
 rerun_refused "13 explicit state does not excuse the port" "Environment=PORT=81" HELMCENTRAL_STATE_DIR="$S"
 grep -qF 'SETTINGS_FILE' "$err" && bad "13 explicit state: named SETTINGS_FILE: $(cat "$err")"
+
+# 14. The test script itself: a mktemp that fails or prints nothing must stop it
+# before anything is deleted. Run it in an empty folder, so a broken script can
+# only hurt that folder.
+mkdir "$work/fakebin" "$work/inner" "$work/nest"
+printf '#!/bin/sh\nexit 1\n' >"$work/fakebin/mktemp"
+chmod +x "$work/fakebin/mktemp"
+for body in 'exit 1' 'echo; exit 0' 'echo /; exit 0' "echo $work/inner"; do
+	printf '#!/bin/sh\n%s\n' "$body" >"$work/fakebin/mktemp"
+	: >"$work/inner/keep"
+	(cd "$work/inner" && env PATH="$work/fakebin:$PATH" INSTALL_TEST_DIR="$work/nest" "$shell" "$root/scripts/install-test.sh") >"$work/inner.out" 2>&1
+	irc=$?
+	[ "$irc" -eq 1 ] || bad "14 mktemp '$body': test script exited $irc, want 1: $(head -n 3 "$work/inner.out")"
+	grep -q 'install-test: failed because' "$work/inner.out" || bad "14 mktemp '$body': stopped for another reason: $(head -n 3 "$work/inner.out")"
+	[ -f "$work/inner/keep" ] && [ -f "$script" ] || bad "14 mktemp '$body': deleted something"
+done
+
+# 15. A program folder inside the state folder (Linux, service user not root):
+# the service user would own its own program, so it dies before a download,
+# comparing the program's real location with the state dir. The other way
+# round, and root, are fine.
+for pfx in "$S" "$S/" "$S/bin" "$S/a/b"; do
+	fresh
+	inst HELMCENTRAL_PREFIX="$pfx" HELMCENTRAL_STATE_DIR="$S"
+	expect_die "15 prefix '$pfx'" "HELMCENTRAL_PREFIX"
+	grep -qF 'inside it' "$err" || bad "15 prefix '$pfx': no reason: $(cat "$err")"
+	nothing_changed "15 prefix '$pfx'"
+done
+fresh
+inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$work/c/x/../s/bin" HELMCENTRAL_STATE_DIR="$S"
+expect_die "15 no service, dots" "HELMCENTRAL_PREFIX"
+nothing_changed "15 no service, dots"
+inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$S//./bin" HELMCENTRAL_STATE_DIR="$S"
+expect_die "15 no service, doubled" "HELMCENTRAL_PREFIX"
+# A sibling with the same start is not inside it.
+fresh
+inst HELMCENTRAL_PREFIX="${S}bin" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "15 sibling exited $rc: $(cat "$err")"
+fresh
+inst HELMCENTRAL_PREFIX="$work/c" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "15 prefix above the state dir exited $rc: $(cat "$err")"
+fresh
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="$S/bin" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "15 root service exited $rc: $(cat "$err")"
+fresh
+inst STUB_UNAME_S=Darwin STUB_UNAME_M=arm64 HELMCENTRAL_PREFIX="$S/bin" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "15 mac exited $rc: $(cat "$err")"
+# The state folder can't be where the program file goes, or under it.
+for st in "$work/c/helmcentral" "$work/c/helmcentral/state"; do
+	fresh
+	inst HELMCENTRAL_PREFIX="$work/c" HELMCENTRAL_STATE_DIR="$st"
+	expect_die "15 state at the program file '$st'" "HELMCENTRAL_STATE_DIR"
+	nothing_changed "15 state at the program file '$st'"
+done
+# A link inside the state folder is the service user's to change, so the real
+# folder is what gets used from then on.
+fresh
+mkdir -p "$S/data" "$S/cache" "$S/plugins" "$work/c/real/bin"
+ln -s "$work/c/real/bin" "$S/bin"
+inst HELMCENTRAL_PREFIX="$S/bin" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "15 link out of the state dir exited $rc: $(cat "$err")"
+grep -qxF "ExecStart=$work/c/real/bin/helmcentral" "$unitdir/helmcentral.service" || bad "15 link out of the state dir: the unit runs through it"
+# An installed unit with that layout stops a plain re-run and says how out.
+fresh
+printf '[Service]\nUser=helmcentral\nGroup=helmcentral\nEnvironment=HELMCENTRAL_STATE_DIR=%s\nEnvironment=SETTINGS_FILE=%s/settings.yaml\nEnvironment=PORT=8080\nExecStart=%s/bin/helmcentral\n' "$S" "$S" "$S" >"$unitdir/helmcentral.service"
+mkdir -p "$S/data" "$S/cache" "$S/plugins"
+inst
+expect_die "15 unit layout" "HELMCENTRAL_PREFIX"
+nothing_changed "15 unit layout"
+inst HELMCENTRAL_PREFIX="$P"
+[ "$rc" -eq 0 ] || bad "15 unit layout, moved the program, exited $rc: $(cat "$err")"
+# Error texts never offer one path for both locations.
+fresh
+inst_bad HELMCENTRAL_PREFIX=/home/x HELMCENTRAL_STATE_DIR="$work/c/ok"
+expect_die "15 hidden prefix" "HELMCENTRAL_PREFIX"
+grep -qF '/usr/local/bin' "$err" || bad "15 hidden prefix: no program suggestion: $(cat "$err")"
+grep -qF '/var/lib/helmcentral' "$err" && bad "15 hidden prefix: offered the state folder: $(cat "$err")"
+# A refused state folder is never suggested back.
+sed '$d' "$script" >"$work/lib.sh"
+# Silverblue's real home folders are hidden from the service too.
+for h in /var/home /var/home/x /var/roothome /var/roothome/x; do
+	"$shell" -c '. "$1"; SUDO=; PREFIX=/usr/local/bin; STATE_DIR=/var/lib/x; check_hidden HELMCENTRAL_PREFIX "$2"' sh "$work/lib.sh" "$h" >/dev/null 2>&1 && bad "15: $h was not refused"
+done
+"$shell" -c '. "$1"; SUDO=; PREFIX=/usr/local/bin; STATE_DIR=/var/lib/x; check_hidden HELMCENTRAL_PREFIX /var/homes/x' sh "$work/lib.sh" >/dev/null 2>&1 || bad "15: /var/homes/x was refused"
+sug=$("$shell" -c '. "$1"; SUDO=; PREFIX=/usr/local/bin; STATE_DIR=/opt/helmcentral; suggest_state' sh "$work/lib.sh")
+case $sug in
+*/opt/helmcentral*) bad "15: suggested the refused /opt/helmcentral: $sug" ;;
+*/var/lib/helmcentral*) ;;
+*) bad "15: no suggestion: $sug" ;;
+esac
+sug=$("$shell" -c '. "$1"; SUDO=; PREFIX=/usr/local/bin; STATE_DIR=/var/lib/helmcentral; suggest_state' sh "$work/lib.sh")
+case $sug in
+*/var/lib/helmcentral*) bad "15: suggested the refused /var/lib/helmcentral: $sug" ;;
+*/opt/helmcentral*) ;;
+*) bad "15: no suggestion: $sug" ;;
+esac
+# Suggestions never hold the other location, and skip /opt when it is a link.
+printf '#!/bin/sh\ncase $1 in test) case ":$LINKS:" in *":$3:"*) exit 0 ;; esac; exit 1 ;; readlink) echo "$LINKTO" ;; esac\n' >"$work/linkcheck"
+chmod +x "$work/linkcheck"
+suggest() {
+	# suggest <links> <prefix> <state> <state|prefix>
+	LINKS=$1 "$shell" -c '. "$1"; SUDO=$2; PREFIX=$3; STATE_DIR=$4; suggest_$5' sh "$work/lib.sh" "$work/linkcheck" "$2" "$3" "$4"
+}
+case $(suggest "" /opt/helmcentral/bin /var/lib/helmcentral state) in */opt/helmcentral*) bad "15: suggested a state dir that holds the program" ;; esac
+case $(suggest "" /opt/helmcentral /var/lib/helmcentral state) in */opt/helmcentral*) bad "15: suggested the program's folder as the state dir" ;; esac
+case $(suggest /opt /usr/local/bin /var/lib/x state) in */opt/*) bad "15: suggested a state dir under a linked /opt" ;; esac
+case $(suggest "" /usr/local/bin /var/lib/x state) in */opt/helmcentral*) ;; *) bad "15: left /opt/helmcentral out for no reason" ;; esac
+case $(suggest "" /opt /var/lib/x state) in */opt/helmcentral*) bad "15: suggested the program file as the state dir" ;; esac
+case $(suggest "" /usr/local/bin /usr/local prefix) in */usr/local/bin*) bad "15: suggested a program folder inside the state dir" ;; esac
+case $(suggest /opt /usr/local/bin /var/lib/x prefix) in */opt/*) bad "15: suggested a prefix under a linked /opt" ;; esac
+
+# 16. A single assignment on its own line is skipped when the state dir is set;
+# the same assignment sharing its line with others, or a settings file kept
+# elsewhere, stops the install and is named.
+fix_unit() {
+	# fix_unit <awk program for the state line> <awk program for the settings line> [rest]
+	mkdir_unit
+	edit_unit "/^Environment=HELMCENTRAL_STATE_DIR=/ { $1; next } /^Environment=SETTINGS_FILE=/ { $2; next } { print }"
+}
+for sl in 'print "Environment=HELMCENTRAL_STATE_DIR=" s " TZ=UTC"' 'print "Environment=\"HELMCENTRAL_STATE_DIR=" s "\" \"TZ=UTC\""' \
+	'print "Environment=HELMCENTRAL_STATE_DIR=" s " SETTINGS_FILE=/etc/x.yaml"'; do
+	fix_unit "$sl" 'print'
+	rerun_refused "16 shared line" "Environment=" HELMCENTRAL_STATE_DIR="$S"
+	grep -q 'TZ=UTC\|SETTINGS_FILE=/etc/x.yaml' "$err" || bad "16 shared line: not named: $(cat "$err")"
+done
+for fl in 'print "Environment=SETTINGS_FILE=/etc/other.yaml"' 'print "Environment=\"SETTINGS_FILE=/etc/other.yaml\""' \
+	'print "Environment=SETTINGS_FILE=" s "/settings.yaml TZ=UTC"' 'print "Environment=SETTINGS_FILE=" s "/elsewhere/settings.yaml"'; do
+	fix_unit 'print' "$fl"
+	rerun_refused "16 settings '$fl'" "SETTINGS_FILE" HELMCENTRAL_STATE_DIR="$S"
+	[ ! -e "$P/helmcentral" ] || bad "16: installed"
+done
+# Quoted single assignments with trailing blanks are skipped.
+fix_unit 'print "Environment=\"HELMCENTRAL_STATE_DIR=" s "\"  "' 'print "Environment=\"SETTINGS_FILE=" s "/settings.yaml\""'
+inst HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "16 quoted single assignments exited $rc: $(cat "$err")"
+# A malformed state line, so the old state dir cannot be read: the settings file
+# must be the new state dir's, else it stops.
+fix_unit 'next' 'print "Environment=SETTINGS_FILE=/old/state/settings.yaml"'
+rerun_refused "16 old settings, no state line" "SETTINGS_FILE" HELMCENTRAL_STATE_DIR="$S"
+# A quoted old state line is read, so its own settings file is fine.
+fix_unit 'print "Environment=\"HELMCENTRAL_STATE_DIR=/old/state\" "' 'print "Environment=SETTINGS_FILE=/old/state/settings.yaml"'
+inst HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "16 quoted old state exited $rc: $(cat "$err")"
+# Blanks before the line and around the first = are fine too.
+fix_unit 'print "   Environment = HELMCENTRAL_STATE_DIR=" s' 'print "\tEnvironment = SETTINGS_FILE=" s "/settings.yaml"'
+inst HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "16 indented lines exited $rc: $(cat "$err")"
+# The old state dir's own settings file is fine when its line can be read.
+fix_unit 'print "Environment=HELMCENTRAL_STATE_DIR=/old/state/"' 'print "Environment=SETTINGS_FILE=/old/state/settings.yaml"'
+inst HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "16 old state's settings exited $rc: $(cat "$err")"
+# Without HELMCENTRAL_STATE_DIR nothing is skipped.
+fix_unit 'print "Environment=\"HELMCENTRAL_STATE_DIR=" s "\""' 'print'
+rerun_refused "16 not explicit" "HELMCENTRAL_STATE_DIR"
+
+# 17. The unit and its drop-ins are read with sudo, and what cannot be read
+# stops the install instead of passing.
+fresh
+mkdir "$unitdir/helmcentral.service.d"
+printf '[Service]\nEnvironment=PORT=9090\n' >"$unitdir/helmcentral.service.d/o.conf"
+printf '[Service]\nUser=helmcentral\nGroup=helmcentral\nEnvironment=HELMCENTRAL_STATE_DIR=%s\nEnvironment=SETTINGS_FILE=%s/settings.yaml\nEnvironment=PORT=8080\nExecStart=%s/helmcentral\n' "$S" "$S" "$P" >"$unitdir/helmcentral.service"
+inst STUB_ID_U=1000
+rm -f "$P/helmcentral"
+logged "^sudo ls -A $unitdir\$" || bad "17: unit folder not listed with sudo: $(cat "$log")"
+logged "^sudo ls -A $unitdir/helmcentral.service.d" || bad "17: drop-in folder not listed with sudo: $(cat "$log")"
+logged "^sudo cat $unitdir/helmcentral.service.d/o.conf" || bad "17: drop-in not read with sudo: $(cat "$log")"
+logged "^sudo cat $unitdir/helmcentral.service\$" || bad "17: unit not read with sudo: $(cat "$log")"
+[ "$rc" -eq 0 ] || bad "17 exited $rc: $(cat "$err")"
+# A sudo that reads stdin must not eat the list of drop-ins being walked.
+printf '[Service]\nUser=bob\n' >"$unitdir/helmcentral.service.d/z.conf"
+mv "$unitdir/helmcentral.service.d/o.conf" "$unitdir/helmcentral.service.d/a.conf"
+inst STUB_ID_U=1000 STUB_SUDO_EAT_STDIN=1
+expect_die "17 stdin" "z.conf"
+mv "$unitdir/helmcentral.service.d/a.conf" "$unitdir/helmcentral.service.d/o.conf"
+rm "$unitdir/helmcentral.service.d/z.conf"
+inst STUB_ID_U=1000 STUB_SUDO_CAT_FAIL=1
+expect_die "17 cat fails" "cannot read"
+nothing_changed "17 cat fails"
+rm "$unitdir/helmcentral.service"
+inst STUB_ID_U=1000 STUB_SUDO_CAT_FAIL=1 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17 drop-in cat fails" "o.conf"
+nothing_changed "17 drop-in cat fails"
+inst STUB_ID_U=1000 STUB_SUDO_LS_FAIL=1 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17 drop-in folder cannot be listed" "cannot look inside"
+nothing_changed "17 drop-in folder cannot be listed"
+# A drop-in that overrides the unit is found when read through sudo too.
+printf '[Service]\nUser=bob\n' >"$unitdir/helmcentral.service.d/o.conf"
+inst STUB_ID_U=1000 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17 drop-in as user" "o.conf"
+nothing_changed "17 drop-in as user"
+
+# 17b. systemd ignores drop-ins whose names start with a dot and entries that
+# are not regular files, so they do not stop the install.
+fresh
+mkdir "$unitdir/helmcentral.service.d"
+printf '[Service]\nUser=bob\n' >"$unitdir/helmcentral.service.d/.hidden.conf"
+mkdir "$unitdir/helmcentral.service.d/dir.conf"
+ln -s "$work/c/nowhere" "$unitdir/helmcentral.service.d/dangling.conf"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "17b ignored drop-ins exited $rc: $(cat "$err")"
+printf '[Service]\nUser=bob\n' >"$work/c/linked.conf"
+ln -s "$work/c/linked.conf" "$unitdir/helmcentral.service.d/link.conf"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17b link to a real drop-in" "link.conf"
+
+# 17c. A unit that exists by name but is not a plain file: masked (a link to
+# /dev/null), dangling, or not a file. A link to a real unit works as before.
+fresh
+ln -s /dev/null "$unitdir/helmcentral.service"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17c masked" "the service is masked; run systemctl unmask helmcentral, then run the script again"
+nothing_changed "17c masked"
+fresh
+ln -s "$work/c/nowhere" "$unitdir/helmcentral.service"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17c dangling" "$unitdir/helmcentral.service"
+grep -qF 'masked' "$err" && bad "17c dangling: called it masked: $(cat "$err")"
+nothing_changed "17c dangling"
+fresh
+mkdir "$unitdir/helmcentral.service"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "17c folder" "$unitdir/helmcentral.service"
+nothing_changed "17c folder"
+mkdir_unit
+mv "$unit" "$work/c/real.service"
+ln -s "$work/c/real.service" "$unit"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "17c link to a real unit exited $rc: $(cat "$err")"
+
+# 18. A restored backup (a data folder with its database or key) is accepted,
+# and so is a folder holding only lost+found. Nothing else widens.
+for marker in helmcentral.sqlite secrets.key; do
+	fresh
+	mkdir -p "$S/data"
+	echo keep >"$S/data/$marker"
+	echo keep >"$S/settings.yaml"
+	inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+	[ "$rc" -eq 0 ] || bad "18 backup with $marker exited $rc: $(cat "$err")"
+	[ "$(cat "$S/settings.yaml")" = keep ] || bad "18 backup with $marker: settings overwritten"
+done
+fresh
+mkdir -p "$S/data"
+echo x >"$S/data/notes.txt"
+echo keep >"$S/settings.yaml"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+refused_state "18 data folder without a marker"
+fresh
+mkdir -p "$S/data/helmcentral.sqlite"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+refused_state "18 marker is a folder"
+fresh
+mkdir -p "$S/lost+found"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "18 lost+found only exited $rc: $(cat "$err")"
+fresh
+mkdir -p "$S/lost+found" "$S/other"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+refused_state "18 lost+found and another"
+
+# 20. A user other than the one this run would use stops the install, root
+# included: a unit written as root because there was no useradd is not quietly
+# switched to helmcentral, and one written as helmcentral is not quietly
+# switched to root.
+fresh
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "20 root install exited $rc: $(cat "$err")"
+rm -f "$P/helmcentral"
+for env in STUB_USER_EXISTS=0 STUB_USER_EXISTS=1; do
+	inst "$env"
+	expect_die "20 root unit, $env" "User=root"
+	grep -qF 'delete' "$err" || bad "20 root unit, $env: no way out: $(cat "$err")"
+	grep -qF "HELMCENTRAL_PREFIX=$P" "$err" || bad "20 root unit, $env: way out lacks the prefix: $(cat "$err")"
+	nothing_changed "20 root unit, $env"
+done
+mkdir_unit
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0
+expect_die "20 helmcentral unit, root run" "User=helmcentral"
+nothing_changed "20 helmcentral unit, root run"
+# This is no hand edit and offers both ways out. v0.70.0 wrote this unit on a
+# machine without useradd, so an untouched one gets this message.
+for no in 'edited by hand' 'Restore'; do
+	grep -qF "$no" "$err" && bad "20 helmcentral unit, root run: said '$no': $(cat "$err")"
+done
+for want in 'Create the helmcentral user' "HELMCENTRAL_PREFIX=$P" 'run as root'; do
+	grep -qF "$want" "$err" || bad "20 helmcentral unit, root run: lacks '$want': $(cat "$err")"
+done
+# The same holds for the root unit: no contradictory advice.
+fresh
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+rm -f "$P/helmcentral"
+inst
+for no in 'edited by hand' 'Restore'; do
+	grep -qF "$no" "$err" && bad "20 root unit: said '$no': $(cat "$err")"
+done
+# Following the way out works.
+fresh
+inst PATH="$bin:$sbin" STUB_USER_EXISTS=0 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+rm "$unitdir/helmcentral.service"
+inst HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "20 way out exited $rc: $(cat "$err")"
+grep -qxF 'User=helmcentral' "$unitdir/helmcentral.service" || bad "20 way out: user not helmcentral"
+
+# 22. The unit folder may not exist (a first install), and a unit that goes on
+# over a line is never read as ours.
+fresh
+inst HELMCENTRAL_UNIT_DIR="$work/c/nodir" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+[ "$rc" -eq 0 ] || bad "22 no unit folder exited $rc: $(cat "$err")"
+[ -f "$work/c/nodir/helmcentral.service" ] || bad "22: unit not written"
+for bs in 'Environment=PORT=8080 \\
+SETTINGS_FILE=/etc/x.yaml' 'User=helmcentral \\
+Group=bob' 'EnvironmentFile=/etc/a \\
+/etc/b'; do
+	for ex in "" "$S"; do
+		mkdir_unit
+		printf "$bs\n" "$S" >>"$unit"
+		if [ -n "$ex" ]; then inst HELMCENTRAL_STATE_DIR="$ex"; else inst; fi
+		[ "$rc" -ne 0 ] || bad "22 continuation '$bs' ($ex): exited 0"
+		grep -qF '\' "$err" || bad "22 continuation '$bs' ($ex): line not named: $(cat "$err")"
+		nothing_changed "22 continuation '$bs' ($ex)"
+	done
+done
+# A drop-in setting split over a continuation line is matched by name.
+fresh
+mkdir "$unitdir/helmcentral.service.d"
+printf '[Service]\nEnvironment=A=1 \\
+SETTINGS_FILE=/etc/x.yaml\n' >"$unitdir/helmcentral.service.d/o.conf"
+inst_bad HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "22 drop-in continuation" "o.conf"
+# Advice for a state line the script cannot read: setting the variable when the
+# line holds that one assignment, restoring the line when it holds more, and
+# leaving one line when there are several. Other lines that mention the name
+# are not state lines.
+mkdir_unit
+edit_unit '/^Environment=HELMCENTRAL_STATE_DIR=/ { print "Environment=\"HELMCENTRAL_STATE_DIR=" s "\""; next } { print }'
+inst
+expect_die "22 quoted state line" "Set HELMCENTRAL_STATE_DIR"
+mkdir_unit
+edit_unit '/^Environment=HELMCENTRAL_STATE_DIR=/ { print "Environment=HELMCENTRAL_STATE_DIR=" s " TZ=UTC"; next } { print }'
+inst
+expect_die "22 shared state line" "Restore the line"
+grep -qF 'Set HELMCENTRAL_STATE_DIR' "$err" && bad "22 shared state line: advised setting it: $(cat "$err")"
+mkdir_unit
+edit_unit '/^Environment=HELMCENTRAL_STATE_DIR=/ { print; print; next } { print }'
+inst
+expect_die "22 two state lines" "Leave only one"
+mkdir_unit
+printf 'ExecStartPre=/bin/true # HELMCENTRAL_STATE_DIR is %s\n' "$S" >>"$unit"
+inst
+[ "$rc" -eq 0 ] || bad "22 other line naming the state dir exited $rc: $(cat "$err")"
+# The notice names the service only when there is one.
+fresh
+inst STUB_ID_U=1000 HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+grep -qF 'Reading the installed service and installing needs sudo' "$out" || bad "22: sudo notice: $(cat "$out")"
+fresh
+inst STUB_ID_U=1000 PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+grep -qF 'Installing needs sudo' "$out" || bad "22: no-service sudo notice: $(cat "$out")"
+grep -qF 'installed service' "$out" && bad "22: no-service notice names the service"
+
+# 21a. sudo is proved before anything else goes through it: when the first sudo
+# call fails and the rest would work, the run dies and changes nothing.
+fresh
+mkdir "$unitdir/helmcentral.service.d"
+printf '[Service]\nEnvironment=PORT=9090\n' >"$unitdir/helmcentral.service.d/o.conf"
+inst STUB_ID_U=1000 STUB_SUDO_FIRST_FAIL="$work/first" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+expect_die "21a first sudo fails" "sudo"
+nothing_changed "21a first sudo fails"
+[ "$(grep -c '^sudo ' "$log")" -eq 1 ] || bad "21a: more than the one failing sudo call ran: $(cat "$log")"
+grep -qF 'needs sudo' "$out" || bad "21a: no notice before the prompt: $(cat "$out")"
+rm -f "$work/first"
+
+# 21. The installer's own PATH addition can be set, so the tests never reach
+# the machine's useradd, groupadd or systemctl (inst sets it empty).
+fresh
+mkdir "$work/extra"
+stub "$work/extra" systemctl ':'
+inst PATH="$bin:$ubin" HELMCENTRAL_EXTRA_PATH="$work/extra" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+logged '^systemctl' || bad "21: HELMCENTRAL_EXTRA_PATH was not added to PATH: $(cat "$log")"
+fresh
+inst PATH="$bin:$ubin" HELMCENTRAL_PREFIX="$P" HELMCENTRAL_STATE_DIR="$S"
+logged '^systemctl' && bad "21: reached a systemctl outside the stubs"
 
 [ "$fail" -eq 0 ] && echo "install: all cases passed"
 exit "$fail"
