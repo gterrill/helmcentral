@@ -63,7 +63,7 @@ type sqliteProfile struct {
 // applied to foreign_keys alone.
 //
 // _txlock=immediate (a modernc/sqlite DSN parameter, not a _pragma - see
-// sqlite.go's own doc comment on Driver.Open) makes every db.Begin() issue
+// driver.go's own doc comment on Driver.Open) makes every db.Begin() issue
 // "BEGIN IMMEDIATE" instead of the default "BEGIN" (deferred): a deferred
 // transaction takes no lock and no read snapshot until its first statement
 // runs, and a multi-statement transaction that reads before it writes (e.g.
@@ -381,7 +381,7 @@ func (c *timedConnector) Connect(context.Context) (driver.Conn, error) {
 func (c *timedConnector) Driver() driver.Driver { return c.drv }
 
 // asDriver asserts that v, something modernc's driver returned, implements
-// the interface T. modernc v1.34.4 does; if an upgrade drops one, opening
+// the interface T. modernc v1.64.0 does; if an upgrade drops one, opening
 // fails here instead of statements going untimed.
 func asDriver[T any](v any, name string) (T, error) {
 	t, ok := v.(T)
