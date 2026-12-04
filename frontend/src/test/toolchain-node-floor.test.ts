@@ -24,8 +24,9 @@ const repoFile = (path: string) => readFileSync(resolve('..', path), 'utf8')
 // Every place that names a Node version: they move together, so what CI tests
 // is what the release builds on and what a developer runs.
 const nodePins = [
-  ...['Dockerfile', 'frontend/Dockerfile', 'docker-compose.dev.yml'].map((path) => ({ path, pin: /\bnode:(\d+)-alpine/g })),
-  ...['.github/workflows/ci.yml', '.github/workflows/release.yml'].map((path) => ({ path, pin: /node-version:\s*(\d+)/g })),
+  ...['Dockerfile', 'frontend/Dockerfile'].map((path) => ({ path, pin: /^FROM\s+(?:--platform=\S+\s+)?node:(\S+)/gm })),
+  { path: 'docker-compose.dev.yml', pin: /^\s*image:\s*node:(\S+)/gm },
+  ...['.github/workflows/ci.yml', '.github/workflows/release.yml'].map((path) => ({ path, pin: /^\s*node-version:\s*(\S+)/gm })),
 ]
 
 function majorOf(range: string | undefined) {
@@ -43,7 +44,7 @@ describe('frontend toolchain', () => {
   })
 
   it.each(nodePins)('$path runs the Node major that @types/node describes', ({ path, pin }) => {
-    const majors = [...repoFile(path).matchAll(pin)].map((m) => Number(m[1]))
+    const majors = [...repoFile(path).matchAll(pin)].map((m) => majorOf(m[1]))
     expect(majors.length).toBeGreaterThan(0)
     expect(new Set(majors)).toEqual(new Set([majorOf(packageJson.devDependencies?.['@types/node'])]))
   })
