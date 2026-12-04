@@ -161,7 +161,9 @@ dev: check-vite-config
 	# changed) skips it and leaves the frontend_node_modules volume stale
 	# whenever package.json gains a dependency. Recreating on every `make dev`
 	# guarantees it reruns; npm install is a fast no-op when nothing changed.
-	docker compose -f docker-compose.dev.yml --profile dev up -d --force-recreate backend-dev frontend-dev
+	# --build: a Go or air bump in backend/Dockerfile.dev needs a new image, or the
+	# old one meets a go.mod it cannot build.
+	docker compose -f docker-compose.dev.yml --profile dev up -d --build --force-recreate backend-dev frontend-dev
 	@echo ""
 	@echo "Dashboard: http://localhost:5173  (ready once npm install finishes; make logs to watch)"
 	@lan=$$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | awk '{print $$1}'); \
@@ -193,7 +195,7 @@ build-status:
 # click Save can't touch ./settings.yaml or ./backend/data. Safe to tear down
 # and recreate at will — unlike the dev stack, nothing here is shared.
 e2e-up: check-vite-config
-	docker compose -f docker-compose.dev.yml --profile e2e up -d --force-recreate backend-e2e frontend-e2e
+	docker compose -f docker-compose.dev.yml --profile e2e up -d --build --force-recreate backend-e2e frontend-e2e
 	@echo "E2E dashboard: http://localhost:5174  (API: http://localhost:8090)"
 
 # `rm -sf`, never `down`: compose's `down` is project-wide and ignores

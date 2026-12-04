@@ -60,6 +60,8 @@ cleanup() { [ -z "${TMP:-}" ] || rm -rf "$TMP"; }
 
 # The last release whose checksums.txt did not list the plugin bundle.
 LAST_UNLISTED_BUNDLE=0.70.0
+# The last release that runs on macOS before 13.
+LAST_BEFORE_MACOS_13=0.71.0
 
 check_tools() {
   need uname
@@ -624,11 +626,10 @@ verify() {
   [ "$actual" = "$expected" ] || die "checksum mismatch for $1 (expected $expected, got $actual)"
 }
 
-# bundle_unlisted_ok: succeeds when the version predates checksums that list
-# the plugin bundle, dies when the version is not MAJOR.MINOR.PATCH.
-bundle_unlisted_ok() {
-  rc=0
-  awk -v v="$BARE_VERSION" -v max="$LAST_UNLISTED_BUNDLE" 'BEGIN {
+# version_at_most <max>: 0 when the version being installed is <max> or older,
+# 1 when newer, 2 when it is not MAJOR.MINOR.PATCH.
+version_at_most() {
+  awk -v v="$BARE_VERSION" -v max="$1" 'BEGIN {
     re = "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     if (v !~ re) exit 2
     split(v, a, "."); split(max, b, ".")
@@ -637,7 +638,28 @@ bundle_unlisted_ok() {
       if (a[i] + 0 > b[i] + 0) exit 1
     }
     exit 0
-  }' || rc=$?
+  }'
+}
+
+# check_macos: dies when this Mac is too old for the version being installed.
+# A version that is not MAJOR.MINOR.PATCH counts as new.
+check_macos() {
+  [ "$GOOS" = darwin ] || return 0
+  if version_at_most "$LAST_BEFORE_MACOS_13"; then return 0; fi
+  need sw_vers
+  macos=$(sw_vers -productVersion) || die "could not read this Mac's macOS version"
+  major=${macos%%.*}
+  case $major in
+    '' | *[!0-9]*) die "could not read this Mac's macOS version: '$macos'" ;;
+  esac
+  [ "$major" -ge 13 ] || die "Helmcentral $VERSION needs macOS 13 or newer, and this Mac has $macos. Update macOS, or set HELMCENTRAL_VERSION=v$LAST_BEFORE_MACOS_13"
+}
+
+# bundle_unlisted_ok: succeeds when the version predates checksums that list
+# the plugin bundle, dies when the version is not MAJOR.MINOR.PATCH.
+bundle_unlisted_ok() {
+  rc=0
+  version_at_most "$LAST_UNLISTED_BUNDLE" || rc=$?
   case $rc in
     0) return 0 ;;
     1) return 1 ;;
@@ -870,6 +892,7 @@ main() {
   check_prefix
   check_unit
   resolve_version
+  check_macos
 
   TMP=""
   trap cleanup EXIT

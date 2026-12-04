@@ -117,7 +117,7 @@ behind OpenRouter emit `content` as an array of parts instead of a plain
 string, or `arguments` as a bare JSON object instead of the OpenAI-standard
 JSON-encoded string, and both need tolerant decoding
 (`openRouterContent`, `openRouterArguments`) a strict OpenAI client would
-reject; and the backend stays pinned at Go 1.22, so pulling in a dependency
+reject; and the backend was pinned at Go 1.22 at the time, so pulling in a dependency
 graph sized for the full OpenAI API surface costs more than it returns for
 one endpoint. The whole client is one POST behind one `Do(req)` seam,
 mirroring `overpassFetcher`'s shape so it can be faked the same way in

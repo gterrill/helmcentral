@@ -11,6 +11,11 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Breaking
+
+- **On a Mac, Helmcentral now needs macOS 13 or newer.** If yours is on an older
+  version, update macOS before you install this release.
+
 ## [0.71.0] - 2026-12-04
 
 ### Breaking

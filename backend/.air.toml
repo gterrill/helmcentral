@@ -6,7 +6,7 @@ tmp_dir = "tmp"
 # the last good binary running, so without this a compile error leaves a stale
 # backend serving with nothing to say so. See scripts/dev-build.sh.
 cmd = "./scripts/dev-build.sh"
-bin = "./tmp/helmcentral"
+entrypoint = ["./tmp/helmcentral"]
 delay = 500
 exclude_dir = ["tmp", "cache"]
 include_ext = ["go", "yaml", "yml", "env"]

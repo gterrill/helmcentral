@@ -77,7 +77,7 @@ Docker, manual binaries and upgrading:
 - **Linux, macOS or Windows.** Builds cover Linux on x86-64, arm64 and armv7
   (which covers the Raspberry Pi 2 and every later model, including the
   Zero 2 W, but not the older ARMv6 boards: the Pi 1, Pi Zero, Zero W and
-  Compute Module 1), plus macOS and Windows. Linux gets a
+  Compute Module 1), plus macOS (13 or newer) and Windows. Linux gets a
   systemd service. There's nothing else to install alongside it.
 - **A SignalK server** on your network, with
   [`signalk-derived-data`](https://github.com/SignalK/signalk-derived-data) for
