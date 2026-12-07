@@ -33,11 +33,13 @@ jobs:
           fetch-depth: 2
 
       # code=false only when every changed file is under docs/ (but not
-      # docs/examples/, which holds plugin source), or is README.md or
-      # CHANGELOG.md. AGENTS.md and the other root Markdown steer agents, so
-      # they count as code. A failed diff fails the job rather than reading
-      # as "docs only". --no-renames lists a file moved into docs/ under its
-      # old path too.
+      # docs/examples/, which holds plugin source), or is README.md,
+      # CHANGELOG.md, GLOSSARY.md or CONTEXT.md. AGENTS.md and the other root
+      # Markdown steer how agents work, so they count as code. GLOSSARY.md and
+      # CONTEXT.md steer only the words agents use, and no test or build reads
+      # them, so a change to them alone cannot fail a check. A failed diff
+      # fails the job rather than reading as "docs only". --no-renames lists a
+      # file moved into docs/ under its old path too.
       - id: diff
         run: |
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
@@ -46,7 +48,7 @@ jobs:
           fi
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           if echo "$files" | grep -qE '^docs/examples/' \
-            || echo "$files" | grep -qvE '^(docs/|README\.md$|CHANGELOG\.md$)'; then
+            || echo "$files" | grep -qvE '^(docs/|README\.md$|CHANGELOG\.md$|GLOSSARY\.md$|CONTEXT\.md$)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
