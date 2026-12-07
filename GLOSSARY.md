@@ -46,6 +46,72 @@ _Avoid_: Sector, protection range
 Shelter that comes only from reef lying upwind, which changes with the tide
 and never counts as better than partial.
 
+## Equipment
+
+**Equipment item**:
+A physical piece of the boat's gear, such as an engine, a battery, the
+generator or the hot water heater. It may report through several sources and
+be part of another item.
+_Avoid_: Device, instance, source
+
+**Profile**:
+What Helmcentral knows about a sort of gear: its kind, its operating limits,
+its maintenance schedule and whether it reports only while the item it is part
+of runs. A profile is either a make and model, such as a Yanmar 4JH engine, or
+the generic one for a kind.
+_Avoid_: Template, equipment type
+
+**Generic profile**:
+The profile for a kind with no make or model, such as "Alternator". It is what
+an item has until the operator names its make and model, which they never have
+to.
+_Avoid_: Default profile, blank profile
+
+**Kind**:
+What sort of gear an equipment item is (engine, alternator, battery, heater),
+taken from its profile.
+_Avoid_: Type, category, group
+
+**Vessel**:
+The boat itself, as the equipment item that holds every source no other item
+has claimed, such as depth, position and wind. It is never removed and is part
+of nothing.
+_Avoid_: Own ship, self
+
+**Part of**:
+How one equipment item sits inside another, as each engine's starter battery
+is part of that engine. An item is part of at most one other. Removing the
+larger item leaves its parts as items of their own.
+_Avoid_: Child, sub-item, component
+
+**Source**:
+One place on the boat's network where an equipment item reports, such as the
+generator's own readings, its start switch or the AC meter on its output. An
+item may have several sources, never two of the same sort; a source belongs to
+one item.
+_Avoid_: Path, instance, signal
+
+**Network device**:
+One sender on the boat's network, such as an engine gateway or the GX, as
+SignalK names it. One network device may report for several items' sources.
+_Avoid_: $source, talker, source
+
+**Reading**:
+One value a source reports, such as engine RPM, boost or a battery's state of
+charge.
+_Avoid_: Signal, path, leaf
+
+**Switch**:
+A source that turns an equipment item on or off, such as the heater's switch on
+the GX or the generator's start. A switch that powers one item belongs to that item.
+_Avoid_: Relay, switch item
+
+**Circuit**:
+An equipment item that is a switch feeding more than one item, such as one
+breaker for both bilge pumps, or the switch that joins the two starter
+batteries.
+_Avoid_: Breaker, shared switch
+
 ## Alarms
 
 **Network alarm**:

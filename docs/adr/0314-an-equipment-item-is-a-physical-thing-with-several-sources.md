@@ -1,0 +1,195 @@
+# ADR 0314: An Equipment Item Is A Physical Thing With Several Sources
+
+## Status
+
+Accepted (2026-12-07). Not built. Amends
+[ADR 0187](0187-equipment-items-own-their-signalk-source.md) (one source per
+item, the item's kind taken from its source, the generator's AC input as a bare
+instance, state-of-charge bands bound by `path_role`),
+[ADR 0147](0147-silent-source-ignores-key-off-and-plugins.md) (the key-off
+window, for parts of an engine),
+[ADR 0307](0307-the-hot-water-heater-runs-on-shore-power-and-spare-charge.md)
+(solar chargers to watch as raw GX ids) and
+[ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md) (the heater as a switch
+item).
+
+## Context
+
+ADR 0187 gave each equipment item one SignalK source and took the item's kind
+from it. That fitted a battery or a tank, and it has bent every time a real
+piece of gear reported in more than one place:
+
+- **The hot water heater** has a relay and may have a temperature sensor. ADR
+  0307 kept the relay out of the item model; ADR 0311 brought it in by making a
+  switch item and naming it "Hot water heater". The heater's manual and service
+  history now hang off a relay. Replace the heater and keep the relay, and the
+  new heater inherits the old one's records. Add a temperature sensor, and there
+  is nowhere to put it.
+- **The generator** reports its own readings under `electrical.generator.<id>`,
+  is started by a switch, and has its real power measured by an AC meter. Only
+  the first is on the item. The AC meter is a bare instance id in the roles
+  block, and the switch is nowhere.
+- **The engine** has a starter battery. Nothing says the battery belongs to the
+  engine, so nothing can show a flat starter battery as the engine's problem.
+- **Alarm rules** hold a literal path. One rule, the house bank's state of
+  charge, follows a role through `path_role`; every other rule stays on its path
+  when ADR 0220 swaps a source between two items, so a tank alarm can watch the
+  wrong tank. The item's dependants list finds its rules by matching path
+  prefixes, a guess the store could know for certain.
+- **Solar chargers to watch** are raw GX ids, though `electrical.solar.<id>` is
+  already an item group.
+
+The same boat is described in three ways: items, roles that name items, and
+paths that name neither.
+
+## Decision
+
+**An equipment item is a physical piece of the boat's gear.** It reports
+through any number of sources, and a source belongs to one item. The nine
+source groups of ADR 0187 and 0311 keep their shapes, and an item now holds a
+list of them. Two groups join them, because this ADR's own examples need them:
+an AC meter, `electrical.ac.<id>`, and a temperature sensor. The temperature
+group's shape is settled when it is built, from what the boat reports.
+
+An item holds at most one source of each group, and the store refuses a second.
+*Generator → state* then names one path, never a choice between two. A second
+switch on the generator, such as its preheat, is a part of the generator with a
+switch of its own.
+
+**The profile sets the item's kind.** A source no longer says what the item is:
+the heater holds a switch and a temperature sensor, and neither makes it a
+heater. Its profile does.
+
+- Profiles today know four kinds: engine, alternator, generator and battery.
+  New kinds join them for the rest of the boat's gear: heater, tank, solar
+  charger, charger, inverter and circuit. The vessel has a kind of its own,
+  which no other item can take. Other covers gear that has no kind yet, such as
+  a bilge pump known only by its switch, so nothing waits on a new kind being
+  written.
+- Every kind has a generic profile, named for the kind alone ("Alternator").
+  Choosing what an item is, as Discovery's Create item already asks, chooses
+  that generic profile. A make and model is never required; the operator can
+  pick one later, and it must be of the same kind.
+- So every item has a profile and a kind, and no new user has to find a model
+  number to get one.
+
+- The heater holds its switch and, if fitted, its temperature sensor.
+- The generator holds `electrical.generator.<id>`, its start switch and the AC
+  meter on its output. The `generator_ac_instance` role goes.
+- An engine holds `propulsion.<id>`.
+
+**One item may be part of another.** Each engine's starter battery is part of
+that engine. An item is part of at most one other, and the store refuses a loop.
+Removing the larger item unlinks its parts, which stay as items of their own.
+
+**A switch belongs to the item it powers.** A switch that feeds more than one
+item is a circuit, an item of its own: one breaker for both bilge pumps, or the
+switch that joins the two starter batteries so one engine can start from the
+other's. There is no switch item named after an appliance. Discovery still
+never lists switches (ADR 0311); a switch is offered where an item asks for one.
+
+**The vessel holds every source no item has claimed.** Depth, position, wind and
+the like need no item, so the operator creates nothing to alarm on them. The
+vessel is an item that is never removed and is part of nothing.
+
+- When an item claims a source the vessel held, the rules on its readings go
+  with it.
+- When an item lets a source go, or is removed, the source returns to the
+  vessel and its rules come back with it. Make a depth sounder item, then remove
+  it, and depth is still alarmed.
+- A swap or move between two items is not a claim: rules stay with each item
+  (below).
+
+**An alarm rule watches one reading of one item.** *Port engine → oil
+pressure*, *House bank → state of charge*, *Vessel → depth below transducer*.
+
+- A rule follows its item. A swap or a move between two items
+  ([ADR 0220](0220-a-source-can-be-swapped-between-items.md)) leaves
+  each rule on the physical thing it was written for, and the rule now reads
+  the item's new source. That is the point of the swap: the mapping was wrong,
+  the gear wasn't.
+- A rule may watch a role instead of an item: *House bank → state of charge*
+  watches whichever item the house bank role names, and choosing another bank
+  moves it, as it does today. That is the one case where a rule does not stay
+  with one item. The literal path behind `path_role` goes.
+- The dependants list reads an item's rules from the store, with no prefix
+  match.
+
+**An alarm on a part also shows under the item it is part of**, and no higher.
+A starter battery at 11.8 V names the battery and its engine, so the operator
+reading the engine's card sees it there.
+
+**A quiet source is an alarm on its item.** If the heater has a temperature
+sensor and it stops reporting, the heater has the alarm. A vessel-held source
+is watched as now: the silent-source check (ADR 0132, 0147) still reports a
+network device that set up a pattern and stopped, so a dead depth sounder is
+raised whether or not anyone made it an item.
+
+**A part that runs with its item is quiet when that item is off.** The part's
+profile says whether it reports only while the item it is part of runs.
+
+- An alternator's profile says so. Quiet or staged null beside an engine that is
+  off, it raises nothing; beside a running engine it raises an alarm on the
+  alternator. The generator's own alternator, or a watermaker that runs only
+  with the generator, follows the same rule under the generator.
+- A starter battery's profile says it keeps reporting, so it is watched with
+  the engine off.
+- Helmcentral already tells an engine that is off from one whose gateway failed
+  ([ADR 0163](0163-a-engine-cluster-reads-a-quiet-engine-as-off.md),
+  [ADR 0292](0292-mark-silent-engines-stopped.md)): the engine's sources are
+  quiet while their network device still carries other traffic. A generator's own readings say whether it runs.
+  Each kind that parts can run with needs such a reading of its own.
+
+For parts, this replaces the silent-source check's 60-second window
+([ADR 0147](0147-silent-source-ignores-key-off-and-plugins.md)), which excuses
+any network device that fell quiet within a minute of an engine: a guess from
+timing where the store will now know what belongs to what. The window stays for
+every other device, such as a DC-DC charger on the ignition circuit that nobody
+made part of an engine.
+
+**Roles keep naming items.** A role states what the item must have rather than
+what it is: the heater role takes an item with a switch that accepts commands.
+Solar chargers to watch become a list of solar items.
+
+## What fails, and when
+
+- A source claimed by a second item is refused with the owner's name, as now.
+- An item made part of something already part of it is refused.
+- The heater item losing its switch leaves the heater not set up, and the save
+  says so first, as ADR 0311's "the heater item keeps a switch" does now.
+- Removing a circuit leaves the items it fed in place, without that switch.
+- A part whose profile says it runs with its item, under an item whose running
+  can't be read (its own sources quiet with their network device quiet too), is
+  watched like any other part: a lost gateway is not an engine switched off.
+- A heater fed through a shared circuit can't be controlled. The heater role
+  needs the heater's own switch, because switching a shared breaker switches
+  everything on it; the setup refuses the heater and says why.
+
+## Rejected
+
+- **Keep one source per item and add items for each signal.** It is the model
+  that produced the heater-as-relay. Every extra sensor becomes an item the
+  operator has to create and name.
+- **An item for every reading nobody owns.** A depth sounder item, a GPS item,
+  a wind instrument item before any alarm can be set: too much data entry for
+  no gain. The vessel holds them until an item wants one.
+- **Let an item be part of several.** A battery serving two engines is the
+  case. On Pikorua each engine has its own and a circuit joins them; a boat with
+  one shared starter battery leaves it part of neither.
+- **Take the kind from the item's first source.** The heater's first source is
+  a switch, which says nothing about what it powers.
+- **Require a make and model on every item.** Too fussy for a new boat being
+  set up; the generic profile gives the kind without one.
+- **Rules follow the source.** Then a swap moves the alarm to the wrong tank,
+  which is the failure ADR 0220 was written to end.
+
+## Consequences
+
+- Stored state changes shape: the item's source becomes a list, rules carry an
+  item and a reading, and the generator's AC input and the solar chargers to
+  watch move onto items. One operator, no installed base, so nothing converts;
+  the CHANGELOG entry under Breaking says what to choose again.
+- Every reader that asks an item for its source asks for a source of a given
+  group instead.
+- Tiles keep naming items, and an equipment tile can show readings from any of
+  the item's sources.
