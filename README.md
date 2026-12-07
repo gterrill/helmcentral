@@ -9,14 +9,14 @@
 > SignalK and is willing to try it. Feedback on installing it on other
 > platforms would help most.
 
-Helmcentral is a self hosted, open source, app for cruising boats. It combines data from your boat's NMEA network, along with weather forecasts, to bring together everything (except the charts) into one central app:
+Helmcentral is a free, open source app for cruising boats. It runs on the boat's computer and there are no fees, subscriptions or upsells. It displays data from your boat's NMEA network, along with weather and tide forecasts, to bring together everything, except charts, into one central app:
 
 - dashboards for different scenarios: underway, anchored etc. showing wind strength and direction, tides, tank & battery levels, nearby AIS traffic, engine and electrical data, or embedded HTML frames from other apps
 - alarm system: equipment profile tolerances, anomaly detection, trend analysis, "surviving the storm" heuristics
 - anchor watch with rode planner: track nearby AIS targets showing their swing circle, calibrated tide forecast based on your depth readings, pin nearby landmarks to measure distances
 - weather forecasts: temperature, wind, waves, 500 mb pressure height and lightning for your current location or where you plan to be
-- passage logging: record your voyages and upload photos for the timeline. Export a pasage for social media.
-- inventory: use RFID and BLE tags to scan items, get notified when items need servicing; location mapping of zones and bins 
+- passage logging: record your voyages and upload photos for the timeline. Export a passage for social media.
+- inventory: scan items by NFC tag or barcode, get notified when items need servicing; location mapping of zones and bins
 - maintenance: equipment profiles used to schedule servicing or replacing parts based on hours or calendar days.
 - document management: keep track of manuals, invoices, receipts, notes, marina maps, pdf files; all freetext indexed to make searching easy
 - optional AI integration: BYOK (openrouter) and let AI help diagnose issues or plan passages. Or, use your own AI and use MCP to access Helmcentral
@@ -26,7 +26,7 @@ Helmcentral depends on [SignalK](https://signalk.org/). It's built as a self hos
 
 ![The Helmcentral dashboard at anchor](docs/images/dashboard.png)
 
-## Why I built it
+## Motivation
 
 I spent my working life building software, and now live aboard full time with my wife cruising the east coast of Australia. We found lots of disparate apps out there when we started, a lot of them behind subscriptions, but we wanted something that had everything in one place, was easy to use and looked consistent.
 
@@ -113,118 +113,97 @@ rest of Helmcentral works without any of it.
 
 ## What it does
 
-**[The dashboard](docs/features/dashboard.md).** You build pages of tiles for
-each job: anchored, under way, an engine watch. Nineteen tiles come built in,
+**[The dashboard](docs/features/dashboard.md).** Build situational dashboard pages, for example: anchored or underway. There are nineteen built-in tiles you can mix and match,
 from Vessel and Wind through Current, Battery & Power, Autopilot and Forecast
-Conditions. You can add gauges for any reading the boat publishes, an
-[Engine Cluster](docs/features/engine-cluster.md) tile per engine, and embed
+Conditions. You can also add gauges for any reading the boat publishes through SignalK, an
+[Engine Cluster](docs/features/engine-cluster.md) tile per engine, or embed
 tiles for anything with a URL, such as a camera feed. Pages are saved on the
-server, so every screen on the boat sees the same ones. A gauge's coloured
-bands can become an alarm in one step.
+server, so every device on the boat sees the same layout.
 
-**[Wall displays](docs/features/dashboard.md#wall-displays).** Name a screen,
-give it a size and an orientation, and assign pages to it. Then
-`/display/<name>` cycles through them full screen with no menus, on its own.
-A page can show only while a condition holds, such as at anchor. A display
-always renders dark, shows a small status pill rather than full banners, and
-can shift its pixels slowly to spare an OLED panel. A strip at the helm and a
-television in the saloon can each run their own pages.
+**[Wall displays](docs/features/dashboard.md#wall-displays).** You can create screen displays with specific sizes and orientation, and assign pages composed of tiles to them. The pages cycle through like a kiosk display - full screen and no menus. A page can optionally be shown only while a condition holds, such as at anchor.
 
-**[Anchor watch](docs/features/anchor-watch.md).** Drag detection runs on the
-server for your own boat and for nearby AIS targets, with every screen
-switched off. A lost GPS fix never raises a drag alarm; it raises its own
-alarm instead, because the two need different responses. The rode planner
-works out how much to pay out against tide-corrected depth, and shows each
-method's rode in a side view. The anchor map shows other boats' trails while
-the watch is set.
+**[Anchor watch](docs/features/anchor-watch.md).** The Anchor Watch runs on the server, monitoring the vessel's swing radius and depth, and nearby AIS targets. It includes a rode planner
+that recommends how much to pay out against tide-corrected depth. The anchor map shows other boats' trails while the watch is set and allows you to create pins so you can quickly see distances to nearby landmarks, e.g. bommies, navigational beacons or the nearest shore.
 
-**[Alarms](docs/features/alarms.md).** Rules on any live reading, including
-from gear you add later, with no software update needed. Alarms raised by a
-Victron GX, an engine gateway or another SignalK plugin show up in the same
-list, and Helmcentral's own alarms can go back onto SignalK so a chartplotter
-can react too. A fresh install comes with heavy-weather rules already on: a
+**[Alarms](docs/features/alarms.md).** You can write rules on any SignalK reading,
+and tie them to the equipment in your inventory. Alarms raised by a Victron GX,
+an engine gateway or another SignalK plugin show up in the same list, and
+Helmcentral can push its own alarms back onto SignalK so a chartplotter can
+react too. A fresh install comes with heavy-weather rules already on: a
 barometer ladder on the three-, twelve- and twenty-four-hour tendency, and
-rules tied to the official marine warnings for your zone. Tank levels have
-their own alarms, and phone and email notifications can carry a chart of the
-reading.
+rules tied to the official marine warnings for your zone. Alarms can reach your
+phone or email when you're off the boat.
 
-**[Anomaly detection](docs/features/anomaly-detection.md).** Checks for
-trouble a plain threshold misses: a sensor that has frozen or is reporting
-something impossible, alternators still pushing a full house bank, and one
-engine of a pair pulling away from its twin at the same rpm.
+**[Anomaly detection](docs/features/anomaly-detection.md).** Some faults never
+cross a limit you'd think to set, so Helmcentral also watches for them: a
+sensor that's frozen or reporting something impossible, alternators still
+charging a house bank that's already full, and one engine drifting away from
+its twin at the same rpm.
 
-**[Forecast](docs/features/forecast.md).** Ten days of weather, wind, waves and
-tide for wherever the boat is, read from its own GPS. Today, the ten-day
-picture and the upper-air pattern each get their own panel. The defaults
-(Open-Meteo and Open-Meteo Marine) need no API key.
+**[Forecast](docs/features/forecast.md).** One page for the weather ahead,
+wherever the boat is or wherever you plan to take it. Today, the next ten days
+and the longer range each get their own panel, covering sun, wind, waves,
+lightning, troughs and tides.
 
 **[Watches](docs/features/watches.md).** Regular checks of the boat at times
 you choose. Each one builds a short report in the same shape every time, with
 a list of findings from rules you can read. The morning report at 6.00 AM
-tells you what happened overnight. With Mate on, it adds a few sentences on
-what the report means.
+tells you what happened overnight.
 
-**[Passages](docs/features/passages.md).** The boat's logbook, recorded
-whether or not anyone has a screen open. Every leg with its distance and time,
+**[Passages](docs/features/passages.md).** The boat's logbook. Logs every leg with distance and time,
 what the engines, battery and wind did, and what the nights at anchor cost in
 power and water. You can replay any passage or a whole cruise on the chart,
 [export the replay as a video](docs/how-to/film-a-passage-replay.md), or
-[put it on your blog](docs/how-to/share-a-passage-on-your-blog.md). GPX tracks
+[put it on your blog](docs/how-to/share-a-passage-on-your-blog.md) including any photos you shared from your phone. GPX tracks
 from other apps can be imported.
 
-**[Place names and nearby places](docs/features/place-names.md).** The bay,
+**[Location awareness](docs/features/place-names.md).** The bay,
 marina or island you're in shows on the position tile and the anchor pin. A
 Nearby map tile shows anchorages, marinas, fuel, ramps, moorings, dive spots,
-walking trails and more around the boat, along with the vessels nearby. The
-default source is OpenStreetMap and needs no key.
+walking trails and more around the boat, along with nearby vessels.
 
-**[Inventory](docs/features/inventory-tracking.md).** One record per piece of
-gear, from a bilge pump to a main engine, with where it's stowed, its spares,
-manuals and photos. Bins can carry QR or NFC labels a phone can scan, deck
-plans show where each bin is, and a stocktake walks the boat locker by locker.
+**[Inventory](docs/features/inventory-tracking.md).** A database of the boat's
+gear, with manuals and photos for each item, whether it's a bilge pump or the
+main engine. Deck plans show where gear and spares are stowed. Bins can carry
+QR or NFC labels a phone can scan, so a stocktake is a walk through the boat
+updating the inventory as you go.
 
-**[Maintenance](docs/features/maintenance.md).** Jobs that fall due on running
-hours read live from the engines, on the calendar, or both. Gear with no hour
-meter can use hours you read by hand. One list shows what's due, what's
-overdue and what's done, with the service log kept against the equipment, and
-open jobs for the problems you know about and haven't fixed yet.
+**[Maintenance](docs/features/maintenance.md).** Service intervals are set on
+each equipment profile, in running hours, calendar time or both. Engine hours
+are read live, so an oil change comes due when the engine has actually run
+those hours. For gear with no hour meter, you enter the reading by hand. Each
+service goes into that equipment's log, and problems you haven't fixed yet sit
+in the same list as open jobs.
 
 **[Documents](docs/features/documents.md) and
-[notes](docs/features/notes-and-the-manual.md).** Manuals, receipts, service
-logs and photos of data plates, kept on the boat and searchable there. Text is
-extracted when you upload. A note takes one step to capture, and a folder of
-notes becomes the boat's own manual.
-
-**[Import](docs/features/import.md).** Equipment, spares, the service log,
-notes and documents come across from YachtWave rather than being retyped.
+[notes](docs/features/notes-and-the-manual.md).** A digital library kept on the boat:
+manuals, invoices, receipts, marina maps and photos, with the
+text indexed for search as each file is uploaded. Write notes as you go and
+gather them in a folder to build the boat's manual. With Mate on, documents
+also get proper OCR, summaries, tags and search by meaning.
 
 **[Mate](docs/features/assistant.md)** (optional, see above). A chat assistant
-that answers from the boat's live data. Ask "should we take Tongue Bay or Blue
-Pearl Bay over the next two days" and it looks both up, checks the wind, waves
-and tide for each, and answers in your units and time zone. It works out wind
-angle against your course with arithmetic rather than leaving it to the model.
-It can assess an anchorage or a marina for your stay, measure a leg round the
+that answers from the boat's live data, documents and history. Ask "should we
+take Tongue Bay or Blue Pearl Bay over the next two days" and it looks both
+up and checks the wind, waves and tide for each. Wind angle against your
+course is worked out by arithmetic in its tools, not guessed by the model. It
+can assess an anchorage or a marina for your stay, measure a leg round the
 islands, summarise your passages, review an alarm when it goes off, and
 remember facts about your boat. It can also propose changes to alarms, the
 maintenance schedule, the inventory and the boat's details, but nothing
 changes until you tap **Apply**. It can't start, stop, switch or steer
-anything. You can type or talk to it (push-to-talk is `Alt+M`).
+anything. You can type or talk to it (push-to-talk is `Alt+M`). If you'd
+rather use Claude or ChatGPT, you can
+[point them at Helmcentral](docs/features/outside-assistants.md) instead.
 
-**The help is built in.** The `?` button in the header opens the help page for
-the screen you're on, with no internet needed. Mate reads the same pages when
-you ask how something works.
+Helmcentral **doesn't** do:
 
-**Every screen has its own address**, such as `/forecast`, `/anchor-watch` or
-`/dashboard/<page id>`. You can send someone a link and it opens where you
-meant, Back and Forward work, and tapping an alarm notification opens the
-Alarms panel.
+- hazard avoidance
+- weather routing
+- live navigation
+- anything that needs a chart licence
 
-Also included: a Route tile that follows the route SignalK is navigating,
-autopilot control through SignalK's v2 API, and an embedded Windy weather
-map.
-
-Helmcentral doesn't do hazard avoidance, weather routing, live navigation, or
-anything that needs a chart licence. Keep using your chartplotter for those.
+Your chartplotter still handles those.
 
 ## Configuration
 
