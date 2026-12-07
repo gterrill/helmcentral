@@ -38,8 +38,8 @@ review; its fixes then get reviewed with the rest. It applies its fixes,
 so run it only in your own worktree or a tree holding nothing but your changes.
 Its edits are refactors: no test-first, no CHANGELOG entry.
 
-A docs-only diff (files under `docs/` outside `docs/examples/`, `README.md`
-and `CHANGELOG.md`, the same rule CI uses) skips this step and step 7. Step 4
+A docs-only diff (files under `docs/` outside `docs/examples/`, `README.md`,
+`CHANGELOG.md`, `GLOSSARY.md` and `CONTEXT.md`, the same rule CI uses) skips this step and step 7. Step 4
 runs `make docs-lint-changed`, `npx vitest run src/test/help-links.test.ts
 src/test/docs-vocabulary.test.ts` from `<worktree>/frontend`, `go test -short
 -run TestLoadHelp_RealDocsTree .` from `<worktree>/backend`, and the
