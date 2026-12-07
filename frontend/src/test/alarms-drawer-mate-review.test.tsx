@@ -12,13 +12,14 @@ installFakeTelemetryStream()
 vi.mock('@/hooks/use-alarm-rules', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-alarm-rules')>()),
   useAlarmLog: () => ({ entries: [], refresh: vi.fn().mockResolvedValue(undefined) }),
+  useAlarmRuleHolders: () => ({ vessel: { id: 'vessel', name: 'Vessel' }, items: [], roles: [] }),
 }))
 
 vi.mock('@/hooks/use-signalk-paths', () => ({ useSignalKPaths: () => ({ paths: [] }) }))
 
 function rule(overrides: Partial<AlarmRule> = {}): AlarmRule {
   return {
-    id: 'rule-1', enabled: true, path: 'environment.pressureRate', label: 'Barometer falling', op: 'below', value: -0.03,
+    id: 'rule-1', enabled: true, path: 'environment.pressureRate', item_id: 'vessel', reading: 'environment.pressureRate', label: 'Barometer falling', op: 'below', value: -0.03,
     hysteresis: 0, dwell_seconds: 10, stale_after_seconds: 0, state: 'warn', methods: ['visual', 'sound'], notify: null,
     escalate_after_seconds: 0, ...overrides,
   }
@@ -53,19 +54,11 @@ function renderDrawer(props: { rules?: AlarmRule[]; alarms?: ActiveAlarm[]; mate
   )
 }
 
-describe('the follow the house bank option', () => {
-  it('warns under the option, and reads the warning out with it, when no house bank is chosen', () => {
-    renderDrawer({ rules: [rule({ path: '', path_role: 'house_bank_soc' })] })
+describe('a rule that follows a role', () => {
+  it('warns when no item is chosen for the role, so the rule watches nothing', () => {
+    renderDrawer({ rules: [rule({ path: '', role: 'house_bank', reading: 'capacity.stateOfCharge' })] })
     fireEvent.click(screen.getByRole('button', { name: /edit barometer falling/i }))
-    const box = screen.getByRole('checkbox', { name: "Follow the house bank's state of charge" })
-    expect(box).toBeChecked()
-    expect(box).toHaveAccessibleDescription(/No house bank is chosen/)
-  })
-
-  it('has no warning once a house bank is chosen', () => {
-    renderDrawer({ rules: [rule({ path: 'electrical.batteries.house.capacity.stateOfCharge', path_role: 'house_bank_soc' })] })
-    fireEvent.click(screen.getByRole('button', { name: /edit barometer falling/i }))
-    expect(screen.queryByText(/No house bank is chosen/)).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/not chosen, so this alarm watches nothing/)
   })
 })
 

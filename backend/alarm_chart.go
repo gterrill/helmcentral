@@ -40,7 +40,7 @@ func alarmChartSpecFor(event alarmEvent, now time.Time) (*watchChartSpec, bool) 
 		return nil, false
 	}
 	spec := &watchChartSpec{Title: r.Label + ", last 6 hours", From: now.Add(-alarmChartWindow), To: now}
-	series := watchChartSeriesSpec{Label: r.Label, Path: r.Path, Role: r.PathRole}
+	series := watchChartSeriesSpec{Label: r.Label, Path: r.Path, Role: r.unitRole()}
 	if isTankDerivedAlarmRuleID(r.ID) {
 		series = tankPercentSeries(tankNameOf(r.Label), r.Path)
 		spec.Threshold = &watchChartThreshold{Label: tankWarnLevelLabel, Value: r.Value * 100}
@@ -49,7 +49,7 @@ func alarmChartSpecFor(event alarmEvent, now time.Time) (*watchChartSpec, bool) 
 		}
 	} else {
 		series.Convert = "display"
-		d, _ := alarmDisplayFor(r.Path, r.PathRole)
+		d, _ := alarmDisplayFor(r.Path, r.unitRole())
 		label := "Limit"
 		if word, ok := alarmStateWords[r.State]; ok {
 			label = word + " limit"

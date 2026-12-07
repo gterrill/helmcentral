@@ -621,9 +621,6 @@ func main() {
 	if vessel, err := loadVesselView(getEnv("SETTINGS_FILE", "../settings.yaml")); err != nil {
 		log.Printf("could not load the vessel for anomaly rule seeding: %v", err)
 	} else {
-		if err := syncRoleBoundRules(vessel); err != nil {
-			log.Printf("could not move the house bank alarm rules: %v", err)
-		}
 		if err := seedAnomalyRules(vessel); err != nil {
 			log.Printf("could not seed the anomaly alarm rules: %v", err)
 		}

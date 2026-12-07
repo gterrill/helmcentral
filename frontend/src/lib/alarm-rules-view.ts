@@ -29,7 +29,8 @@ export interface RuleDomainGroup {
 export function groupRulesByDomain(rules: AlarmRule[]): RuleDomainGroup[] {
   const byDomain = new Map<string, AlarmRule[]>()
   for (const rule of rules) {
-    const domain = ruleDomain(rule.path)
+    // A rule that resolves to nothing has no domain to sit under.
+    const domain = ruleDomain(rule.path) || 'Watches nothing'
     const bucket = byDomain.get(domain)
     if (bucket) {
       bucket.push(rule)

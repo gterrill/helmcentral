@@ -396,6 +396,9 @@ func createEquipmentHandler(c echo.Context) error {
 	}
 
 	created, err := globalDocumentStore.CreateEquipment(item)
+	if errors.Is(err, errAlarmRulesNotReloaded) {
+		return writeEquipmentSavedNotReloaded(c, err, map[string]any{"item": created})
+	}
 	if err != nil {
 		return writeDocumentError(c, err)
 	}
@@ -478,19 +481,23 @@ func updateEquipmentHandler(c echo.Context) error {
 	} else {
 		updated, err = globalDocumentStore.UpdateEquipment(c.Param("id"), item)
 	}
-	if err != nil {
+	// A save whose rules could not be reloaded is still a save: the follow-up
+	// work runs, and the answer says what happened.
+	notReloaded := errors.Is(err, errAlarmRulesNotReloaded)
+	if err != nil && !notReloaded {
 		return writeDocumentError(c, err)
 	}
 
 	// A take changed the other item too, and its source feeds the same views.
 	reseedAnomalyRulesAfterItemSave(updated.ID, strings.TrimSpace(req.TakeSourceFrom))
 
+	if notReloaded {
+		return writeEquipmentSavedNotReloaded(c, err, map[string]any{"item": updated})
+	}
 	return c.JSON(http.StatusOK, map[string]any{"item": updated})
 }
 
-// reseedAnomalyRulesAfterItemSave re-seeds the anomaly-v1 rule sets, and moves
-// any alarm rule bound to the house bank role onto the bank's current source,
-// when any of equipmentIDs is an engine or the house bank (a swap changes two). Mapping an item to a source,
+// reseedAnomalyRulesAfterItemSave re-seeds the anomaly-v1 rule sets when any of equipmentIDs is an engine or the house bank (a swap changes two). Mapping an item to a source,
 // or changing the profile a bank follows, is what completes or moves those
 // gates (vesselHouseBankReady resolves the profile through the item's own
 // profile_id). No other item has any bearing on them. A failure is logged, not
@@ -511,8 +518,8 @@ func reseedAnomalyRulesAfterItemSave(equipmentIDs ...string) {
 	// it; any other item changes nothing it learns from.
 	wakeNormalIfInputsChanged(vessel)
 	// The house bank is found by its role, not by the resolved view: an item
-	// that has lost its source (or been deleted) no longer resolves, and that
-	// is exactly when the rules that follow it must be emptied.
+	// that has lost its source (or been deleted) no longer resolves, and the
+	// anomaly sets still have to be looked at again.
 	roles, err := loadVesselRoles(settingsPath)
 	if err != nil {
 		log.Printf("could not load the vessel roles after an equipment save: %v", err)
@@ -534,9 +541,6 @@ func reseedAnomalyRulesAfterItemSave(equipmentIDs ...string) {
 	}
 	if !relevant {
 		return
-	}
-	if err := syncRoleBoundRules(vessel); err != nil {
-		log.Printf("could not move house bank alarm rules after an equipment save: %v", err)
 	}
 	if err := seedAnomalyRules(vessel); err != nil {
 		log.Printf("could not seed the anomaly alarm rules after an equipment save: %v", err)
@@ -601,7 +605,10 @@ func deleteEquipmentHandler(c echo.Context) error {
 	}
 
 	deletedPhotoSHAs, err := globalDocumentStore.DeleteEquipment(id, deletePhotos)
-	if err != nil {
+	// The delete committed even when the rules could not be reloaded, so the
+	// roles and photo files are still cleaned up; the answer carries the news.
+	notReloaded := errors.Is(err, errAlarmRulesNotReloaded)
+	if err != nil && !notReloaded {
 		return writeDocumentError(c, err)
 	}
 	// A deleted house bank leaves the rules that follow it watching nothing.
@@ -636,6 +643,9 @@ func deleteEquipmentHandler(c echo.Context) error {
 	}
 	if failed > 0 {
 		problems = append(problems, fmt.Sprintf("%d of its photo files could not be removed from disk", failed))
+	}
+	if notReloaded {
+		problems = append(problems, "the alarm engine could not reload the rules (restart Helmcentral to pick it up)")
 	}
 	if len(problems) > 0 {
 		return c.JSON(http.StatusInternalServerError, map[string]string{
@@ -959,4 +969,13 @@ func inventoryRoutes() []apiRoute {
 		{http.MethodPut, "/api/inventory/equipment/:id/photos", tierWrite, setEquipmentPhotoOrderHandler},
 		{http.MethodDelete, "/api/inventory/equipment/:id/photos/:documentId", tierWrite, deleteEquipmentPhotoHandler},
 	}
+}
+
+// writeEquipmentSavedNotReloaded answers an equipment write that committed
+// but whose alarm rules could not be reloaded: a server fault, with the saved
+// result beside the reason so the form does not offer to repeat it.
+func writeEquipmentSavedNotReloaded(c echo.Context, err error, body map[string]any) error {
+	log.Printf("inventory: %v", err)
+	body["error"] = err.Error()
+	return c.JSON(http.StatusInternalServerError, body)
 }

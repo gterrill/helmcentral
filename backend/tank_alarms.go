@@ -300,6 +300,7 @@ func tankDerivedAlarmRules() []alarmRule {
 		alarmLevel := levels.Alarm / 100
 		rules = append(rules, alarmRule{
 			ID:                tankAlarmRuleIDPrefix + item.ID,
+			ItemID:            item.ID,
 			Enabled:           true,
 			Path:              item.Source + ".currentLevel",
 			CapacityPath:      item.Source + ".capacity",

@@ -62,7 +62,13 @@ func newEquipmentIndex(refs []equipmentRef, profiles []engineProfile) equipmentI
 // EquipmentRefs reads every item's id, name, source and profile.
 func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 	defer lockDocumentsEquipmentRefs.held(&s.mu).release()
-	rows, err := s.db.Query(`SELECT id, name, signalk_source, profile_id FROM equipment`)
+	return equipmentRefsQ(s.db)
+}
+
+// equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
+// store lock for, such as a transaction.
+func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
+	rows, err := q.Query(`SELECT id, name, signalk_source, profile_id FROM equipment`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}

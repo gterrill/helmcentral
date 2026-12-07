@@ -14,6 +14,7 @@ function rule(overrides: Partial<AlarmRule> = {}): AlarmRule {
   return {
     id: 'r1',
     enabled: true,
+    reading: SOC_PATH,
     path: SOC_PATH,
     label: 'SoC band',
     op: 'below',

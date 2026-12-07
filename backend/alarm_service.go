@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -303,9 +304,15 @@ func listAlarmRulesHandler(c echo.Context) error {
 	// what is actually being evaluated, flagged so it can render them
 	// read-only and point back at the gauge that owns the threshold.
 	rules := listAlarmRules()
+	refs, err := listEquipmentRefs()
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
 	out := make([]map[string]any, 0, len(rules))
 	for _, rule := range rules {
-		out = append(out, alarmRulePayload(rule, false))
+		payload := alarmRulePayload(rule, false)
+		payload["needs_item"] = alarmRuleNeedsItem(rule, refs)
+		out = append(out, payload)
 	}
 	for _, rule := range derivedAlarmRules() {
 		out = append(out, alarmRulePayload(rule, true))
@@ -345,10 +352,34 @@ func rejectDerivedAlarmRuleID(c echo.Context) error {
 	return nil
 }
 
-func createAlarmRuleHandler(c echo.Context) error {
+// bindAlarmRule reads a rule from a request body. A rule names what it
+// watches (item_id, role or the vessel, with a reading); the body may not carry
+// a path or a path_role, which would be stored as the rule's own.
+func bindAlarmRule(c echo.Context) (alarmRule, error) {
+	var raw map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request().Body).Decode(&raw); err != nil {
+		return alarmRule{}, errors.New("invalid request payload")
+	}
+	for _, key := range []string{"path", "path_role"} {
+		if _, has := raw[key]; has {
+			return alarmRule{}, fmt.Errorf("an alarm rule takes no %s: say what it watches with item_id, role or the vessel, and a reading", key)
+		}
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return alarmRule{}, errors.New("invalid request payload")
+	}
 	var rule alarmRule
-	if err := c.Bind(&rule); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+	if err := json.Unmarshal(encoded, &rule); err != nil {
+		return alarmRule{}, errors.New("invalid request payload")
+	}
+	return rule, nil
+}
+
+func createAlarmRuleHandler(c echo.Context) error {
+	rule, err := bindAlarmRule(c)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 
 	created, err := createAlarmRule(rule)
@@ -362,9 +393,9 @@ func updateAlarmRuleHandler(c echo.Context) error {
 	if err := rejectDerivedAlarmRuleID(c); err != nil {
 		return err
 	}
-	var rule alarmRule
-	if err := c.Bind(&rule); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+	rule, err := bindAlarmRule(c)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 
 	updated, err := updateAlarmRule(c.Param("id"), rule)
@@ -562,6 +593,7 @@ func alarmRoutes() []apiRoute {
 		{http.MethodGet, "/api/alarms", tierRead, alarmsHandler},
 		{http.MethodGet, "/api/alarms/log", tierRead, alarmLogHandler},
 		{http.MethodGet, "/api/alarm-rules", tierRead, listAlarmRulesHandler},
+		{http.MethodGet, "/api/alarm-rules/holders", tierRead, alarmRuleHoldersHandler},
 
 		// The per-kind tank levels in Settings (tank_alarms.go).
 		{http.MethodGet, "/api/alarms/tank-levels", tierRead, getTankAlarmDefaultsHandler},

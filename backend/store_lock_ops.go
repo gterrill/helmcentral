@@ -298,7 +298,6 @@ var (
 	lockAlarmRulesCreate         = newLockOp("alarm_rules.Create").said("create alarm rule")
 	lockAlarmRulesUpdate         = newLockOp("alarm_rules.Update").said("update alarm rule")
 	lockAlarmRulesDelete         = newLockOp("alarm_rules.Delete").said("delete alarm rule")
-	lockAlarmRulesMoveRoleBound  = newLockOp("alarm_rules.MoveRoleBound").said("move role-bound alarm rules")
 	lockAlarmRulesImport         = newLockOp("alarm_rules.Import").said("import alarm rules")
 	lockAlarmRulesAdoptHouseBank = newLockOp("alarm_rules.AdoptHouseBank").said("adopt house bank alarm rules")
 

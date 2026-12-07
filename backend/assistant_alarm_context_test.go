@@ -121,7 +121,7 @@ func runAlarmContext(t *testing.T, deps assistantToolDeps, id string) (string, a
 
 func TestGetAlarmContext_RuleAlarmCarriesTheCardTheRuleTheReadingAndTheWindow(t *testing.T) {
 	alarmProposalEnv(t)
-	rule := seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn})
+	rule := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn})
 	raisedAt := time.Date(2026, 10, 20, 2, 0, 0, 0, time.UTC)
 	deps, store := askMateEnv(t, raisedAt)
 	deps.activeAlarms = func() []alarmStatus {
@@ -215,7 +215,7 @@ func TestGetAlarmContext_NetworkAlarmWithNoRuleStillReturnsWhatIsKnown(t *testin
 
 func TestGetAlarmContext_HistoryFailureIsReportedNotHidden(t *testing.T) {
 	alarmProposalEnv(t)
-	rule := seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, State: alarmStateWarn})
+	rule := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, State: alarmStateWarn})
 	raisedAt := time.Date(2026, 10, 20, 2, 0, 0, 0, time.UTC)
 	deps, _ := askMateEnv(t, raisedAt)
 	deps.influxPathHistoryStat = func(context.Context, string, string, time.Time, time.Time, string, string) ([]telemetryPoint, error) {
@@ -246,7 +246,7 @@ func TestGetAlarmContext_UnknownAlarmIsAnError(t *testing.T) {
 func socDeps(t *testing.T, series map[string][]telemetryPoint, raisedAt time.Time) (assistantToolDeps, string) {
 	t.Helper()
 	alarmProposalEnv(t)
-	rule := seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, State: alarmStateWarn})
+	rule := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, State: alarmStateWarn})
 	deps, _ := askMateEnv(t, raisedAt)
 	deps.influxPathHistoryStat = stubInfluxPathHistoryStat(series, nil)
 	deps.activeAlarms = func() []alarmStatus {

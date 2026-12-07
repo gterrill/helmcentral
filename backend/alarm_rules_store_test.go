@@ -252,10 +252,14 @@ func TestImportLegacyAlarmRulesMovesRulesAndMarkersThenRenamesTheFile(t *testing
 	}{
 		{anomalyFrozenSeedMarker(), anomalyFrozenSeedRules()},
 		{anomalyBatterySeedMarker(), anomalyBatterySeedRules()},
-		{anomalyEngineSeedMarker("port"), anomalyEngineSeedRules("port", "Port")[:2]},
+		{anomalyEngineSeedMarker("port"), anomalyEngineSeedRules("engine-id", "port", "Port")[:2]},
 		{anomalyEngineStumbleSeedMarker("Starboard"), anomalyEngineStumbleSeedRules("Starboard", "Starboard")},
 	} {
 		for _, r := range set.rules {
+			if r.ItemID == "engine-id" { // the file predates rules that follow items: it holds the path
+				r.Path = alarmReadingPath("propulsion.port", r.Reading)
+				r.ItemID, r.SourceGroup, r.Reading = "", "", ""
+			}
 			r.CreatedAt, r.UpdatedAt = created, created
 			fileRules = append(fileRules, &r)
 			fixed[r.ID] = set.marker
@@ -528,45 +532,104 @@ func TestAnEmptyNotifyListRoundTripsAsItWas(t *testing.T) {
 	}
 }
 
-func TestRoleBoundSyncsWriteOnlyWhenSomethingMoves(t *testing.T) {
+func TestAdoptingHouseBankRulesWritesOnlyWhenSomethingMatches(t *testing.T) {
 	withTempAlarmRules(t)
 	store := globalDocumentStore
 	writes := 0
 	store.lockWaitHook = func() { writes++ }
 	t.Cleanup(func() { store.lockWaitHook = nil })
 
-	bound := validRule()
-	bound.Enabled = false
-	bound.Path, bound.PathRole = "", alarmPathRoleHouseBankSoC
-	created, err := createAlarmRule(bound)
-	if err != nil {
-		t.Fatal(err)
-	}
 	literal := validRule()
-	literal.Path = "electrical.batteries.9.capacity.stateOfCharge"
-	if _, err := createAlarmRule(literal); err != nil {
+	literal.ItemID, literal.Reading, literal.Path = alarmVesselItemID, "electrical.batteries.9.capacity.stateOfCharge", ""
+	created, err := createAlarmRule(literal)
+	if err != nil {
 		t.Fatal(err)
 	}
 
 	writes = 0
-	if err := syncRoleBoundRules(vesselView{}); err != nil { // want "" == path "", nothing moves
-		t.Fatal(err)
-	}
 	if err := adoptHouseBankRules("electrical.batteries.nothing.here"); err != nil {
 		t.Fatal(err)
 	}
 	if writes != 0 {
-		t.Fatalf("%d store writes with nothing to move", writes)
+		t.Fatalf("%d store writes with nothing to adopt", writes)
 	}
 	got, _ := getAlarmRule(created.ID)
 	if !got.UpdatedAt.Equal(created.UpdatedAt) {
 		t.Fatal("an untouched rule's version moved")
 	}
 
-	if err := adoptHouseBankRules(literal.Path); err != nil {
+	if err := adoptHouseBankRules(literal.Reading); err != nil {
 		t.Fatal(err)
 	}
 	if writes == 0 {
 		t.Fatal("adopting a matching rule must write")
+	}
+	if got, _ := getAlarmRule(created.ID); got.Role != "house_bank" || got.Reading != alarmStateOfChargeReading || got.ItemID != "" {
+		t.Fatalf("the rule should follow the house bank role now: %+v", got)
+	}
+}
+
+// An old row is a Vessel rule on its path: the item and role columns default
+// for rows written before rules followed items, and the dead path_role column
+// is never read.
+func TestAnOldAlarmRuleRowReadsAsAVesselRuleOnItsPath(t *testing.T) {
+	withTempAlarmRules(t)
+	store := globalDocumentStore
+	if _, err := store.db.Exec(`DROP TABLE alarm_rules`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`CREATE TABLE alarm_rules (
+		id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, path TEXT NOT NULL, label TEXT NOT NULL,
+		path_role TEXT NOT NULL DEFAULT '', op TEXT NOT NULL, value REAL NOT NULL, hysteresis REAL NOT NULL DEFAULT 0,
+		dwell_seconds INTEGER NOT NULL DEFAULT 0, stale_after_seconds INTEGER NOT NULL DEFAULT 0, alarm_level_value REAL,
+		capacity_path TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, methods_json TEXT, notify_json TEXT,
+		escalate_after_seconds INTEGER NOT NULL DEFAULT 0, mate_reviews INTEGER NOT NULL DEFAULT 0, seeded_by TEXT,
+		created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO alarm_rules (id, enabled, path, label, path_role, op, value, state, created_at, updated_at)
+		VALUES ('old', 1, 'environment.depth.belowTransducer', 'Shallow', 'house_bank_soc', 'below', 2, 'warn', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := createAlarmRulesSchema(store.db); err != nil {
+		t.Fatal(err)
+	}
+	if err := loadAlarmRules(); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := getAlarmRule("old")
+	if !ok || got.ItemID != alarmVesselItemID || got.Reading != "environment.depth.belowTransducer" || got.Path != got.Reading || got.Role != "" {
+		t.Fatalf("an old row should be a Vessel rule on its path: %+v", got)
+	}
+}
+
+func TestATargetSurvivesASaveAndReadBack(t *testing.T) {
+	withTempAlarmRules(t)
+	vesselFixtureStore(t)
+	tank := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
+	for _, r := range []alarmRule{
+		{ItemID: tank, Reading: "currentLevel"},
+		{Role: "house_bank", Reading: alarmStateOfChargeReading, Enabled: false},
+		{ItemID: alarmVesselItemID, Reading: "environment.depth.belowTransducer"},
+	} {
+		base := validRule()
+		base.Path = ""
+		base.ItemID, base.Role, base.Reading = r.ItemID, r.Role, r.Reading
+		base.Enabled = r.Role == ""
+		created, err := createAlarmRule(base)
+		if err != nil {
+			t.Fatalf("%+v: %v", r, err)
+		}
+		var stored alarmRule
+		if err := globalDocumentStore.Read(testReadOp, func(q sqlQueryer) error {
+			var err error
+			stored, err = alarmRuleByIDQ(q, created.ID)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if stored.ItemID != base.ItemID || stored.Role != base.Role || stored.Reading != base.Reading || stored.Path != "" {
+			t.Errorf("stored %+v, want target %q %q %q and no path", stored, base.ItemID, base.Role, base.Reading)
+		}
 	}
 }

@@ -15,6 +15,23 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - **On a Mac, Helmcentral now needs macOS 13 or newer.** If yours is on an older
   version, update macOS before you install this release.
+- **Choose the item again on alarms for equipment, and on the house bank's
+  state-of-charge band.** An alarm now watches one reading of a piece of
+  equipment, of a role such as the house bank, or of the vessel, so it stays
+  with the right tank or engine when you swap sources. Alarms on depth, wind and
+  weather carry over as they were. Alarms on a battery, tank, engine or other
+  equipment source keep working on the path they had, but they're marked **Choose
+  its item** in the Alarms rules list. Open each one, set **Watches** to the
+  equipment, and save. The old tick box "Follow the house bank's state of
+  charge" is gone. The house bank's bands keep working on the path they had when
+  you upgraded, but they no longer follow a change of house bank. To make them
+  follow it, open each band, set **Watches** to **House bank** and **Reading**
+  to `capacity.stateOfCharge`, and save.
+- **Removing equipment now deletes its alarms when it has no source left.** When
+  you remove equipment that still has a source, its alarms go back to the vessel.
+  When it has none, for example the tank that gave its source to another, they
+  are deleted. The list of what depends on the equipment names them before you
+  confirm.
 
 ## [0.71.0] - 2026-12-04
 

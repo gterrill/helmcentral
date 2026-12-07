@@ -330,3 +330,33 @@ func TestInventory_TankAlarmLevelsAreWritableAndValidated(t *testing.T) {
 		t.Errorf("a refused change must leave the levels alone: %+v", after)
 	}
 }
+
+func TestInventory_DeleteEquipmentSaysWhatBecomesOfItsAlarmRules(t *testing.T) {
+	env := alarmProposalEnv(t)
+	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
+
+	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	invalidateSourceItems()
+	for _, level := range []float64{0.2, 0.1} {
+		r := alarmRule{Enabled: true, ItemID: tank.ID, SourceGroup: "tank", Reading: "currentLevel", Label: fmt.Sprintf("Fuel %v", level), Op: alarmOpBelow, Value: level, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}
+		if _, err := createAlarmRule(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env.advance()
+	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"equipment","action":"delete","id":%q}]}`, tank.ID))
+	if got, want := p.Ops[0].Description, "Delete Fuel starboard (returns its 2 alarms to the vessel)"; got != want {
+		t.Fatalf("with a source the alarms go back to the vessel: got %q, want %q", got, want)
+	}
+
+	bare := env.equipment(t, equipmentItem{Name: "Spare tank"})
+	r := alarmRule{Enabled: false, ItemID: bare.ID, SourceGroup: "tank", Reading: "currentLevel", Label: "Spare", Op: alarmOpBelow, Value: 0.2, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}
+	if _, err := createAlarmRule(r); err != nil {
+		t.Fatal(err)
+	}
+	env.advance()
+	p = env.propose(t, fmt.Sprintf(`{"operations":[{"type":"equipment","action":"delete","id":%q}]}`, bare.ID))
+	if got, want := p.Ops[0].Description, "Delete Spare tank (removes its 1 alarm)"; got != want {
+		t.Fatalf("with no source the alarms go: got %q, want %q", got, want)
+	}
+}

@@ -59,16 +59,27 @@ type alarmRule struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
 
-	// Path is a dotted SignalK path, e.g. "environment.depth.belowTransducer".
-	Path  string `json:"path"`
-	Label string `json:"label"`
+	// A rule watches one of three targets (ADR 0314), and never stores a path:
+	//
+	//   - an item: ItemID, SourceGroup and Reading. The path is the item's
+	//     source in that group plus the reading, so the rule follows the item
+	//     through a swap (ADR 0220) and a re-point within its group;
+	//   - a role: Role (a vessel role such as house_bank) and Reading. The rule
+	//     follows whichever item the role names; ItemID is empty;
+	//   - the Vessel: ItemID is alarmVesselItemID and Reading is the full path,
+	//     for depth, wind and every source no item owns.
+	ItemID      string `json:"item_id,omitempty"`
+	SourceGroup string `json:"source_group,omitempty"`
+	Role        string `json:"role,omitempty"`
+	Reading     string `json:"reading"`
 
-	// PathRole, when set, binds the rule to a role instead of a literal path
-	// (ADR 0187): the server keeps Path equal to that role's current SignalK
-	// path, so changing the house bank moves the rule with it. The only role
-	// a rule can follow is house_bank_soc, the house bank's state of charge.
-	// With the role unset the rule has no path and never fires.
-	PathRole string `json:"path_role,omitempty"`
+	// Path is the SignalK path the rule reads now, worked out from the target
+	// each time the rules are read (resolveAlarmRulePaths). It is never stored
+	// and "" means the rule watches nothing. ItemName is the item or role's
+	// item, for the list.
+	Path     string `json:"path"`
+	ItemName string `json:"item_name,omitempty"`
+	Label    string `json:"label"`
 
 	Op    string  `json:"op"`
 	Value float64 `json:"value"`
@@ -155,7 +166,14 @@ func sortAlarmRules(list []*alarmRule) {
 	})
 }
 
+// listAlarmRules is every stored rule with its path resolved from its target
+// (alarm_rule_holders.go), so a reader sees what the rule watches now.
 func listAlarmRules() []alarmRule {
+	return resolveAlarmRulePaths(listStoredAlarmRules())
+}
+
+// listStoredAlarmRules is the rules as stored: targets, with no path.
+func listStoredAlarmRules() []alarmRule {
 	alarmRulesMu.RLock()
 	defer alarmRulesMu.RUnlock()
 
@@ -172,7 +190,16 @@ func listAlarmRules() []alarmRule {
 	return out
 }
 
+// getAlarmRule is one stored rule with its path resolved.
 func getAlarmRule(id string) (alarmRule, bool) {
+	rule, ok := getStoredAlarmRule(id)
+	if !ok {
+		return alarmRule{}, false
+	}
+	return resolveAlarmRulePaths([]alarmRule{rule})[0], true
+}
+
+func getStoredAlarmRule(id string) (alarmRule, bool) {
 	alarmRulesMu.RLock()
 	defer alarmRulesMu.RUnlock()
 
@@ -192,6 +219,9 @@ func createAlarmRule(rule alarmRule) (alarmRule, error) {
 		return alarmRule{}, err
 	}
 	err = store.writeAlarmRules(lockAlarmRulesCreate, func(tx *sql.Tx, now time.Time) error {
+		if err := checkAlarmRuleTarget(tx, &rule, nil); err != nil {
+			return err
+		}
 		rule.ID = uuid.NewString()
 		rule.CreatedAt = now
 		rule.UpdatedAt = now
@@ -200,12 +230,11 @@ func createAlarmRule(rule alarmRule) (alarmRule, error) {
 	if err != nil {
 		return alarmRule{}, err
 	}
-	return rule, nil
+	return resolvedAlarmRule(rule), nil
 }
 
 func updateAlarmRule(id string, next alarmRule) (alarmRule, error) {
-	_, exists := getAlarmRule(id)
-	if err := validateAlarmRuleFor(&next, exists); err != nil {
+	if err := validateAlarmRule(&next); err != nil {
 		return alarmRule{}, err
 	}
 	store, err := alarmRuleStore()
@@ -220,6 +249,9 @@ func updateAlarmRule(id string, next alarmRule) (alarmRule, error) {
 		if err != nil {
 			return err
 		}
+		if err := checkAlarmRuleTarget(tx, &next, &existing); err != nil {
+			return err
+		}
 		// Identity, origin and creation time belong to the server, not the payload.
 		next.ID = existing.ID
 		next.SeededBy = existing.SeededBy
@@ -230,7 +262,7 @@ func updateAlarmRule(id string, next alarmRule) (alarmRule, error) {
 	if err != nil {
 		return alarmRule{}, err
 	}
-	return next, nil
+	return resolvedAlarmRule(next), nil
 }
 
 func deleteAlarmRule(id string) error {
@@ -249,45 +281,16 @@ func deleteAlarmRule(id string) error {
 
 // validateAlarmRule normalizes in place and reports the first problem. It is
 // deliberately strict: a rule that does not do what its author meant is worse
-// than no rule, because it is trusted and silent.
+// than no rule, because it is trusted and silent. It checks the rule's own
+// shape; checkAlarmRuleTarget checks the item and role against the store.
 func validateAlarmRule(rule *alarmRule) error {
-	return validateAlarmRuleFor(rule, false)
-}
-
-// errHouseBankNotChosen is what resolving a role says when no house bank is set.
-var errHouseBankNotChosen = errors.New("choose a house bank in Settings first: this rule follows it")
-
-// validateAlarmRuleFor is validateAlarmRule, for a rule that may already
-// exist. A rule that follows the house bank can be saved with no path when it
-// is disabled, or when it is an existing rule being edited: it then simply
-// does not evaluate, so it can still be switched off or reworded while the
-// bank is unchosen. A new enabled rule is still refused, because it would watch
-// nothing from the moment it was made.
-func validateAlarmRuleFor(rule *alarmRule, existing bool) error {
-	return validateAlarmRuleResolving(rule, existing, alarmRolePath)
-}
-
-// validateAlarmRuleResolving is validateAlarmRuleFor with the way a role
-// becomes a path given by the caller. A changeset runs inside the record
-// store's transaction and must resolve it through that transaction: the
-// default reads the store again and would wait on a lock the changeset holds.
-func validateAlarmRuleResolving(rule *alarmRule, existing bool, rolePath func(role string) (string, error)) error {
-	rule.Path = strings.TrimSpace(rule.Path)
-	rule.PathRole = strings.TrimSpace(rule.PathRole)
-	if rule.PathRole != "" {
-		if rule.PathRole != alarmPathRoleHouseBankSoC {
-			return fmt.Errorf("unknown path role %q", rule.PathRole)
-		}
-		path, err := rolePath(rule.PathRole)
-		switch {
-		case errors.Is(err, errHouseBankNotChosen) && (existing || !rule.Enabled):
-			path = ""
-		case err != nil:
-			return err
-		}
-		rule.Path = path
-	} else if rule.Path == "" {
-		return fmt.Errorf("alarm rule requires a SignalK path")
+	rule.ItemID = strings.TrimSpace(rule.ItemID)
+	rule.SourceGroup = strings.TrimSpace(rule.SourceGroup)
+	rule.Role = strings.TrimSpace(rule.Role)
+	rule.Reading = strings.TrimSpace(rule.Reading)
+	rule.Path, rule.ItemName = "", ""
+	if err := validateAlarmRuleTargetShape(rule); err != nil {
+		return err
 	}
 
 	rule.Label = strings.TrimSpace(rule.Label)
@@ -336,79 +339,4 @@ func validateAlarmRuleResolving(rule *alarmRule, existing bool, rolePath func(ro
 	}
 
 	return nil
-}
-
-// alarmPathRoleHouseBankSoC is the one role a rule can follow: the house
-// bank's state of charge.
-const alarmPathRoleHouseBankSoC = "house_bank_soc"
-
-// alarmRolePath is the SignalK path a role resolves to now, "" when the role is
-// not set. A rule saved while the role is unset is refused: it would watch
-// nothing, and a rule that watches nothing is trusted and silent.
-func alarmRolePath(role string) (string, error) {
-	vessel, err := loadVesselView(getEnv("SETTINGS_FILE", "../settings.yaml"))
-	if err != nil {
-		return "", fmt.Errorf("resolving %s: %w", role, err)
-	}
-	return alarmRolePathOf(role, vessel)
-}
-
-// alarmRolePathQ resolves a role reading the items through q, for a caller
-// that already holds the record store.
-func alarmRolePathQ(q sqlQueryer, role string) (string, error) {
-	roles, err := loadVesselRoles(getEnv("SETTINGS_FILE", "../settings.yaml"))
-	if err != nil {
-		return "", fmt.Errorf("resolving %s: %w", role, err)
-	}
-	items, err := sourceItemsQ(q)
-	if err != nil {
-		return "", fmt.Errorf("resolving %s: %w", role, err)
-	}
-	return alarmRolePathOf(role, resolveVesselView(roles, items))
-}
-
-func alarmRolePathOf(role string, vessel vesselView) (string, error) {
-	path := vessel.houseBankSocPath()
-	if path == "" {
-		return "", errHouseBankNotChosen
-	}
-	return path, nil
-}
-
-// syncRoleBoundRules moves every rule that follows a role onto the role's
-// current path. A role that is not set leaves its rules with no path, so they
-// stop watching the bank they used to follow instead of watching a stale one.
-// It writes only when something moved.
-func syncRoleBoundRules(vessel vesselView) error {
-	store, err := alarmRuleStore()
-	if err != nil {
-		return err
-	}
-	want := vessel.houseBankSocPath()
-	moves := false
-	for _, rule := range listAlarmRules() {
-		if rule.PathRole == alarmPathRoleHouseBankSoC && rule.Path != want {
-			moves = true
-		}
-	}
-	if !moves {
-		return nil
-	}
-	return store.writeAlarmRules(lockAlarmRulesMoveRoleBound, func(tx *sql.Tx, now time.Time) error {
-		rules, err := listAlarmRulesQ(tx)
-		if err != nil {
-			return err
-		}
-		for _, rule := range rules {
-			if rule.PathRole != alarmPathRoleHouseBankSoC || rule.Path == want {
-				continue
-			}
-			rule.Path = want
-			rule.UpdatedAt = now
-			if err := updateAlarmRuleTx(tx, rule); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

@@ -15,7 +15,10 @@ import { severityClass } from '@/lib/severity'
 import {
   ALARM_OPERATORS,
   RAISABLE_ALARM_STATES,
+  ALARM_VESSEL_ITEM_ID,
   newAlarmRuleDraft,
+  useAlarmRuleHolders,
+  type AlarmRuleHolders,
   useAlarmLog,
   type AlarmOperator,
   type AlarmRule,
@@ -108,6 +111,7 @@ export const AlarmsDrawer = memo(function AlarmsDrawer({
   const timeZone = useVesselStateSelector(selectTimeZone)
   const { entries, refresh: refreshLog } = useAlarmLog(true)
   const { paths: signalKPaths } = useSignalKPaths(true)
+  const holders = useAlarmRuleHolders(true)
   const { identifiers: ignoredSensors, ignore: ignoreSensor } = useIgnoredSensors()
   const [ignoringSensor, setIgnoringSensor] = useState<string | null>(null)
 
@@ -162,8 +166,10 @@ export const AlarmsDrawer = memo(function AlarmsDrawer({
     // The server owns id and timestamps; the draft carries only editable fields.
     setDraft({
       enabled: rule.enabled,
-      path: rule.path,
-      path_role: rule.path_role,
+      item_id: rule.item_id,
+      source_group: rule.source_group,
+      role: rule.role,
+      reading: rule.reading,
       label: rule.label,
       op: rule.op,
       value: rule.value,
@@ -464,6 +470,9 @@ export const AlarmsDrawer = memo(function AlarmsDrawer({
             error={formError}
             isEditing={editingId !== null}
             unitsByPath={unitsByPath}
+            holders={holders}
+            needsItem={editingId !== null && rules.find((r) => r.id === editingId)?.needs_item === true}
+            itemName={editingId !== null ? rules.find((r) => r.id === editingId)?.item_name : undefined}
             mateOn={mateOn}
             onChange={setDraft}
             onCancel={() => { setDraft(null); setEditingId(null); setFormError(null) }}
@@ -524,7 +533,7 @@ function RuleCondition({ rule, unit }: { rule: AlarmRule; unit?: string }) {
     return (
       <>
         no data for {rule.stale_after_seconds}s · <span className={severityClass(rule.state)}>{rule.state}</span>
-        {' · '}<span className="font-display">{rule.path}</span>
+        {' · '}<span className="font-display">{rule.path || 'watches nothing'}</span>
       </>
     )
   }
@@ -545,7 +554,7 @@ function RuleCondition({ rule, unit }: { rule: AlarmRule; unit?: string }) {
   return (
     <>
       {line} · <span className={severityClass(rule.state)}>{rule.state}</span>
-      {' · '}<span className="font-display">{rule.path}</span>
+      {' · '}<span className="font-display">{rule.path || 'watches nothing'}</span>
     </>
   )
 }
@@ -593,6 +602,9 @@ function RuleRow({ rule, unit, firing, onEdit, onDelete }: RuleRowProps) {
             <span className="ml-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
               {rule.id.startsWith(TANK_ALARM_RULE_PREFIX) ? 'From the tank levels' : 'From a gauge zone'}
             </span>
+          )}
+          {rule.needs_item && (
+            <span className="ml-2 text-[10px] uppercase tracking-[0.16em] text-amber-600 dark:text-amber-400">Choose its item</span>
           )}
           {firing && (
             <span className="ml-2 rounded-xs bg-amber-100 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.16em] text-amber-700">
@@ -658,18 +670,76 @@ interface RuleFormProps {
   error: string | null
   isEditing: boolean
   unitsByPath: Map<string, string | undefined>
+  holders: AlarmRuleHolders
+  /** The rule was stored before alarms followed equipment: its item is still to be chosen. */
+  needsItem: boolean
+  /** The name of the item the rule being edited watches; holders lists only items with a source. */
+  itemName?: string
   mateOn: boolean
   onChange: (draft: AlarmRuleDraft) => void
   onCancel: () => void
   onSave: () => void
 }
 
-function RuleForm({ draft, error, isEditing, unitsByPath, mateOn, onChange, onCancel, onSave }: RuleFormProps) {
+const WATCHES_VESSEL = 'vessel'
+
+/** The select's value for what a draft watches. */
+function watchesValue(draft: AlarmRuleDraft): string {
+  if (draft.role) return `role:${draft.role}`
+  if (draft.item_id === ALARM_VESSEL_ITEM_ID) return WATCHES_VESSEL
+  return draft.item_id ? `item:${draft.item_id}` : ''
+}
+
+/** The draft with what it watches changed; a role names no item, an item carries its source group. */
+function withWatches(draft: AlarmRuleDraft, value: string, holders: AlarmRuleHolders): AlarmRuleDraft {
+  const next = { ...draft, item_id: undefined, source_group: undefined, role: undefined } as AlarmRuleDraft
+  if (value.startsWith('role:')) return { ...next, role: value.slice('role:'.length) }
+  if (value.startsWith('item:')) {
+    const id = value.slice('item:'.length)
+    return { ...next, item_id: id, source_group: holders.items.find((item) => item.id === id)?.source_group }
+  }
+  return { ...next, item_id: ALARM_VESSEL_ITEM_ID }
+}
+
+interface WatchedTarget {
+  kind: 'vessel' | 'item' | 'role'
+  /** The SignalK path the draft reads now, '' when it reads nothing. */
+  path: string
+  /** Why it reads nothing, in the operator's words. */
+  problem?: string
+}
+
+function watchedTarget(draft: AlarmRuleDraft, holders: AlarmRuleHolders): WatchedTarget {
+  if (draft.role) {
+    const role = holders.roles.find((r) => r.role === draft.role)
+    const item = holders.items.find((i) => i.id === role?.item_id)
+    if (!role?.item_id) {
+      return { kind: 'role', path: '', problem: `${role?.label ?? 'This role'} is not chosen, so this alarm watches nothing. Choose one under Settings, SignalK, Roles.` }
+    }
+    if (!item?.source) return { kind: 'role', path: '', problem: `${role.item_name ?? 'The chosen item'} has no SignalK source, so this alarm watches nothing.` }
+    return { kind: 'role', path: draft.reading ? `${item.source}.${draft.reading}` : '' }
+  }
+  if (!draft.item_id || draft.item_id === ALARM_VESSEL_ITEM_ID) return { kind: 'vessel', path: draft.reading }
+  const item = holders.items.find((i) => i.id === draft.item_id)
+  if (!item?.source) {
+    return { kind: 'item', path: '', problem: 'This item has no SignalK source, so this alarm watches nothing. Give it one on its equipment page.' }
+  }
+  return { kind: 'item', path: draft.reading ? `${item.source}.${draft.reading}` : '' }
+}
+
+function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, itemName, mateOn, onChange, onCancel, onSave }: RuleFormProps) {
   const set = <K extends keyof AlarmRuleDraft>(key: K, value: AlarmRuleDraft[K]) =>
     onChange({ ...draft, [key]: value })
 
   const isStale = draft.op === 'stale'
-  const unit = unitsByPath.get(draft.path)
+  // An item with no source is not listed to watch, but a rule already on it
+  // must still show it, not the first option the select falls back to.
+  const itemMissingFromHolders = Boolean(draft.item_id)
+    && !draft.role
+    && draft.item_id !== ALARM_VESSEL_ITEM_ID
+    && !holders.items.some((item) => item.id === draft.item_id)
+  const watched = watchedTarget(draft, holders)
+  const unit = unitsByPath.get(watched.path)
   const hasUnit = typeof unit === 'string' && unit.trim() !== ''
 
   // Advanced starts open only when the rule already departs from the plain
@@ -690,25 +760,58 @@ function RuleForm({ draft, error, isEditing, unitsByPath, mateOn, onChange, onCa
           <Input id="alarm-label" value={draft.label} onChange={(e) => set('label', e.target.value)} placeholder="House bank low" />
         </Field>
         <Field>
-          <FieldLabel htmlFor="alarm-path">SignalK path</FieldLabel>
-          <Input
-            id="alarm-path"
-            {...identifierInputProps}
-            value={draft.path}
-            disabled={draft.path_role === 'house_bank_soc'}
-            onChange={(e) => set('path', e.target.value)}
-            placeholder="electrical.batteries.house.voltage"
-          />
-          <ChoiceCheckbox
-            label="Follow the house bank's state of charge"
-            checked={draft.path_role === 'house_bank_soc'}
-            onCheckedChange={(on) => onChange({ ...draft, path_role: on ? 'house_bank_soc' : undefined })}
-            selectedContent={draft.path === '' && (
-              <p role="status" className="text-xs text-amber-600 dark:text-amber-400">
-                No house bank is chosen, so this rule watches nothing. Choose one under Settings, SignalK, Roles.
-              </p>
+          <FieldLabel htmlFor="alarm-watches">Watches</FieldLabel>
+          <select
+            id="alarm-watches"
+            className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+            value={watchesValue(draft)}
+            onChange={(e) => onChange(withWatches(draft, e.target.value, holders))}
+          >
+            {needsItem && <option value="">Choose an item</option>}
+            <option value={WATCHES_VESSEL}>{holders.vessel.name} (depth, wind and other readings no item owns)</option>
+            {(holders.items.length > 0 || itemMissingFromHolders) && (
+              <optgroup label="Equipment">
+                {itemMissingFromHolders && (
+                  <option value={`item:${draft.item_id}`}>{itemName ?? 'This item'}</option>
+                )}
+                {holders.items.map((item) => (
+                  <option key={item.id} value={`item:${item.id}`}>{item.name}</option>
+                ))}
+              </optgroup>
             )}
+            {holders.roles.length > 0 && (
+              <optgroup label="Whichever item is chosen as">
+                {holders.roles.map((role) => (
+                  <option key={role.role} value={`role:${role.role}`}>
+                    {role.item_name ? `${role.label} (${role.item_name})` : `${role.label} (none chosen)`}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="alarm-reading">Reading</FieldLabel>
+          <Input
+            id="alarm-reading"
+            {...identifierInputProps}
+            value={draft.reading}
+            onChange={(e) => set('reading', e.target.value)}
+            placeholder={watched.kind === 'vessel' ? 'environment.depth.belowTransducer' : 'currentLevel'}
           />
+          <p className="text-xs text-muted-foreground">
+            {watched.kind === 'vessel'
+              ? 'The full SignalK path.'
+              : 'What to read on it, such as currentLevel. It follows the item if its source changes.'}
+          </p>
+          {watched.problem && (
+            <p role="status" className="text-xs text-amber-600 dark:text-amber-400">{watched.problem}</p>
+          )}
+          {needsItem && !watched.problem && (
+            <p role="status" className="text-xs text-amber-600 dark:text-amber-400">
+              This alarm was saved before alarms followed equipment. Choose the item it watches.
+            </p>
+          )}
         </Field>
         <Field>
           <FieldLabel htmlFor="alarm-op">Condition</FieldLabel>

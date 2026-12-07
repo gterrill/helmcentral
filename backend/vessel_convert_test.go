@@ -110,11 +110,11 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 	logs := captureLog(t)
 
 	// A band rule on the old house bank's state of charge, and one on another bank.
-	soc, err := createAlarmRule(alarmRule{Label: "House low", Path: "electrical.batteries.512.capacity.stateOfCharge", Op: "below", Value: 0.2, State: "warn", Enabled: true})
+	soc, err := createAlarmRule(alarmRule{Label: "House low", ItemID: alarmVesselItemID, Reading: "electrical.batteries.512.capacity.stateOfCharge", Op: "below", Value: 0.2, State: "warn", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := createAlarmRule(alarmRule{Label: "Starter low", Path: "electrical.batteries.3.capacity.stateOfCharge", Op: "below", Value: 0.5, State: "warn", Enabled: true})
+	other, err := createAlarmRule(alarmRule{Label: "Starter low", ItemID: alarmVesselItemID, Reading: "electrical.batteries.3.capacity.stateOfCharge", Op: "below", Value: 0.5, State: "warn", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,11 +187,11 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 	}
 
 	followed, _ := getAlarmRule(soc.ID)
-	if followed.PathRole != alarmPathRoleHouseBankSoC {
+	if followed.Role != "house_bank" {
 		t.Errorf("the band on the house bank should now follow the role: %+v", followed)
 	}
 	untouched, _ := getAlarmRule(other.ID)
-	if untouched.PathRole != "" {
+	if untouched.Role != "" {
 		t.Errorf("a rule on another battery stays on its path: %+v", untouched)
 	}
 

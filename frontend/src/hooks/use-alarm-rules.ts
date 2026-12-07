@@ -13,9 +13,21 @@ export const RAISABLE_ALARM_STATES: AlarmState[] = ['alert', 'warn', 'alarm', 'e
 export interface AlarmRule {
   id: string
   enabled: boolean
+  /**
+   * What the rule watches (ADR 0314): an item (`item_id` + `source_group`), a
+   * role (`role`, no item) or the vessel (`item_id` "vessel"), each with a
+   * `reading`. The server works out `path` from them and never stores it; ''
+   * means the rule watches nothing.
+   */
+  item_id?: string
+  source_group?: string
+  role?: string
+  reading: string
   path: string
-  /** 'house_bank_soc' when the server keeps `path` on the house bank's state of charge; absent for a literal path. */
-  path_role?: string
+  /** The item the rule watches, or the item its role names now. */
+  item_name?: string
+  /** True for a rule stored before rules followed items: reopen it and choose its item. */
+  needs_item?: boolean
   label: string
   op: AlarmOperator
   value: number
@@ -38,12 +50,17 @@ export interface AlarmRule {
   updated_at?: string
 }
 
-export type AlarmRuleDraft = Omit<AlarmRule, 'id' | 'created_at' | 'updated_at'>
+/** The vessel's reserved item id: a rule on it carries the full SignalK path as its reading. */
+export const ALARM_VESSEL_ITEM_ID = 'vessel'
+
+/** What a rule is saved as. The server refuses `path`, so the draft has none. */
+export type AlarmRuleDraft = Omit<AlarmRule, 'id' | 'created_at' | 'updated_at' | 'path' | 'item_name' | 'needs_item' | 'derived'>
 
 export function newAlarmRuleDraft(): AlarmRuleDraft {
   return {
     enabled: true,
-    path: '',
+    item_id: ALARM_VESSEL_ITEM_ID,
+    reading: '',
     label: '',
     op: 'below',
     value: 0,
@@ -77,6 +94,39 @@ const selectRuleList = (payload: { rules?: AlarmRule[] } | undefined) => (Array.
  */
 export function useAlarmRuleList(): AlarmRule[] {
   return useApiQuerySelector({ queryKey: [RULES_PATH], path: RULES_PATH }, selectRuleList, sameJSON)
+}
+
+export interface AlarmHolderItem {
+  id: string
+  name: string
+  source_group?: string
+  source?: string
+}
+
+export interface AlarmHolderRole {
+  role: string
+  label: string
+  source_group: string
+  item_id?: string
+  item_name?: string
+}
+
+export interface AlarmRuleHolders {
+  vessel: AlarmHolderItem
+  items: AlarmHolderItem[]
+  roles: AlarmHolderRole[]
+}
+
+const NO_HOLDERS: AlarmRuleHolders = { vessel: { id: ALARM_VESSEL_ITEM_ID, name: 'Vessel' }, items: [], roles: [] }
+
+/** What a rule can watch: the vessel, the items that own a source, and the roles. */
+export function useAlarmRuleHolders(enabled = true): AlarmRuleHolders {
+  const { data } = useApiQuery<AlarmRuleHolders>({
+    queryKey: [`${ALARM_RULES_PATH}/holders`],
+    path: `${ALARM_RULES_PATH}/holders`,
+    enabled,
+  })
+  return data ?? NO_HOLDERS
 }
 
 export function useAlarmRules() {

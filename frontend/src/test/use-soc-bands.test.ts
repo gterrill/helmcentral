@@ -9,6 +9,7 @@ const BANK_SOC = 'electrical.batteries.51.capacity.stateOfCharge'
 const rule: AlarmRule = {
   id: 'r1',
   enabled: true,
+  reading: BANK_SOC,
   path: BANK_SOC,
   label: 'SoC band',
   op: 'below',

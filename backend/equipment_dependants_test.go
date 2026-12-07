@@ -38,7 +38,7 @@ func setUpDependants(t *testing.T) dependantsFixture {
 		t.Fatalf("roles: %d %v", code, body)
 	}
 	for _, label := range []string{"House low", "House critical", "House full"} {
-		if _, err := createAlarmRule(alarmRule{Label: label, PathRole: alarmPathRoleHouseBankSoC, Op: "below", Value: 0.2, State: "warn", Enabled: true}); err != nil {
+		if _, err := createAlarmRule(alarmRule{Label: label, Role: "house_bank", Reading: alarmStateOfChargeReading, Op: "below", Value: 0.2, State: "warn", Enabled: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -269,7 +269,7 @@ func TestDeletingAnItemClearsItsRoles(t *testing.T) {
 	}
 	followers := 0
 	for _, r := range listAlarmRules() {
-		if r.PathRole == alarmPathRoleHouseBankSoC {
+		if r.Role == "house_bank" {
 			followers++
 			if r.Path != "" {
 				t.Fatalf("a rule must not keep watching a deleted bank, got %q", r.Path)
@@ -355,5 +355,74 @@ func TestClearRolesForItemWaitsForOtherSettingsWriters(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("clearRolesForItem never ran after the lock was released")
+	}
+}
+
+func TestEquipmentDependantsListRulesByItemIDAndNameOrphansBeforeADelete(t *testing.T) {
+	f := setUpDependants(t)
+	r := validRule()
+	r.ItemID, r.Reading, r.Path = f.tankID, "currentLevel", ""
+	stored, err := createAlarmRule(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := equipmentDependantsFor(f.tankID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for _, d := range got.AlarmRules {
+		if d.ID == stored.ID {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("a rule stored on the item is a dependant: %+v", got.AlarmRules)
+	}
+
+	// Once the tank has no source its rule watches nothing, and still names it.
+	tank, _ := globalDocumentStore.GetEquipment(f.tankID)
+	tank.SignalKSource = ""
+	// The rules are released on a group change, so a move is what leaves them: take the source away through another item.
+	spare, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Spare"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spare.SignalKSource = "tanks.fuel.0"
+	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(spare.ID, spare, f.tankID, "move"); err != nil {
+		t.Fatal(err)
+	}
+	invalidateSourceItems()
+	got, err = equipmentDependantsFor(f.tankID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed = false
+	for _, d := range got.AlarmRules {
+		if d.ID == stored.ID {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("a rule with no source left is still named before the delete: %+v", got.AlarmRules)
+	}
+}
+
+func TestEquipmentDependantsDoNotGuessByPathForAnItemRuleOnAnotherItem(t *testing.T) {
+	f := setUpDependants(t)
+	r := validRule()
+	r.ItemID, r.Reading, r.Path = f.engineID, "oilPressure", ""
+	stored, err := createAlarmRule(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := equipmentDependantsFor(f.starboardID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range got.AlarmRules {
+		if d.ID == stored.ID {
+			t.Fatalf("the port engine's rule is not the starboard engine's dependant: %+v", got.AlarmRules)
+		}
 	}
 }

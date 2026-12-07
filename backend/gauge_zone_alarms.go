@@ -169,7 +169,7 @@ func zoneDerivedAlarmRules() []alarmRule {
 	ix := currentEquipmentIndex()
 	seen := map[string]bool{}
 	var rules []alarmRule
-	add := func(id string, gauge dashboardGaugeConfig) {
+	add := func(id string, gauge dashboardGaugeConfig, itemID string) {
 		for zoneIndex, zone := range gauge.Zones {
 			ruleID := fmt.Sprintf("%s%s:%d", zoneDerivedAlarmRuleIDPrefix, id, zoneIndex)
 			if seen[ruleID] {
@@ -180,11 +180,12 @@ func zoneDerivedAlarmRules() []alarmRule {
 				continue
 			}
 			seen[ruleID] = true
+			rule.ItemID = itemID
 			rules = append(rules, rule)
 		}
 	}
 	collect := func(widgetID string, gaugeIndex int, gauge dashboardGaugeConfig) {
-		add(fmt.Sprintf("%s:%d", widgetID, gaugeIndex), gauge)
+		add(fmt.Sprintf("%s:%d", widgetID, gaugeIndex), gauge, "")
 	}
 	// A slot's alarm comes from one of two places. When the profile has zones
 	// for the reading they are the alarm: one per item and reading, built from
@@ -219,7 +220,7 @@ func zoneDerivedAlarmRules() []alarmRule {
 					}
 					seenReading[key] = true
 					if reading, ok := ix.itemReading(item, suffix); ok {
-						add(fmt.Sprintf("item:%s:%s", item.ID, suffix), reading)
+						add(fmt.Sprintf("item:%s:%s", item.ID, suffix), reading, item.ID)
 					}
 					return
 				}
@@ -241,7 +242,7 @@ func zoneDerivedAlarmRules() []alarmRule {
 		held := slot
 		held.Path = source + "." + suffix
 		held.Label = strings.TrimSpace(owner + " " + firstNonEmpty(slot.Label, suffix))
-		add(fmt.Sprintf("%s:%d", widgetID, index), held)
+		add(fmt.Sprintf("%s:%d", widgetID, index), held, itemIDOf(hasItem, item))
 	}
 
 	for _, page := range dashboardPagesState {
@@ -331,6 +332,13 @@ func firstNonEmpty(values ...string) string {
 		if strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v)
 		}
+	}
+	return ""
+}
+
+func itemIDOf(has bool, item equipmentRef) string {
+	if has {
+		return item.ID
 	}
 	return ""
 }

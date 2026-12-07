@@ -46,7 +46,7 @@ type alarmDisplay struct {
 // alarmUnitFor is the SI unit a rule's numbers are in: a rule that follows the
 // house bank is a ratio whatever the boat has declared.
 func alarmUnitFor(path, role string) string {
-	if role == alarmPathRoleHouseBankSoC {
+	if role == alarmUnitRoleStateOfCharge {
 		return "ratio"
 	}
 	return alarmRuleUnitFor(path)
@@ -86,14 +86,19 @@ func alarmRuleRecordType() *recordType {
 		Summary: "A threshold alarm on a SignalK path: the rule the Alarms page lists, stored in the database. " +
 			"value and clear_value are in the operator's unit for the path (percent for a battery or tank level, degrees Celsius for a temperature, knots for a speed, and so on); the unit field says which. " +
 			"clear_value is where the alarm clears again, so a rule that falls below 50% might clear above 55%; leave it out and it clears as soon as the value crosses back. " +
-			"The path of an existing alarm cannot change: delete it and add a new one. Alarms that come from a tank's levels or a gauge zone are not records; " +
+			"An alarm watches one reading of an item (item_id and reading, such as a tank's currentLevel), of a role (role, such as house_bank), or of the vessel (item_id \"vessel\" and the full path as the reading, for depth, wind and any source no item owns); the path field is worked out from that. What an existing alarm watches cannot change: delete it and add a new one. Alarms that come from a tank's levels or a gauge zone are not records; " +
 			"change a tank's levels on its equipment record (tank_warn_percent, tank_alarm_percent, tank_alarms_off). " +
 			"Rules marked built_in came with Helmcentral; they can be edited, switched off or deleted, and a deleted one does not come back.",
 		Actions: []string{changeCreate, changeUpdate, changeDelete},
-		Filters: map[string]string{"query": "label or path contains this", "enabled": "true or false"},
+		Filters: map[string]string{"query": "label or reading contains this", "enabled": "true or false"},
 		Fields: []recordField{
 			{Name: "label", Kind: kindString, Writable: true, Description: "the alarm's title as the watchkeeper reads it, a few words such as \"House Bank Low\", never a path"},
-			{Name: "path", Kind: kindString, Writable: true, Description: "the SignalK path it watches; fixed once the alarm exists"},
+			{Name: "item_id", Kind: kindString, Writable: true, Description: "the equipment item it watches, or \"vessel\" for a path no item owns; fixed once the alarm exists; leave out for a role"},
+			{Name: "role", Kind: kindString, Writable: true, Description: "a role it follows instead of one item, such as house_bank; fixed once the alarm exists"},
+			{Name: "reading", Kind: kindString, Writable: true, Description: "the reading it watches: a leaf of the item's source such as currentLevel, or the full SignalK path for the vessel; fixed once the alarm exists"},
+			{Name: "source_group", Kind: kindString, Description: "the kind of source the item holds; set from the item"},
+			{Name: "path", Kind: kindString, Description: "the SignalK path it reads now, worked out from what it watches; empty when it watches nothing"},
+			{Name: "item_name", Kind: kindString, Description: "the name of the item it watches"},
 			{Name: "op", Kind: kindString, Writable: true, Enum: []string{alarmOpAbove, alarmOpBelow, alarmOpEqual, alarmOpNotEqual, alarmOpStale}, Description: "above or below the value; stale fires when the path goes silent"},
 			{Name: "value", Kind: kindNumber, Writable: true, Description: "the threshold in the operator's unit for the path (see unit); not used by a stale alarm"},
 			{Name: "clear_value", Kind: kindNumber, Writable: true, Nullable: true, Description: "where it clears, in the same unit; null clears as soon as the value crosses back"},
@@ -104,7 +109,6 @@ func alarmRuleRecordType() *recordType {
 			{Name: "mate_reviews", Kind: kindBoolean, Writable: true, Description: "whether Mate reviews the alarm when it goes off and sends the review to the alarm's channels; the operator's switch, off unless they ask for it"},
 			{Name: "unit", Kind: kindString, Description: "the unit value and clear_value are in; empty when the boat has not declared one for the path"},
 			{Name: "built_in", Kind: kindBoolean, Description: "true for a rule that came with Helmcentral"},
-			{Name: "path_role", Kind: kindString, Description: "house_bank_soc when the rule follows the house bank"},
 		},
 		Get:             getAlarmRuleRecord,
 		List:            listAlarmRuleRecords,
@@ -136,8 +140,9 @@ func alarmRuleRecordType() *recordType {
 
 func alarmRuleVersion(r alarmRule) string { return r.UpdatedAt.UTC().Format(time.RFC3339Nano) }
 
+// alarmRuleSnapshot is the record of a rule whose path is already resolved.
 func alarmRuleSnapshot(r alarmRule) recordSnapshot {
-	d, _ := alarmDisplayFor(r.Path, r.PathRole)
+	d, _ := alarmDisplayFor(r.Path, r.unitRole())
 	var clear any
 	if c := alarmClearValueFor(r); c != nil {
 		clear = d.toShown(*c)
@@ -145,9 +150,10 @@ func alarmRuleSnapshot(r alarmRule) recordSnapshot {
 	return recordSnapshot{
 		ID: r.ID, Label: r.Label, Version: alarmRuleVersion(r),
 		Fields: map[string]any{
-			"label": r.Label, "path": r.Path, "op": r.Op, "value": d.toShown(r.Value), "clear_value": clear,
+			"label": r.Label, "item_id": r.ItemID, "role": r.Role, "reading": r.Reading, "source_group": r.SourceGroup,
+			"path": r.Path, "item_name": r.ItemName, "op": r.Op, "value": d.toShown(r.Value), "clear_value": clear,
 			"state": r.State, "dwell_seconds": r.DwellSeconds, "stale_after_seconds": r.StaleAfterSeconds,
-			"enabled": r.Enabled, "mate_reviews": r.MateReviews, "unit": d.label, "built_in": r.SeededBy != "", "path_role": r.PathRole,
+			"enabled": r.Enabled, "mate_reviews": r.MateReviews, "unit": d.label, "built_in": r.SeededBy != "",
 		},
 	}
 }
@@ -174,7 +180,11 @@ func getAlarmRuleRecord(q sqlQueryer, id string) (recordSnapshot, error) {
 	if err != nil {
 		return recordSnapshot{}, err
 	}
-	return alarmRuleSnapshot(r), nil
+	resolved, err := resolveAlarmRulePathsQ(q, []alarmRule{r})
+	if err != nil {
+		return recordSnapshot{}, err
+	}
+	return alarmRuleSnapshot(resolved[0]), nil
 }
 
 func listAlarmRuleRecords(s *documentStore, f map[string]string) ([]recordSnapshot, error) {
@@ -182,6 +192,10 @@ func listAlarmRuleRecords(s *documentStore, f map[string]string) ([]recordSnapsh
 	if err := s.Read(lockAlarmRulesListRecords, func(q sqlQueryer) error {
 		var err error
 		rules, err = listAlarmRulesQ(q)
+		if err != nil {
+			return err
+		}
+		rules, err = resolveAlarmRulePathsQ(q, rules)
 		return err
 	}); err != nil {
 		return nil, err
@@ -189,7 +203,7 @@ func listAlarmRuleRecords(s *documentStore, f map[string]string) ([]recordSnapsh
 	query := strings.ToLower(strings.TrimSpace(f["query"]))
 	var out []recordSnapshot
 	for _, r := range rules {
-		if query != "" && !strings.Contains(strings.ToLower(r.Label), query) && !strings.Contains(strings.ToLower(r.Path), query) {
+		if query != "" && !strings.Contains(strings.ToLower(r.Label), query) && !strings.Contains(strings.ToLower(r.Reading), query) {
 			continue
 		}
 		if e := f["enabled"]; e != "" && e != strconv.FormatBool(r.Enabled) {
@@ -205,7 +219,7 @@ func alarmRuleFieldError(err error) error {
 	msg := err.Error()
 	field := "rule"
 	for _, k := range []struct{ word, field string }{
-		{"path", "path"}, {"label", "label"}, {"operator", "op"}, {"state", "state"},
+		{"reading", "reading"}, {"item", "item_id"}, {"role", "role"}, {"source", "item_id"}, {"label", "label"}, {"operator", "op"}, {"state", "state"},
 		{"hysteresis", "clear_value"}, {"dwell", "dwell_seconds"}, {"stale", "stale_after_seconds"},
 	} {
 		if strings.Contains(msg, k.word) {
@@ -220,7 +234,7 @@ func alarmRuleFieldError(err error) error {
 // unit and leave in SI. A clear_value sets the deadband against the threshold
 // it ends up with; without one the existing deadband stays.
 func applyAlarmFields(r alarmRule, given fieldSet) (alarmRule, error) {
-	d, known := alarmDisplayFor(r.Path, r.PathRole)
+	d, known := alarmDisplayFor(r.Path, r.unitRole())
 	needUnit := func(field string) error {
 		if known {
 			return nil
@@ -292,7 +306,7 @@ func requireAlarmFields(given fieldSet, names ...string) error {
 }
 
 func createAlarmRuleRecord(env changeEnv, given fieldSet) (createdRecord, error) {
-	if err := requireAlarmFields(given, "label", "path", "op", "state"); err != nil {
+	if err := requireAlarmFields(given, "label", "reading", "op", "state"); err != nil {
 		return createdRecord{}, err
 	}
 	if op := stringOf(given["op"]); op == alarmOpStale {
@@ -302,18 +316,28 @@ func createAlarmRuleRecord(env changeEnv, given fieldSet) (createdRecord, error)
 	} else if err := requireAlarmFields(given, "value", "dwell_seconds"); err != nil {
 		return createdRecord{}, err
 	}
-	if stringOf(given["path"]) == "" {
-		return createdRecord{}, fieldErr("path", "alarm rule requires a SignalK path")
+	r := alarmRule{
+		Enabled: true, Methods: []string{"visual", "sound"},
+		ItemID: stringOf(given["item_id"]), Role: stringOf(given["role"]), Reading: stringOf(given["reading"]),
 	}
-	r := alarmRule{Enabled: true, Path: stringOf(given["path"]), Methods: []string{"visual", "sound"}}
-	if derr := derivedAlarmRuleReason(r.Path); derr != nil {
-		return createdRecord{}, fieldErr("path", "%v", derr)
+	if derr := derivedAlarmRuleReason(r.Reading); derr != nil {
+		return createdRecord{}, fieldErr("reading", "%v", derr)
 	}
-	r, err := applyAlarmFields(r, given)
+	if err := validateAlarmRuleTargetShape(&r); err != nil {
+		return createdRecord{}, alarmRuleFieldError(err)
+	}
+	if err := checkAlarmRuleTarget(env.tx, &r, nil); err != nil {
+		return createdRecord{}, alarmRuleFieldError(err)
+	}
+	resolved, err := resolveAlarmRulePathsQ(env.tx, []alarmRule{r})
 	if err != nil {
 		return createdRecord{}, err
 	}
-	if err := validateAlarmRuleResolving(&r, false, func(role string) (string, error) { return alarmRolePathQ(env.tx, role) }); err != nil {
+	r, err = applyAlarmFields(resolved[0], given)
+	if err != nil {
+		return createdRecord{}, err
+	}
+	if err := validateAlarmRule(&r); err != nil {
 		return createdRecord{}, alarmRuleFieldError(err)
 	}
 	r.ID = uuid.NewString()
@@ -325,18 +349,27 @@ func createAlarmRuleRecord(env changeEnv, given fieldSet) (createdRecord, error)
 }
 
 func updateAlarmRuleRecord(env changeEnv, before recordSnapshot, given fieldSet) error {
-	if p, ok := given["path"]; ok && stringOf(p) != stringOf(before.Fields["path"]) {
-		return fieldErr("path", "an alarm keeps its path; delete it and add a new alarm for %s", stringOf(p))
+	for _, name := range []string{"item_id", "role", "reading"} {
+		if p, ok := given[name]; ok && stringOf(p) != stringOf(before.Fields[name]) {
+			return fieldErr(name, "an alarm keeps what it watches; delete it and add a new alarm for %s", stringOf(p))
+		}
 	}
 	r, err := alarmRuleByIDQ(env.tx, before.ID)
 	if err != nil {
 		return err
 	}
-	next, err := applyAlarmFields(r, given)
+	resolved, err := resolveAlarmRulePathsQ(env.tx, []alarmRule{r})
 	if err != nil {
 		return err
 	}
-	if err := validateAlarmRuleResolving(&next, true, func(role string) (string, error) { return alarmRolePathQ(env.tx, role) }); err != nil {
+	next, err := applyAlarmFields(resolved[0], given)
+	if err != nil {
+		return err
+	}
+	if err := validateAlarmRule(&next); err != nil {
+		return alarmRuleFieldError(err)
+	}
+	if err := checkAlarmRuleTarget(env.tx, &next, &r); err != nil {
 		return alarmRuleFieldError(err)
 	}
 	next.UpdatedAt = env.now
@@ -357,15 +390,26 @@ func pinAlarmRuleUnit(q sqlQueryer, op changeOp) (map[string]string, error) {
 	if op.Action == changeDelete || isRef(op.ID) || (!hasValue && (!hasClear || clear == nil)) {
 		return nil, nil
 	}
-	path, role := stringOf(op.Fields["path"]), ""
+	var r alarmRule
 	if op.Action == changeUpdate {
-		r, err := alarmRuleByIDQ(q, op.ID)
+		stored, err := alarmRuleByIDQ(q, op.ID)
 		if err != nil {
 			return nil, err
 		}
-		path, role = r.Path, r.PathRole
+		r = stored
+	} else {
+		r = alarmRule{ItemID: stringOf(op.Fields["item_id"]), Role: stringOf(op.Fields["role"]), Reading: stringOf(op.Fields["reading"])}
+		if r.ItemID != "" && r.ItemID != alarmVesselItemID {
+			if ref, ok := lookupEquipmentRefQ(q, r.ItemID); ok {
+				r.SourceGroup = string(ref.Group)
+			}
+		}
 	}
-	return map[string]string{"unit": alarmUnitFor(path, role)}, nil
+	resolved, err := resolveAlarmRulePathsQ(q, []alarmRule{r})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"unit": alarmUnitFor(resolved[0].Path, resolved[0].unitRole())}, nil
 }
 
 // ── words ───────────────────────────────────────────────────────────────
@@ -484,7 +528,7 @@ func displayAlarmRuleFields(snap recordSnapshot, fields map[string]any) map[stri
 	out := make(map[string]any, len(fields))
 	for k, v := range fields {
 		switch k {
-		case "unit", "built_in", "path_role":
+		case "unit", "built_in", "source_group", "item_name":
 			continue
 		case "value", "clear_value":
 			if n := floatPtrOf(v); n != nil {
