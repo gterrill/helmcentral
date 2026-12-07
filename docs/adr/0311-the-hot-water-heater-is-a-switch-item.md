@@ -15,6 +15,7 @@ is gone.
 Amended by [ADR 0313](0313-new-on-the-boat-is-an-optional-setup-step.md): the
 source registry now notes a switch's state leaf, so "New on the boat" can say
 when a switch settled. Discovery and the InfluxDB seed still leave switches out.
+Amended by [ADR 0314](0314-an-equipment-item-is-a-physical-thing-with-several-sources.md): the heater is an item of kind heater that holds its switch as one of its sources; there is no switch item named after an appliance.
 
 ## Context
 

@@ -12,6 +12,7 @@ Roles, and `GET`/`PUT /api/hot-water/settings` became
 Amended by [ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md): switches
 are now items. The heater role holds the id of a switch item, and the relay path
 this ADR describes is no longer stored.
+Amended by [ADR 0314](0314-an-equipment-item-is-a-physical-thing-with-several-sources.md): the solar chargers to watch are solar charger items, not GX ids.
 
 ## Context
 
