@@ -236,7 +236,7 @@ export const WidgetHost = memo(function WidgetHost({
     case 'autopilot':
       return <LiveAutopilotTile readOnly={readOnly} />
     case 'hot-water':
-      return <LiveHotWaterTile onOpenSetup={actions.onOpenHotWaterSetup} readOnly={readOnly} />
+      return <LiveHotWaterTile onOpenSetup={actions.onOpenHotWaterSetup} readOnly={readOnly} distanceUnits={distanceUnits} />
     default:
       return null
   }

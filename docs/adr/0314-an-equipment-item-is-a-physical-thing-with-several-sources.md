@@ -492,3 +492,43 @@ until PR 8 lets it hold more. PR 5b puts the heater's sensor on its tile.
   group, and the Watches list labels the sensor entry of an item that holds
   two sources. The read-only sensor line in the hot water setup form belongs to
   PR 5b, not to this PR.
+
+## Built in PR 5b
+
+The heater's sensor reaches its tile, a quiet sensor raises an alarm, and a
+circuit can no longer be the heater. The sensor never decides anything: no
+sensor means no tile line and no alarm, because not every tank has one.
+
+- **The reading.** `loadHotWaterWiring` takes the heater item's `temperature`
+  row, from the source-item list by the heater's id and the group, and reads its
+  `.temperature` leaf each tick. `GET /api/hot-water` adds `water_temperature`
+  (kelvin, null when the reading is absent, null or older than
+  `stale_after_minutes`) and `has_temperature_sensor`. The tile shows it in the
+  operator's distance units, °C or °F, a dash when a fitted sensor has no
+  reading, and nothing when none is fitted.
+- **The alarm.** `hot-water-temperature` is a controller problem appended in
+  `syncAlarmsLocked` beside the write and left-on problems, so it is raised
+  whatever `decideHotWater` returns, including when the relay is unreadable.
+  It waits the usual 30 seconds. `decideHotWater`, Want and the writes don't see
+  the sensor, so a quiet one changes nothing the heater does. Taking the sensor
+  off the item clears the alarm.
+- **The setup view.** `heater_temperature_source` is on the answer only. The
+  setup request has no such field and decodes with `DisallowUnknownFields`, so
+  the form shows the sensor as a read-only line and never sends it. The sensor
+  is assigned in Discovery.
+- **Circuits.** `sourceItem` carries `Kind`, read from the stored kind column of
+  the item's profile. `validateVesselRoles` refuses a circuit-kind item for
+  `hot_water_heater` on that field, which covers the setup save and the Roles
+  save, and a role left as it is isn't judged again, so a saved circuit doesn't
+  block a change of timings. The setup form leaves circuit items out of its list.
+- **The runtime guard.** Changing a saved heater's kind to circuit is not
+  refused. The wiring marks the heater `OnCircuit` and keeps its relay path, so
+  the controller sees no change of switch and sends no let-go Off to a breaker
+  the circuit shares. The rules set `NoWrite`, raise "Hot Water Heater On A
+  Circuit" in place of the "switch unavailable" problem, and the tile shows
+  Unavailable with that reason. Changing the kind back resumes control.
+- **Dependants.** `?group=temperature` on the heater lists "Tank temperature on
+  the Hot water tile", and a delete of the whole item lists it too.
+- **Mate.** `hot_water_status` doesn't report the tank temperature. It answers
+  why the heater is on or off, and the temperature plays no part in that. The
+  quiet-sensor and circuit problems already reach it in its problems list.

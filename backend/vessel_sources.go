@@ -234,12 +234,15 @@ func sourceHourMeterPath(source string) string {
 // sourceItem is an equipment item that owns a SignalK source, reduced to what
 // the rest of the backend reads off it.
 type sourceItem struct {
-	ID          string
-	Name        string
-	Source      string
-	Group       sourceGroup
-	Instance    string
-	ProfileID   string
+	ID        string
+	Name      string
+	Source    string
+	Group     sourceGroup
+	Instance  string
+	ProfileID string
+	// Kind is the item's kind, from its profile's stored kind column; "" when it
+	// has no profile or the profile is gone. Only sourceItemsQ fills it.
+	Kind        string
 	CapacityAh  float64
 	Cells       int
 	WarnVoltage float64

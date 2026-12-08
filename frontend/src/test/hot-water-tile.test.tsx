@@ -128,6 +128,49 @@ describe('Hot Water tile', () => {
     for (const b of buttons()) expect(b).toBeDisabled()
   })
 
+  it('shows the tank temperature in degrees C for a metric boat, only when a sensor is fitted', () => {
+    render(<HotWaterTile status={status({ has_temperature_sensor: true, water_temperature: 331.15 })} distanceUnits="metric" />)
+    expect(screen.getByTestId('hot-water-tank')).toHaveTextContent('Tank 58 °C')
+  })
+
+  it('shows the tank temperature in degrees F when the operator chose imperial', () => {
+    render(<HotWaterTile status={status({ has_temperature_sensor: true, water_temperature: 331.15 })} distanceUnits="imperial" />)
+    expect(screen.getByTestId('hot-water-tank')).toHaveTextContent('Tank 136 °F')
+  })
+
+  it('shows a dash for a fitted sensor with no reading', () => {
+    render(<HotWaterTile status={status({ has_temperature_sensor: true, water_temperature: null })} />)
+    expect(screen.getByTestId('hot-water-tank')).toHaveTextContent('Tank --')
+  })
+
+  it('shows no tank line at all when no sensor is fitted', () => {
+    const { rerender } = render(<HotWaterTile status={status({ has_temperature_sensor: false, water_temperature: null })} />)
+    expect(screen.queryByTestId('hot-water-tank')).toBeNull()
+    expect(screen.queryByText(/Tank/)).toBeNull()
+    // A server that does not say (an older one) is the same as none fitted.
+    rerender(<HotWaterTile status={status()} />)
+    expect(screen.queryByText(/Tank/)).toBeNull()
+  })
+
+  it('shows no tank line while the heater is not set up', () => {
+    render(<HotWaterTile status={status({ state: 'not_set_up', has_temperature_sensor: false })} />)
+    expect(screen.queryByText(/Tank/)).toBeNull()
+  })
+
+  it('shows a heater on a circuit as unavailable, with the reason and no working buttons', () => {
+    render(
+      <HotWaterTile
+        status={status({
+          state: 'unavailable', relay_on: false,
+          problems: [{ id: 'hot-water-circuit', title: 'Hot Water Heater On A Circuit', body: 'Hot water heater is a circuit, and switching it would switch everything on it. Helmcentral leaves it alone.' }],
+        })}
+      />,
+    )
+    expect(screen.getByText(/is a circuit, and switching it would switch everything on it/)).toBeInTheDocument()
+    expect(screen.getByTestId('hot-water-dot').className).toContain('bg-amber-500/70')
+    for (const b of buttons()) expect(b).toBeDisabled()
+  })
+
   it('shows the pending press on the pressed button and holds the others', () => {
     render(<HotWaterTile status={status()} pending="2h" />)
     expect(screen.getByRole('button', { name: '2 h' })).toHaveAttribute('aria-busy', 'true')

@@ -107,6 +107,33 @@ describe('Hot water setup dialog', () => {
     expect(putBodies[0]).not.toHaveProperty('heater_source')
   })
 
+  it('never sends the sensor it was shown', async () => {
+    const withSensor: HotWaterSetupView = { ...setup, hot_water_heater: 'item-2', heater_name: 'Immersion heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', heater_temperature_source: 'environment.venus.24' }
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/hot-water/setup')) {
+        if (init?.method === 'PUT') {
+          putBodies.push(JSON.parse(String(init.body)))
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({ ...withSensor }) })
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ ...withSensor }) })
+      }
+      if (String(url).includes('/api/inventory/equipment')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: switchItems }) })
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) })
+    })
+    const onClose = vi.fn()
+    render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)
+    expect(await screen.findByTestId('hot-water-sensor')).toHaveTextContent('Temperature sensor: environment.venus.24')
+    fireEvent.change(screen.getByLabelText('House bank floor'), { target: { value: '40' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(putBodies).toHaveLength(1)
+    expect(putBodies[0]).toMatchObject({ hot_water_heater: 'item-2', floor_percent: 40 })
+    expect(putBodies[0]).not.toHaveProperty('heater_temperature_source')
+    expect(putBodies[0]).not.toHaveProperty('heater_name')
+  })
+
   it('sends a switch chosen from the boat with the save, so the server makes its item, and makes none on cancel', async () => {
     const onClose = vi.fn()
     const { unmount } = render(<HotWaterSetupDialog open canAdmin onClose={onClose} />)

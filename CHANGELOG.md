@@ -51,6 +51,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **The Hot Water tile shows the tank temperature, and an alarm tells you when
+  the sensor goes quiet.** If you've assigned a temperature sensor to the heater
+  item, the tile shows a line such as "Tank 58 °C" in your units, or "Tank --"
+  when the sensor has nothing to say. If the sensor stops reporting, or its
+  reading is older than the time set under "A reading counts as missing after",
+  a "Hot Water Temperature Missing" alarm is raised. The heater carries on as
+  before, because the temperature never decides anything. A boat with no sensor
+  sees no line and no alarm, and Settings > Hot water shows which sensor is
+  assigned.
 - **Assign a temperature sensor to an item.** A temperature sensor on a GX input,
   such as one in the hot water tank, now shows up in Settings > SignalK >
   Discovery under **Temperature sensors**, with its live reading. Choose **Assign
@@ -75,6 +84,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Changed
 
+- **A circuit can't be the hot water heater.** Switching a circuit switches
+  everything on it, so Helmcentral now refuses a Circuit item as the heater and
+  leaves circuits out of the switch list. If your heater's item is changed to a
+  circuit later, Helmcentral stops sending it commands, raises a "Hot Water
+  Heater On A Circuit" alarm and shows the tile as unavailable. Change the item
+  back, or choose a switch of its own.
 - **Equipment sources move to new storage on the first start.** Helmcentral
   copies each item's source across by itself, so you've nothing to do and every
   mapping stays as it was. If it can't read an item's source, start-up stops and

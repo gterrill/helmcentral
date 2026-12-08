@@ -161,6 +161,60 @@ describe('Hot water setup form: the heater switch', () => {
   })
 })
 
+describe('Hot water setup form: circuits and the sensor', () => {
+  it('leaves circuit items out of the switch list', () => {
+    equipment = [
+      switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2'),
+      { ...switchItem('item-c', 'Galley circuit', 'electrical.switches.gx.gxInternalRelay1'), kind: 'circuit' } as ReturnType<typeof switchItem>,
+    ]
+    render(<Harness />)
+    const select = screen.getByLabelText('Hot water heater switch')
+    expect(within(select).getByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
+    expect(within(select).queryByRole('option', { name: /Galley circuit/ })).toBeNull()
+  })
+
+  it('says so when the saved heater\'s item has become a circuit, and does not call it missing', () => {
+    equipment = [{ ...switchItem('item-c', 'Galley circuit', 'electrical.switches.gx.gxInternalRelay1'), kind: 'circuit' } as ReturnType<typeof switchItem>]
+    savedView = { ...base, hot_water_heater: 'item-c', heater_name: 'Galley circuit', heater_source: 'electrical.switches.gx.gxInternalRelay1' }
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-c' }} />)
+    expect(screen.getByTestId('hot-water-circuit')).toHaveTextContent('Galley circuit is a circuit; switching it switches everything on it. The heater needs a switch of its own.')
+    expect(screen.queryByRole('option', { name: 'Item no longer assigned' })).toBeNull()
+  })
+
+  it('shows the heater\'s temperature sensor as a read-only line', () => {
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
+    savedView = { ...base, hot_water_heater: 'item-2', heater_name: 'Hot water heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', heater_temperature_source: 'environment.venus.24' }
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-2' }} />)
+    expect(screen.getByTestId('hot-water-sensor')).toHaveTextContent('Temperature sensor: environment.venus.24')
+    expect(screen.queryByLabelText(/Temperature sensor/)).toBeNull()
+  })
+
+  it('says None, and where to assign one, when the heater has no sensor', () => {
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
+    savedView = { ...base, hot_water_heater: 'item-2', heater_name: 'Hot water heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', heater_temperature_source: '' }
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-2' }} />)
+    expect(screen.getByTestId('hot-water-sensor')).toHaveTextContent('Temperature sensor: None. Assign one under Settings > SignalK > Discovery.')
+  })
+
+  it('shows no sensor line until a heater is saved', () => {
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
+    render(<Harness />)
+    expect(screen.queryByTestId('hot-water-sensor')).toBeNull()
+  })
+
+  it('drops the sensor line while another heater is picked, since the sensor belongs to the saved one', () => {
+    equipment = [
+      switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2'),
+      switchItem('item-3', 'Immersion heater', 'electrical.switches.gx.gxInternalRelay1'),
+    ]
+    savedView = { ...base, hot_water_heater: 'item-2', heater_name: 'Hot water heater', heater_source: 'electrical.switches.gx.gxInternalRelay2', heater_temperature_source: 'environment.venus.24' }
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-2' }} />)
+    expect(screen.getByTestId('hot-water-sensor')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Hot water heater switch'), { target: { value: 'item-3' } })
+    expect(screen.queryByTestId('hot-water-sensor')).toBeNull()
+  })
+})
+
 describe('Hot water setup form: the solar chargers', () => {
   const roof = solarItem('item-roof', 'Roof MPPT', 'electrical.solar.288')
   const arch = solarItem('item-arch', 'Arch MPPT', 'electrical.solar.289')

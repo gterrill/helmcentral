@@ -52,7 +52,8 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // so SignalK is asked when the choice is saved, and its refusal shows here.
   const { items, loading: itemsLoading } = useEquipment({})
   const switchItems = items
-    .filter((item) => itemSource(item, 'switch') !== '')
+    // A circuit's switch carries everything on the circuit, so it can't be the heater.
+    .filter((item) => itemSource(item, 'switch') !== '' && item.kind !== 'circuit')
     .sort((a, b) => a.name.localeCompare(b.name))
   const owned = new Set(switchItems.map((item) => itemSource(item, 'switch')))
   // Called empty only once the list has been read.
@@ -68,10 +69,18 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   if (chosenSource !== '' && !boatSwitches.includes(chosenSource)) boatSwitches.push(chosenSource)
   const chosenItem = switchItems.find((item) => item.id === draft.hot_water_heater)
   // A saved heater whose item isn't in the list (still loading, or one that lost its switch) stays visible.
-  const heaterMissing = draft.hot_water_heater !== '' && chosenItem === undefined
+  // A saved heater whose item became a circuit isn't missing: it is listed, with why it can't run.
+  const circuitHeater = items.find((item) => item.id === draft.hot_water_heater && item.kind === 'circuit' && itemSource(item, 'switch') !== '')
+  const heaterMissing = draft.hot_water_heater !== '' && chosenItem === undefined && circuitHeater === undefined
   const heaterMissingLabel = savedSetup !== null && savedSetup.hot_water_heater === draft.hot_water_heater && savedSetup.heater_name !== ''
     ? `${savedSetup.heater_name} · ${savedSetup.heater_source}`
     : 'Item no longer assigned'
+  // The sensor belongs to the saved heater, so the line is shown only while that one is chosen.
+  const sensorLine = savedSetup !== null && savedSetup.hot_water_heater !== '' && savedSetup.hot_water_heater === draft.hot_water_heater && draft.hot_water_heater_source === ''
+    ? ((savedSetup.heater_temperature_source ?? '') !== ''
+      ? `Temperature sensor: ${savedSetup.heater_temperature_source}`
+      : 'Temperature sensor: None. Assign one under Settings > SignalK > Discovery.')
+    : null
   const heaterError = errorOf('hot_water_heater') ?? errorOf('hot_water_heater_source')
 
   const chooseHeater = (value: string) => {
@@ -134,6 +143,7 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
           {switchItems.map((item) => (
             <option key={item.id} value={item.id}>{item.name} · {itemSource(item, 'switch')}</option>
           ))}
+          {circuitHeater && <option value={circuitHeater.id}>{circuitHeater.name} · {itemSource(circuitHeater, 'switch')}</option>}
           {heaterMissing && <option value={draft.hot_water_heater}>{heaterMissingLabel}</option>}
           {boatSwitches.length > 0 && (
             <optgroup label="From the boat">
@@ -147,6 +157,8 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
           The switch that powers the heater, kept as an equipment item so it shows in Inventory. Choosing one from the boat makes the item when you save. SignalK must accept commands for the switch; Save checks.
         </FieldDescription>
         {heaterError && <FieldError>{heaterError}</FieldError>}
+        {circuitHeater && <p data-testid="hot-water-circuit" className="text-xs text-amber-600 dark:text-amber-400">{circuitHeater.name} is a circuit; switching it switches everything on it. The heater needs a switch of its own.</p>}
+        {sensorLine !== null && <p data-testid="hot-water-sensor" className="text-xs text-muted-foreground">{sensorLine}</p>}
         {pathsError && <p role="alert" className="text-xs text-destructive">Couldn&apos;t list the boat&apos;s switches: {pathsError.message}</p>}
         {switchItems.length === 0 && boatSwitches.length === 0 && relayListRead && !heaterMissing && (
           <p className="text-xs text-muted-foreground">{discovery.connected ? 'No switches found on the boat.' : "SignalK isn't connected."}</p>

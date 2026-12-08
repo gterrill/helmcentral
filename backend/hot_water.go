@@ -47,6 +47,7 @@ const (
 
 	hotWaterPutProblemID    = "hot-water-put"
 	hotWaterLeftOnProblemID = "hot-water-left-on"
+	hotWaterTempProblemID   = "hot-water-temperature"
 	hotWaterNotifyBasePath  = "notifications.helmcentral.hotWater."
 )
 
@@ -75,6 +76,16 @@ type hwWiring struct {
 	Sources         []hwWiringSource
 	Alternators     []hwWiringSource
 	SocPath         string
+	// HeaterName is the heater item's name, for the words of its alarms.
+	HeaterName string
+	// TemperaturePath is the leaf of the heater item's temperature sensor. It is
+	// empty when the item holds none, and then nothing about a sensor is shown
+	// or raised.
+	TemperaturePath string
+	// OnCircuit says the heater item has been made a circuit, which one switch
+	// would switch with everything else on it. The relay path is kept, so the
+	// switch is not let go; the rules just don't write it.
+	OnCircuit bool
 }
 
 type hwPending struct {
@@ -135,6 +146,12 @@ type hotWaterController struct {
 	last      hwDecision
 	lastAt    time.Time
 	lastIn    hwInput
+
+	// temperature is what the heater's sensor read on the last tick, and
+	// tempProblem the standing alarm of a sensor that has gone quiet. The sensor
+	// never decides anything (hotWaterTemperature).
+	temperature hwTemperature
+	tempProblem *hwProblem
 
 	// ctlProblem is the standing problem of a write that failed or went
 	// unanswered; it clears when a write is next seen on the relay.
@@ -217,6 +234,13 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 	}
 	if it, ok := heaterSwitchItem(vessel, items); ok {
 		w.RelayPath = it.Source + ".state"
+		w.HeaterName = it.Name
+		// A circuit keeps its relay path, so the switch is not let go, but the rules
+		// don't write it (hotWaterCircuitProblem).
+		w.OnCircuit = it.Kind == profileKindCircuit
+		if src, ok := heaterTemperatureSource(it.ID, items); ok {
+			w.TemperaturePath = src + ".temperature"
+		}
 	}
 	if id := vessel.Electrical.ShoreChargerInstance; id != "" && alternatorInstanceIDRe.MatchString(id) {
 		w.ShorePath = "electrical.chargers." + id + ".chargingMode"
@@ -282,6 +306,18 @@ func heaterSwitchItem(vessel vesselView, items []sourceItem) (sourceItem, bool) 
 		}
 	}
 	return sourceItem{}, false
+}
+
+// heaterTemperatureSource is the temperature sensor the heater item holds, from
+// the row of that item in the temperature group. An item with no sensor has no
+// such row, and a sensor on another item is not the heater's.
+func heaterTemperatureSource(id string, items []sourceItem) (string, bool) {
+	for _, it := range items {
+		if it.ID == id && it.Group == sourceTemperature && it.Source != "" {
+			return it.Source, true
+		}
+	}
+	return "", false
 }
 
 // oldRelayLog remembers which stored relay paths have been reported, so each is
@@ -477,6 +513,39 @@ func (c *hotWaterController) persistLocked() {
 	c.saved = cur
 }
 
+// hwTemperature is what the heater's tank sensor read: Fitted says the heater
+// item holds one, Fresh that it gave a number no older than the stale setting.
+type hwTemperature struct {
+	Fitted bool
+	Fresh  bool
+	Kelvin float64
+}
+
+// hotWaterTemperature reads the heater's tank sensor, and says what alarm a
+// quiet one raises. A heater with no sensor has neither a reading nor an alarm.
+// A sensor that is absent, null or older than the stale setting is quiet. It is
+// a reading for the tile only: the rules never see it, so a quiet sensor does
+// not change what the heater does.
+func hotWaterTemperature(t telemetryReader, w hwWiring, cfg hwConfig) (hwTemperature, *hwProblem) {
+	if w.TemperaturePath == "" {
+		return hwTemperature{}, nil
+	}
+	out := hwTemperature{Fitted: true}
+	if n, ok := t.Number(w.TemperaturePath); ok && n.AgeKnown && n.Age <= cfg.StaleAfter {
+		out.Fresh, out.Kelvin = true, n.Value
+		return out, nil
+	}
+	name := w.HeaterName
+	if name == "" {
+		name = "The hot water heater"
+	}
+	return out, &hwProblem{
+		ID:    hotWaterTempProblemID,
+		Title: "Hot Water Temperature Missing",
+		Body:  name + "'s temperature sensor isn't reporting. The heater runs as before.",
+	}
+}
+
 // readSource reads one charge-mode leaf and the name the operator knows it by.
 func (c *hotWaterController) readSource(t telemetryReader, src hwWiringSource) hwSource {
 	if src.Unresolved {
@@ -491,6 +560,7 @@ func (c *hotWaterController) readInput(t telemetryReader, w hwWiring, now time.T
 	in := hwInput{}
 	if w.RelayPath != "" {
 		in.Relay.Set, in.Relay.Path = true, w.RelayPath
+		in.Relay.OnCircuit, in.Relay.Name = w.OnCircuit, w.HeaterName
 		in.Relay.SupportsPut, in.Relay.PutUnknown = c.relayWritable(w.RelayPath, now)
 		in.Relay.On, in.Relay.Known = t.Bool(w.RelayPath)
 	}
@@ -570,6 +640,8 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 	w, err := c.wiring()
 	if err != nil {
 		c.logOnce("could not read the roles: " + err.Error())
+		// What the sensor last read is no longer known to be current.
+		c.temperature.Fresh = false
 		return nil
 	}
 	c.pruneSentLocked(now)
@@ -579,8 +651,12 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		// it was changed or cleared while the program was stopped. It is let go of
 		// like one changed while running. When its Off can't be stored the saved
 		// switch is kept, and the next tick tries again.
-		if err := c.queueOffLocked(c.st.RelayPath, now); err != nil {
-			return nil
+		// A circuit's switch is never sent an Off: it would switch off everything
+		// else on the circuit.
+		if !c.st.RelayCircuit {
+			if err := c.queueOffLocked(c.st.RelayPath, now); err != nil {
+				return nil
+			}
 		}
 		c.write = hwWriteRecord{}
 		c.forgetRelayLocked()
@@ -594,17 +670,21 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 			// Whatever it reads, it gets one Off: an On may be in flight, given
 			// up on, or the switch may be unreadable. When the Off can't be stored
 			// nothing changes, and the next tick tries again.
-			if err := c.queueOffLocked(c.relayPath, now); err != nil {
-				return nil
+			if !c.st.RelayCircuit {
+				if err := c.queueOffLocked(c.relayPath, now); err != nil {
+					return nil
+				}
 			}
 			c.pending, c.timedOut, c.ctlProblem = nil, nil, nil
 			c.write = hwWriteRecord{}
 			c.forgetRelayLocked()
 		}
 		c.relayPath = w.RelayPath
+		c.st.RelayCircuit = false
 		// A command of ours to this switch may still land.
 		c.adoptLateLocked(w.RelayPath, now)
 	}
+	c.st.RelayCircuit = w.OnCircuit && w.RelayPath != ""
 	if !c.startChecked {
 		c.startChecked = true
 		// An upgrade drops the stored relay path. If the saved state says the
@@ -637,6 +717,7 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 	if in.Relay.Set {
 		loc = c.location(t)
 	}
+	c.temperature, c.tempProblem = hotWaterTemperature(t, w, c.cfg)
 	d := decideHotWater(in, c.cfg, c.st, now, loc)
 	c.st = d.State
 	c.last, c.lastAt, c.lastIn = d, now, in
@@ -1099,6 +1180,9 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 	if p := c.leftOnProblem(); p != nil {
 		problems = append(problems, *p)
 	}
+	if c.tempProblem != nil {
+		problems = append(problems, *c.tempProblem)
+	}
 	var events []alarmEvent
 	current := map[string]bool{}
 	for _, p := range problems {
@@ -1238,6 +1322,11 @@ type hotWaterStatus struct {
 	// tile shows it when the state is "unavailable", where the relay is
 	// readable but not switchable.
 	RelayOn *bool `json:"relay_on"`
+	// HasTemperatureSensor is whether the heater item holds a temperature
+	// sensor; the tile shows a tank line only then. WaterTemperature is the
+	// sensor's last fresh reading in kelvin, null when it has none.
+	HasTemperatureSensor bool     `json:"has_temperature_sensor"`
+	WaterTemperature     *float64 `json:"water_temperature"`
 
 	// relayKnown and relayOn are the relay's last reading, kept for Mate,
 	// whose answer must say what the relay is doing even when the heater is
@@ -1275,6 +1364,11 @@ func (c *hotWaterController) status() (hotWaterStatus, error) {
 	out.OnShore = d.Shore
 	out.Pending = c.pending != nil
 	out.relayKnown, out.relayOn = c.lastIn.Relay.Known, c.lastIn.Relay.On
+	out.HasTemperatureSensor = c.temperature.Fitted
+	if c.temperature.Fresh {
+		k := c.temperature.Kelvin
+		out.WaterTemperature = &k
+	}
 	if out.relayKnown {
 		on := out.relayOn
 		out.RelayOn = &on
@@ -1365,6 +1459,10 @@ type hotWaterSetupView struct {
 	hotWaterSetup
 	HeaterName   string `json:"heater_name"`
 	HeaterSource string `json:"heater_source"`
+	// HeaterTemperatureSource is the heater item's temperature sensor, "" when
+	// it has none. It is read-only: it is assigned in Discovery, so the setup
+	// request has no such field.
+	HeaterTemperatureSource string `json:"heater_temperature_source"`
 }
 
 // heaterSetupView adds the heater item's name and source, from items the caller
@@ -1376,6 +1474,11 @@ func heaterSetupView(setup hotWaterSetup, items []sourceItem) hotWaterSetupView 
 	for _, it := range items {
 		if setup.HotWaterHeater != "" && it.ID == setup.HotWaterHeater && it.Group == sourceSwitch {
 			view.HeaterName, view.HeaterSource = it.Name, it.Source
+		}
+	}
+	if setup.HotWaterHeater != "" {
+		if src, ok := heaterTemperatureSource(setup.HotWaterHeater, items); ok {
+			view.HeaterTemperatureSource = src
 		}
 	}
 	return view

@@ -81,6 +81,10 @@ type hwRelay struct {
 	// Known is false when the relay's state can't be read.
 	Known bool
 	On    bool
+	// OnCircuit says the heater's item is a circuit. Name is the item's name,
+	// for the alarm.
+	OnCircuit bool
+	Name      string
 }
 
 // hwReading is one charge-mode reading with the age of its own timestamp.
@@ -158,6 +162,8 @@ type hwState struct {
 	RelaySeen   bool
 	RelayOn     bool
 	RelayPath   string
+	// RelayCircuit is whether that switch was a circuit's.
+	RelayCircuit bool
 }
 
 type hwEvent struct {
@@ -198,6 +204,19 @@ type hwDecision struct {
 	Events   []hwEvent
 	Problems []hwProblem
 	State    hwState
+}
+
+// hwCircuitProblem is the alarm of a heater whose item is a circuit.
+func hwCircuitProblem(r hwRelay) hwProblem {
+	name := r.Name
+	if name == "" {
+		name = "The hot water heater"
+	}
+	return hwProblem{
+		ID:    "hot-water-circuit",
+		Title: "Hot Water Heater On A Circuit",
+		Body:  name + " is a circuit, and switching it would switch everything on it. Helmcentral leaves it alone.",
+	}
 }
 
 func hwStage(r hwReading) string { return strings.ToLower(strings.TrimSpace(r.Stage)) }
@@ -261,6 +280,10 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 			Title: "Hot Water Relay Missing",
 			Body:  "The hot water relay's state can't be read, so the heater is left as it is.",
 		})
+		if in.Relay.OnCircuit {
+			d.NoWrite = true
+			d.Problems = append(d.Problems, hwCircuitProblem(in.Relay))
+		}
 		return d
 	}
 
@@ -268,7 +291,12 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 		// A different relay: what the last one did says nothing about this one.
 		s.RelayPath, s.RelaySeen, s.RelayOn = in.Relay.Path, false, false
 	}
-	if !in.Relay.SupportsPut {
+	if in.Relay.OnCircuit {
+		// The heater's item is a circuit: one switch would take everything on the
+		// circuit with it. The relay path is kept, so nothing is let go either.
+		d.NoWrite = true
+		d.Problems = append(d.Problems, hwCircuitProblem(in.Relay))
+	} else if !in.Relay.SupportsPut {
 		d.NoWrite = true
 		body := "The hot water heater switch doesn't accept commands from Helmcentral, so the heater is left as it is."
 		if in.Relay.PutUnknown {
