@@ -374,6 +374,12 @@ func alarmRuleHoldersHandler(c echo.Context) error {
 			items = append(items, alarmHolder{ID: ref.ID, Name: ref.Name, SourceGroup: string(ref.Group), Source: ref.Source})
 		}
 	}
+	// The Vessel is a row like any item, so a rename shows here. A missing row
+	// is a store fault, not something to paper over with a made-up name.
+	vessel, ok := byID[alarmVesselItemID]
+	if !ok {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "the Vessel item is missing from the equipment list"})
+	}
 	roleList := []alarmRoleHolder{}
 	for _, spec := range roleSpecs {
 		h := alarmRoleHolder{Role: spec.field, Label: spec.title, SourceGroup: string(spec.group)}
@@ -385,7 +391,7 @@ func alarmRuleHoldersHandler(c echo.Context) error {
 		roleList = append(roleList, h)
 	}
 	return c.JSON(http.StatusOK, map[string]any{
-		"vessel": alarmHolder{ID: alarmVesselItemID, Name: "Vessel"},
+		"vessel": alarmHolder{ID: alarmVesselItemID, Name: vessel.Name},
 		"items":  items,
 		"roles":  roleList,
 	})

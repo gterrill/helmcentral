@@ -28,7 +28,7 @@ func getJobsCount(t *testing.T, target string) (int, jobsCountResponse) {
 }
 
 func TestJobsCount_CountsOpenJobsOverdueAndDueSoonServices(t *testing.T) {
-	store := withTestDocumentStore(t)
+	store := withProfilesAndStore(t)
 	useBoatDay(t, "2026-07-01")
 	engine := mustCreateHandlerTestEquipment(t, "Generator")
 
@@ -92,7 +92,7 @@ func TestJobsCount_LeavesOutAcknowledgedServices(t *testing.T) {
 }
 
 func TestJobsCount_LeavesOutStoredItems(t *testing.T) {
-	store := withTestDocumentStore(t)
+	store := withProfilesAndStore(t)
 	useBoatDay(t, "2026-07-01")
 	old, err := store.CreateEquipment(equipmentItem{Name: "Old radar", Category: "electronics", System: "navigation", Status: "stored"})
 	if err != nil {

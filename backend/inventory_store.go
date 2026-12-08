@@ -1124,7 +1124,7 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	if err := validateEquipmentSource(tx, "", &item); err != nil {
 		return equipmentItem{}, err
 	}
-	if err := refuseReservedProfileTx(tx, item.ProfileID); err != nil {
+	if err := refuseReservedProfileTx(tx, "", item.ProfileID); err != nil {
 		return equipmentItem{}, err
 	}
 	item.Category = deriveEquipmentCategory(item.SignalKSource)
@@ -1217,8 +1217,19 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	if err := validateEquipmentSource(tx, id, &item); err != nil {
 		return equipmentItem{}, err
 	}
-	if err := refuseReservedProfileTx(tx, item.ProfileID); err != nil {
+	if err := refuseReservedProfileTx(tx, id, item.ProfileID); err != nil {
 		return equipmentItem{}, err
+	}
+	if id == alarmVesselItemID {
+		if item.ProfileID != genericProfileID(profileKindVessel) {
+			return equipmentItem{}, errVesselProfileFixed
+		}
+		if status != "deployed" {
+			return equipmentItem{}, errVesselStatusFixed
+		}
+		if item.BinID != nil && *item.BinID != "" {
+			return equipmentItem{}, errVesselNoBin
+		}
 	}
 	item.Category = deriveEquipmentCategory(item.SignalKSource)
 	var oldSource string
@@ -1310,6 +1321,9 @@ func (s *documentStore) DeleteEquipment(id string, deletePhotos bool) (deletedPh
 }
 
 func deleteEquipmentTx(tx *sql.Tx, id string, deletePhotos bool) (deletedPhotoSHAs []string, err error) {
+	if id == alarmVesselItemID {
+		return nil, errEquipmentIsVessel
+	}
 	ok, err := rowExists(tx, `SELECT 1 FROM equipment WHERE id = ?`, id)
 	if err != nil {
 		return nil, fmt.Errorf("delete equipment: check equipment: %w", err)

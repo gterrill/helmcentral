@@ -66,6 +66,7 @@ import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
 import { fetchNote, saveNote } from '@/lib/note-api'
 import { hourMeterSourceFor } from '@/lib/vessel-settings'
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
+import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
 import { sourceTakeLabel, sourceTakeMessage, sourceTakePlan, sourceTakeToast } from '@/lib/equipment-source-take'
 import { EquipmentTankLevelsSection } from '@/components/inventory/equipment-tank-levels-section'
 import {
@@ -533,6 +534,8 @@ export function EquipmentEditor(
     if (profilesLoading) return 'loading'
     return profilesError ? 'unavailable' : 'unknown'
   })()
+  // The Vessel is the boat itself: renamed, never deleted, no source, one profile.
+  const isVessel = id === ALARM_VESSEL_ITEM_ID
   const kindLabel = (kind: string) => kinds.find((k) => k.kind === kind)?.label ?? kind
   const genericFor = (kind: string) => kinds.find((k) => k.kind === kind)?.generic_profile_id ?? ''
   const hintKind = draftKind === 'other' ? kindForSourceGroup(item?.source_kind) : null
@@ -1063,7 +1066,7 @@ export function EquipmentEditor(
       onBack={onBack}
       pager={pager}
       secondaryActions={
-        id !== null
+        id !== null && !isVessel
           ? [
               {
                 label: 'Delete equipment',
@@ -1088,18 +1091,21 @@ export function EquipmentEditor(
           <>
             <FormSection title="Status">
               <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="equipment-status">Status</FieldLabel>
-                  <Select value={draft.status} onValueChange={(v) => { if (v) setDraft((p) => ({ ...p, status: v as EquipmentStatus })) }}>
-                    <SelectTrigger id="equipment-status" aria-label="Status">
-                      <SelectValue>{(v: string) => (v === 'deployed' ? 'Deployed' : 'Stored')}</SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      <SelectItem value="deployed">Deployed</SelectItem>
-                      <SelectItem value="stored">Stored</SelectItem>
-                    </SelectPopup>
-                  </Select>
-                </Field>
+                {/* The Vessel stays deployed: stored would drop its maintenance out of Jobs. */}
+                {!isVessel && (
+                  <Field>
+                    <FieldLabel htmlFor="equipment-status">Status</FieldLabel>
+                    <Select value={draft.status} onValueChange={(v) => { if (v) setDraft((p) => ({ ...p, status: v as EquipmentStatus })) }}>
+                      <SelectTrigger id="equipment-status" aria-label="Status">
+                        <SelectValue>{(v: string) => (v === 'deployed' ? 'Deployed' : 'Stored')}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value="deployed">Deployed</SelectItem>
+                        <SelectItem value="stored">Stored</SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  </Field>
+                )}
                 <Field orientation="horizontal">
                   <Switch checked={draft.verified_aboard} onCheckedChange={(checked) => setDraft((p) => ({ ...p, verified_aboard: checked }))} aria-label="Verified aboard" />
                   <FieldLabel>Verified aboard</FieldLabel>
@@ -1128,18 +1134,20 @@ export function EquipmentEditor(
                       </SelectPopup>
                     </Select>
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="equipment-bin">Bin</FieldLabel>
-                    <Select value={draft.bin_id ?? NO_BIN_VALUE} onValueChange={(v) => handleBinChange(v === NO_BIN_VALUE ? null : (v ?? null))}>
-                      <SelectTrigger id="equipment-bin" aria-label="Bin">
-                        <SelectValue>{(v: string) => (v === NO_BIN_VALUE ? 'No bin' : availableBins.find((b) => b.id === v)?.code ?? v)}</SelectValue>
-                      </SelectTrigger>
-                      <SelectPopup>
-                        <SelectItem value={NO_BIN_VALUE}>No bin</SelectItem>
-                        {availableBins.map((b) => <SelectItem key={b.id} value={b.id}>{b.code}</SelectItem>)}
-                      </SelectPopup>
-                    </Select>
-                  </Field>
+                  {!isVessel && (
+                    <Field>
+                      <FieldLabel htmlFor="equipment-bin">Bin</FieldLabel>
+                      <Select value={draft.bin_id ?? NO_BIN_VALUE} onValueChange={(v) => handleBinChange(v === NO_BIN_VALUE ? null : (v ?? null))}>
+                        <SelectTrigger id="equipment-bin" aria-label="Bin">
+                          <SelectValue>{(v: string) => (v === NO_BIN_VALUE ? 'No bin' : availableBins.find((b) => b.id === v)?.code ?? v)}</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          <SelectItem value={NO_BIN_VALUE}>No bin</SelectItem>
+                          {availableBins.map((b) => <SelectItem key={b.id} value={b.id}>{b.code}</SelectItem>)}
+                        </SelectPopup>
+                      </Select>
+                    </Field>
+                  )}
                 </FormRow>
 
                 <Field>
@@ -1176,20 +1184,26 @@ export function EquipmentEditor(
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="equipment-kind">Kind</FieldLabel>
-                  <Select
-                    value={draftKind === 'unknown' || draftKind === 'loading' || draftKind === 'unavailable' ? null : draftKind}
-                    disabled={kinds.length === 0}
-                    onValueChange={(v) => { const generic = v ? genericFor(v) : ''; if (generic !== '') handleProfileChange(generic) }}
-                  >
-                    <SelectTrigger id="equipment-kind" aria-label="Kind">
-                      <SelectValue>{(v: string | null) => (v ? kindLabel(v) : 'Choose a kind')}</SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {kinds.filter((k) => !k.reserved).map((k) => <SelectItem key={k.kind} value={k.kind}>{k.label}</SelectItem>)}
-                    </SelectPopup>
-                  </Select>
+                  {isVessel ? (
+                    <p id="equipment-kind" data-testid="equipment-kind-fixed" className="text-sm">{kindLabel('vessel')}</p>
+                  ) : (
+                    <Select
+                      value={draftKind === 'unknown' || draftKind === 'loading' || draftKind === 'unavailable' ? null : draftKind}
+                      disabled={kinds.length === 0}
+                      onValueChange={(v) => { const generic = v ? genericFor(v) : ''; if (generic !== '') handleProfileChange(generic) }}
+                    >
+                      <SelectTrigger id="equipment-kind" aria-label="Kind">
+                        <SelectValue>{(v: string | null) => (v ? kindLabel(v) : 'Choose a kind')}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        {kinds.filter((k) => !k.reserved).map((k) => <SelectItem key={k.kind} value={k.kind}>{k.label}</SelectItem>)}
+                      </SelectPopup>
+                    </Select>
+                  )}
                   <FieldDescription>
-                    What sort of thing this is. Choosing a kind puts the item back on that kind's generic profile.
+                    {isVessel
+                      ? 'This item is the boat itself, so its kind stays Vessel.'
+                      : "What sort of thing this is. Choosing a kind puts the item back on that kind's generic profile."}
                   </FieldDescription>
                   {profilesError && (
                     <p role="alert" className="text-sm text-destructive">
@@ -1211,7 +1225,7 @@ export function EquipmentEditor(
                   )}
                 </Field>
 
-                {draftKind !== 'unknown' && draftKind !== 'loading' && draftKind !== 'unavailable' && (
+                {!isVessel && draftKind !== 'unknown' && draftKind !== 'loading' && draftKind !== 'unavailable' && (
                   <Field>
                     <FieldLabel htmlFor="equipment-profile">Make and model</FieldLabel>
                     <Select
@@ -1405,13 +1419,16 @@ export function EquipmentEditor(
           </FormSection>
         )}
 
-        <EquipmentSourceSection
-          id={id}
-          draft={draft}
-          setDraft={setDraft}
-          discovery={discovery}
-          canWrite={canWrite}
-        />
+        {/* The Vessel owns no source: it holds every reading no item claims. */}
+        {!isVessel && (
+          <EquipmentSourceSection
+            id={id}
+            draft={draft}
+            setDraft={setDraft}
+            discovery={discovery}
+            canWrite={canWrite}
+          />
+        )}
 
         <EquipmentTankLevelsSection draft={draft} setDraft={setDraft} canWrite={canWrite} />
 

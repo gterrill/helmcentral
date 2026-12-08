@@ -75,8 +75,8 @@ _Avoid_: Type, category, group
 
 **Vessel**:
 The boat itself, as the equipment item that holds every source no other item
-has claimed, such as depth, position and wind. It is never removed and is part
-of nothing.
+has claimed, such as depth, position and wind. It is listed in Inventory, where
+it can be renamed. It owns no source, can't be removed and is part of nothing.
 _Avoid_: Own ship, self
 
 **Part of**:

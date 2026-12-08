@@ -129,10 +129,13 @@ func TestFindEquipment_UnknownHoursAreReportedUnknownNeverZero(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(result.Equipment) != 2 {
-		t.Fatalf("expected both items, got %+v", result.Equipment)
+	if len(result.Equipment) != 3 {
+		t.Fatalf("expected both items and the seeded Vessel, got %+v", result.Equipment)
 	}
 	for _, hit := range result.Equipment {
+		if hit.ID == alarmVesselItemID {
+			continue
+		}
 		if hit.HoursKnown {
 			t.Errorf("%s: hours_known must be false, got %+v", hit.Name, hit)
 		}

@@ -382,9 +382,10 @@ func TestImportCommit_WritesTheWholeExportInOneGo(t *testing.T) {
 		t.Errorf("displacement must land exactly as exported (32), got %v", p.DisplacementKG)
 	}
 
-	// Equipment: 14 engines and items minus the junk and the duplicate.
-	if n := countImportRows(t, store, `SELECT COUNT(*) FROM equipment WHERE status = 'deployed'`); n != 12 {
-		t.Errorf("deployed equipment = %d, want 12", n)
+	// Equipment: 14 engines and items minus the junk and the duplicate, plus
+	// the seeded Vessel.
+	if n := countImportRows(t, store, `SELECT COUNT(*) FROM equipment WHERE status = 'deployed'`); n != 13 {
+		t.Errorf("deployed equipment = %d, want 13", n)
 	}
 	if n := countImportRows(t, store, `SELECT COUNT(*) FROM equipment WHERE name = 'xys' OR name = 'BR1-PRO 5G'`); n != 0 {
 		t.Errorf("flagged records must not be created, found %d", n)
@@ -584,7 +585,8 @@ func TestImportCommit_RefusesWhatIsNotReady(t *testing.T) {
 // the notes and the run exactly as they were.
 func assertNothingWritten(t *testing.T, store *documentStore, runID string) {
 	t.Helper()
-	for table, want := range map[string]int{"inventory_zones": 0, "equipment": 0, "maintenance_log_entries": 0, "inventory_bins": 0, "import_records": 0, "vessel_particulars": 0} {
+	// The one equipment row is the seeded Vessel.
+	for table, want := range map[string]int{"inventory_zones": 0, "equipment": 1, "maintenance_log_entries": 0, "inventory_bins": 0, "import_records": 0, "vessel_particulars": 0} {
 		if n := countImportRows(t, store, `SELECT COUNT(*) FROM `+table); n != want {
 			t.Errorf("%s has %d rows after a refused commit, want %d", table, n, want)
 		}
@@ -617,7 +619,7 @@ func TestImportCommit_FailureRollsBackEverythingIncludingNotes(t *testing.T) {
 	if n := countImportRows(t, store, `SELECT COUNT(*) FROM inventory_zones`); n != 1 {
 		t.Errorf("zones = %d, want only the one planted", n)
 	}
-	for table, want := range map[string]int{"equipment": 0, "maintenance_log_entries": 0, "inventory_bins": 0, "import_records": 0, "vessel_particulars": 0} {
+	for table, want := range map[string]int{"equipment": 1, "maintenance_log_entries": 0, "inventory_bins": 0, "import_records": 0, "vessel_particulars": 0} {
 		if n := countImportRows(t, store, `SELECT COUNT(*) FROM `+table); n != want {
 			t.Errorf("%s has %d rows after a failed commit, want %d", table, n, want)
 		}

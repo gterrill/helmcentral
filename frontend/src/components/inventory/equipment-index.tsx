@@ -24,6 +24,7 @@ import {
   type EquipmentSystem,
 } from '@/hooks/use-inventory'
 import { useEquipmentDependants } from '@/hooks/use-equipment-dependants'
+import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
 import type { InventoryList } from '@/lib/app-location'
 import { equipmentFilterOf, equipmentLocationLabel, orderEquipment } from '@/lib/index-order'
 import { patchList } from '@/lib/list-order'
@@ -136,9 +137,10 @@ export function EquipmentIndex({ list, onListChange, onOpenItem, onNewItem, canW
   const dependants = useEquipmentDependants(pendingDeleteId)
   const pendingItem = pendingDeleteId ? (items.find((item) => item.id === pendingDeleteId) ?? null) : null
 
-  const rowActions = (): RowAction<EquipmentItem>[] => [
+  const rowActions = (target: EquipmentItem): RowAction<EquipmentItem>[] => [
     { label: 'Open', onSelect: (row) => onOpenItem(row.id) },
-    ...(canWrite
+    // The Vessel is the boat itself and is never removed.
+    ...(canWrite && target.id !== ALARM_VESSEL_ITEM_ID
       ? [
           {
             label: 'Delete',

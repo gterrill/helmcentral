@@ -65,6 +65,25 @@ the data plate:
 You create records by hand, from the New item button, or from a bin's own page.
 See Tags and photos.
 
+### The Vessel
+
+The boat itself is an item in the list, called **Vessel** until you rename it.
+It's there so the things that belong to the whole boat have a home: the hull
+survey, the registration papers, the antifouling, the haul-out. You attach
+documents and maintenance to it the same way as to any other item.
+
+- **Rename it.** Give it your boat's name. The alarm rule **Watches** list shows
+  that name for the readings no other item owns, such as depth and wind.
+- **It can't be deleted.** If it ever goes missing from the list, Helmcentral
+  puts it back the next time it starts.
+- **It stays deployed and out of the bins.** You can't mark it stored or file it
+  in a bin, so its maintenance always shows up in Jobs.
+- **It has no SignalK source and no make and model.** It holds every reading no
+  other item owns, such as depth, wind and position, so there's nothing to pick,
+  and its kind stays Vessel.
+- **It isn't offered as gear.** You can't choose it as the house bank, a tank
+  or any other part of the boat.
+
 Tap a column heading (Name, Status and so on) to sort the list by it, and tap
 again to reverse the order. Each row's own menu opens the record or removes it.
 Those are the same choices as opening the record and using Delete there. On a
