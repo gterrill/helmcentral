@@ -37,6 +37,10 @@ export interface HotWaterStatus {
   events: HotWaterEvent[]
   /** The relay's last reading; null when it can't be read. */
   relay_on?: boolean | null
+  /** True when the heater item holds a temperature sensor; the tile shows a tank line only then. */
+  has_temperature_sensor?: boolean
+  /** The sensor's last fresh reading in kelvin; null when it has none. */
+  water_temperature?: number | null
 }
 
 /** The timings of the heater's rules, in the units the page shows. */
@@ -128,6 +132,8 @@ export interface HotWaterSetup extends HotWaterSettings {
 export interface HotWaterSetupView extends HotWaterSetup {
   heater_name: string
   heater_source: string
+  /** The heater item's temperature sensor, '' when it has none. Assigned in Discovery, so a save never sends it. */
+  heater_temperature_source?: string
 }
 
 export type HotWaterSetupField = keyof HotWaterSetup

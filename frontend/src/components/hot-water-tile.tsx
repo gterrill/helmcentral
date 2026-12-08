@@ -4,9 +4,11 @@ import { memo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tile, tilePillButtonClass } from '@/components/ui/tile'
+import type { DistanceUnits } from '@/config/app-config'
 import { useHotWater, type HotWaterPress } from '@/hooks/use-hot-water'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { eventSource, eventText, reasonText, type HotWaterEvent, type HotWaterStatus } from '@/lib/hot-water'
+import { formatQuantity, unitOption } from '@/lib/quantities'
 import { NO_TIME, formatTimeOfDay, formatTimeOrDayTime, selectTimeZone } from '@/lib/vessel-time'
 
 interface HotWaterTileProps {
@@ -20,6 +22,8 @@ interface HotWaterTileProps {
   /** Opens the heater's setup dialog; absent on the wall display, where nobody can act on it and the tile says where the setting is. */
   onOpenSetup?: () => void
   timeZone?: string
+  /** The operator's units: metric shows the tank in °C, imperial in °F. */
+  distanceUnits?: DistanceUnits
   /** Cosmetic only: the server refuses a press from a session that may not write. */
   readOnly?: boolean
 }
@@ -58,6 +62,14 @@ function describe(status: HotWaterStatus, timeZone: string | undefined): string 
   return reasonText(status.text) || 'Starting…'
 }
 
+/** The tank line: only when a sensor is fitted, and a dash while it has no reading. */
+function tankText(status: HotWaterStatus, units: DistanceUnits): string | null {
+  if (!status.has_temperature_sensor) return null
+  const unit = units === 'imperial' ? 'F' : 'C'
+  const value = formatQuantity(status.water_temperature, 'temperature', unit, 0)
+  return value === null ? 'Tank --' : `Tank ${value} ${unitOption('temperature', unit).label}`
+}
+
 function EventLog({ events, timeZone }: { events: HotWaterEvent[]; timeZone: string | undefined }) {
   if (events.length === 0) return <p className="p-1 text-xs text-muted-foreground">Nothing has been logged yet.</p>
   return (
@@ -83,8 +95,10 @@ export const HotWaterTile = memo(function HotWaterTile({
   onPress,
   onOpenSetup,
   timeZone,
+  distanceUnits = 'metric',
   readOnly = false,
 }: HotWaterTileProps) {
+  const tank = status ? tankText(status, distanceUnits) : null
   const notSetUp = status?.state === 'not_set_up'
   const unavailable = status?.state === 'unavailable'
   // Nothing to press until the heater's switch is chosen and the server has read it.
@@ -156,6 +170,7 @@ export const HotWaterTile = memo(function HotWaterTile({
         {status && !notSetUp && (
           <p data-testid="hot-water-reason">{status.pending ? 'Waiting for the switch…' : status.state === 'starting' ? 'Starting…' : describe(status, timeZone)}</p>
         )}
+        {tank !== null && <p data-testid="hot-water-tank" className="tabular-nums">{tank}</p>}
         {status?.problems.map((problem) => (
           <p key={problem.id} role="status" className="text-amber-600 dark:text-amber-400">{problem.body}</p>
         ))}
@@ -167,7 +182,7 @@ export const HotWaterTile = memo(function HotWaterTile({
 })
 
 /** The Hot Water tile with its status and controls from the server. */
-export const LiveHotWaterTile = memo(function LiveHotWaterTile({ onOpenSetup, readOnly }: { onOpenSetup?: () => void; readOnly: boolean }) {
+export const LiveHotWaterTile = memo(function LiveHotWaterTile({ onOpenSetup, readOnly, distanceUnits }: { onOpenSetup?: () => void; readOnly: boolean; distanceUnits?: DistanceUnits }) {
   const hotWater = useHotWater()
   const timeZone = useVesselStateSelector(selectTimeZone)
   return (
@@ -179,6 +194,7 @@ export const LiveHotWaterTile = memo(function LiveHotWaterTile({ onOpenSetup, re
       onPress={(p) => void hotWater.press(p)}
       onOpenSetup={onOpenSetup}
       timeZone={timeZone}
+      distanceUnits={distanceUnits}
       readOnly={readOnly}
     />
   )

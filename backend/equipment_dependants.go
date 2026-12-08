@@ -78,6 +78,10 @@ var dependantFeatures = []dependantFeature{
 // generator: the generator's real power comes from it.
 const dependantACFeature = "Generator real power on the Generator tile"
 
+// dependantTemperatureFeature is the line a temperature sensor earns when its
+// item is the hot water heater: the Hot water tile shows it as the tank.
+const dependantTemperatureFeature = "Tank temperature on the Hot water tile"
+
 // equipmentDependantsFor computes the dependants of the whole item id, for a
 // delete. It returns the store's not-found error for an item that does not
 // exist.
@@ -142,6 +146,9 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 	}
 	if holdsGenerator && item.Sources[string(sourceAC)] != "" && (only == "" || only == sourceAC) {
 		out.Features = append(out.Features, dependantACFeature)
+	}
+	if roles.HotWaterHeater == id && item.Sources[string(sourceTemperature)] != "" && (only == "" || only == sourceTemperature) {
+		out.Features = append(out.Features, dependantTemperatureFeature)
 	}
 	return out, nil
 }

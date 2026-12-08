@@ -135,6 +135,12 @@ func plainPathSegments(path string) bool {
 	return true
 }
 
+// heaterCircuitRefusal is why a circuit can't be the hot water heater. The
+// heater is one switch, and a circuit's switch carries everything on the circuit.
+func heaterCircuitRefusal(name string) string {
+	return name + " is a circuit; switching it switches everything on it. The heater needs a switch of its own."
+}
+
 // roleGroup is the kind of item each role accepts.
 type roleSpec struct {
 	field string // the JSON/YAML key, which is also the field named in an error
@@ -215,6 +221,9 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 		}
 		if it.Group != spec.group {
 			return &settingsValidationError{Field: "roles." + spec.field, Message: fmt.Sprintf("%s must be a %s item, and %q is assigned to %s", spec.label, spec.group, it.Name, it.Source)}
+		}
+		if spec.field == "hot_water_heater" && it.Kind == profileKindCircuit {
+			return &settingsValidationError{Field: "roles." + spec.field, Message: heaterCircuitRefusal(it.Name)}
 		}
 	}
 	if r.PortAlternator != "" && r.PortAlternator != roleNone && r.PortAlternator == r.StarboardAlternator {

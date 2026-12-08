@@ -48,6 +48,9 @@ type hwSaved struct {
 	// RelayPath is the switch the rules last ran, so a restart can tell the
 	// wiring changed while the program was stopped.
 	RelayPath string
+	// RelayCircuit says that switch was a circuit's, which is never sent an Off
+	// when the heater leaves it, even after a restart.
+	RelayCircuit bool
 }
 
 func savedOf(st hwState, w hwWriteRecord) hwSaved {
@@ -61,7 +64,7 @@ func savedOf(st hwState, w hwWriteRecord) hwSaved {
 		MorningDate: st.MorningDate, MorningEnd: unixOrZero(st.MorningEnd),
 		WriteWant: w.Want, WriteAt: unixOrZero(w.At),
 		BackoffUntil: unixOrZero(w.BackoffUntil), BackoffDelay: int64(w.BackoffDelay / time.Second),
-		RelayPath: st.RelayPath,
+		RelayPath: st.RelayPath, RelayCircuit: st.RelayCircuit,
 	}
 }
 
@@ -69,7 +72,7 @@ func (v hwSaved) state() (hwState, hwWriteRecord) {
 	st := hwState{
 		Mode: v.Mode, ModeSource: v.ModeSource, OverrideUntil: timeOrZero(v.OverrideUntil), OverrideMinutes: int(v.OverrideMinutes),
 		OffSawLow: v.OffSawLow, OffOnShore: v.OffOnShore, LastAutoOff: timeOrZero(v.LastAutoOff),
-		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd), RelayPath: v.RelayPath,
+		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd), RelayPath: v.RelayPath, RelayCircuit: v.RelayCircuit,
 	}
 	wr := hwWriteRecord{
 		Want: v.WriteWant, At: timeOrZero(v.WriteAt),
@@ -119,6 +122,7 @@ func newHotWaterStore(dbPath string) (*hotWaterStore, error) {
 	for _, col := range []struct{ name, def string }{
 		{"override_minutes", "INTEGER NOT NULL DEFAULT 0"},
 		{"relay_path", "TEXT NOT NULL DEFAULT ''"},
+		{"relay_circuit", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var have int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('hot_water_state') WHERE name = ?`, col.name).Scan(&have); err != nil {
@@ -155,18 +159,18 @@ func (s *hotWaterStore) loadState() (hwSaved, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v hwSaved
-	var saw, onShore, want int
+	var saw, onShore, want, circuit int
 	err := s.db.QueryRow(`SELECT mode, mode_source, override_until, override_minutes, off_saw_low, off_on_shore, last_auto_off,
-		morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s, relay_path FROM hot_water_state WHERE id = 1`).
+		morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s, relay_path, relay_circuit FROM hot_water_state WHERE id = 1`).
 		Scan(&v.Mode, &v.ModeSource, &v.OverrideUntil, &v.OverrideMinutes, &saw, &onShore, &v.LastAutoOff,
-			&v.MorningDate, &v.MorningEnd, &want, &v.WriteAt, &v.BackoffUntil, &v.BackoffDelay, &v.RelayPath)
+			&v.MorningDate, &v.MorningEnd, &want, &v.WriteAt, &v.BackoffUntil, &v.BackoffDelay, &v.RelayPath, &circuit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return hwSaved{Mode: hwModeAuto}, nil
 	}
 	if err != nil {
 		return hwSaved{}, fmt.Errorf("read hot water state: %w", err)
 	}
-	v.OffSawLow, v.OffOnShore, v.WriteWant = saw != 0, onShore != 0, want != 0
+	v.OffSawLow, v.OffOnShore, v.WriteWant, v.RelayCircuit = saw != 0, onShore != 0, want != 0, circuit != 0
 	return v, nil
 }
 
@@ -174,15 +178,15 @@ func (s *hotWaterStore) saveState(v hwSaved) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO hot_water_state (id, mode, mode_source, override_until, override_minutes, off_saw_low, off_on_shore,
-		last_auto_off, morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s, relay_path)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		last_auto_off, morning_date, morning_end, write_want, write_at, backoff_until, backoff_delay_s, relay_path, relay_circuit)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, mode_source=excluded.mode_source,
 		override_until=excluded.override_until, override_minutes=excluded.override_minutes, off_saw_low=excluded.off_saw_low, off_on_shore=excluded.off_on_shore,
 		last_auto_off=excluded.last_auto_off, morning_date=excluded.morning_date, morning_end=excluded.morning_end,
 		write_want=excluded.write_want, write_at=excluded.write_at,
-		backoff_until=excluded.backoff_until, backoff_delay_s=excluded.backoff_delay_s, relay_path=excluded.relay_path`,
+		backoff_until=excluded.backoff_until, backoff_delay_s=excluded.backoff_delay_s, relay_path=excluded.relay_path, relay_circuit=excluded.relay_circuit`,
 		v.Mode, v.ModeSource, v.OverrideUntil, v.OverrideMinutes, b2i(v.OffSawLow), b2i(v.OffOnShore), v.LastAutoOff,
-		v.MorningDate, v.MorningEnd, b2i(v.WriteWant), v.WriteAt, v.BackoffUntil, v.BackoffDelay, v.RelayPath)
+		v.MorningDate, v.MorningEnd, b2i(v.WriteWant), v.WriteAt, v.BackoffUntil, v.BackoffDelay, v.RelayPath, b2i(v.RelayCircuit))
 	if err != nil {
 		return fmt.Errorf("save hot water state: %w", err)
 	}

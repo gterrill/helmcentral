@@ -215,8 +215,10 @@ func (s *documentStore) SourceItems() ([]sourceItem, error) {
 // lock for, such as a changeset's transaction.
 func sourceItemsQ(q sqlQueryer) ([]sourceItem, error) {
 	rows, err := q.Query(`SELECT e.id, e.name, s.source, e.profile_id, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
-			e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off
-		FROM equipment e JOIN equipment_sources s ON s.item_id = e.id`)
+			e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
+			COALESCE(p.kind, '')
+		FROM equipment e JOIN equipment_sources s ON s.item_id = e.id
+		LEFT JOIN equipment_profiles p ON p.id = e.profile_id`)
 	if err != nil {
 		return nil, fmt.Errorf("list source items: %w", err)
 	}
@@ -225,14 +227,15 @@ func sourceItemsQ(q sqlQueryer) ([]sourceItem, error) {
 	for rows.Next() {
 		var it equipmentItem
 		var alarmsOff int
-		var source string
+		var source, kind string
 		if err := rows.Scan(&it.ID, &it.Name, &source, &it.ProfileID, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
-			&it.TankWarnPercent, &it.TankAlarmPercent, &alarmsOff); err != nil {
+			&it.TankWarnPercent, &it.TankAlarmPercent, &alarmsOff, &kind); err != nil {
 			return nil, fmt.Errorf("list source items: %w", err)
 		}
 		it.TankAlarmsOff = alarmsOff != 0
 		it.Sources = oneSource(source)
 		if si, ok := newSourceItemFor(it, source); ok {
+			si.Kind = kind
 			items = append(items, si)
 		}
 	}
