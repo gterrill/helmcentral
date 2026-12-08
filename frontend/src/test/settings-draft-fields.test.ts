@@ -268,12 +268,12 @@ describe('settings draft fields', () => {
 describe('the solar chargers to watch', () => {
   const draftWith = (ids: string[]): RegularSettingsDraft => ({
     ...initialRegularSettingsDraft,
-    roles: { ...emptyVesselRoles, solar_chargers_to_watch: ids },
+    roles: { ...emptyVesselRoles, solar_items_to_watch: ids },
   })
 
   it('are compared as a set, so the order they were ticked in is not an edit', () => {
-    expect(draftsEqual(draftWith(['288', '289']), draftWith(['289', '288']))).toBe(true)
-    expect(draftsEqual(draftWith(['288']), draftWith(['288', '289']))).toBe(false)
-    expect(draftsEqual(draftWith(['288', '289']), draftWith(['288', '290']))).toBe(false)
+    expect(draftsEqual(draftWith(['solar-1', 'solar-2']), draftWith(['solar-2', 'solar-1']))).toBe(true)
+    expect(draftsEqual(draftWith(['solar-1']), draftWith(['solar-1', 'solar-2']))).toBe(false)
+    expect(draftsEqual(draftWith(['solar-1', 'solar-2']), draftWith(['solar-1', 'solar-3']))).toBe(false)
   })
 })

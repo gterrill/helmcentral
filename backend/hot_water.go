@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -53,6 +54,12 @@ const (
 type hwWiringSource struct {
 	Path  string
 	Label string
+	// Unresolved is a watched solar item that has no solar source, or is no item.
+	// It has no Path; Why says which, to finish "<Label> ...".
+	Unresolved bool
+	Why        string
+	// ItemID is the watched item, set when Unresolved.
+	ItemID string
 }
 
 // hwWiring is where the readings live, resolved from the roles and the
@@ -106,7 +113,6 @@ type hotWaterController struct {
 	wiring   func() (hwWiring, error)
 	writable func(path string) (bool, error)
 	put      func(path string, want bool) error
-	nameOf   func(source string) string
 	location func(t telemetryReader) *time.Location
 
 	// now is the clock. A write's answer is stamped when it returns, not when
@@ -183,7 +189,6 @@ func newHotWaterController() *hotWaterController {
 		wiring:       func() (hwWiring, error) { return loadHotWaterWiring(settingsPath) },
 		writable:     hotWaterRelayWritable,
 		put:          hotWaterPutRelay,
-		nameOf:       func(source string) string { return globalSignalKSnapshot.deviceNameOf(source) },
 		location:     hotWaterLocation,
 		problemSince: map[string]time.Time{},
 		raised:       map[string]hwProblem{},
@@ -217,10 +222,16 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		w.ShorePath = "electrical.chargers." + id + ".chargingMode"
 		w.ShoreLabel = "The shore charger"
 	}
-	for _, p := range roles.SolarChargersToWatch {
-		if path := solarOperationModePath(p); path != "" {
-			w.Sources = append(w.Sources, hwWiringSource{Path: path})
+	byID := make(map[string]sourceItem, len(items))
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	for _, id := range roles.SolarItemsToWatch {
+		src, err := solarWiringSource(id, byID)
+		if err != nil {
+			return hwWiring{}, err
 		}
+		w.Sources = append(w.Sources, src)
 	}
 	for _, alt := range []struct{ id, label string }{
 		{vessel.Alternators.PortInstance, "The port alternator"},
@@ -231,6 +242,34 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		}
 	}
 	return w, nil
+}
+
+// solarWiringSource is what the heater reads for one watched solar item. An
+// item that owns a solar source gives that source's operation mode; anything
+// else is returned unresolved, so the rules hold off and say which item it is.
+// An entry with no name to show has no Label.
+// An item with no source at all is not in items, so it is looked up on its own.
+func solarWiringSource(id string, items map[string]sourceItem) (hwWiringSource, error) {
+	if it, ok := items[id]; ok {
+		if src, solar := solarSourceOf(it); solar {
+			return hwWiringSource{Path: src + ".operationMode", Label: it.Name}, nil
+		}
+		return hwWiringSource{Label: it.Name, ItemID: id, Unresolved: true, Why: "has no solar charger source"}, nil
+	}
+	if globalDocumentStore == nil {
+		return hwWiringSource{ItemID: id, Unresolved: true, Why: "is no longer an equipment item"}, nil
+	}
+	item, err := globalDocumentStore.GetEquipment(id)
+	if errors.Is(err, errEquipmentNotFound) {
+		return hwWiringSource{ItemID: id, Unresolved: true, Why: "is no longer an equipment item"}, nil
+	}
+	if err != nil {
+		// Not masked: the entry is unresolved, which holds spare solar off and
+		// raises its alarm, while the rest of the controller keeps running.
+		log.Printf("ERROR hot water: reading solar item %s: %v", id, err)
+		return hwWiringSource{ItemID: id, Unresolved: true, Why: "could not be read"}, nil
+	}
+	return hwWiringSource{Label: item.Name, ItemID: id, Unresolved: true, Why: "has no solar charger source"}, nil
 }
 
 // heaterSwitchItem is the switch item the heater role holds, when the role
@@ -443,21 +482,12 @@ func (c *hotWaterController) persistLocked() {
 
 // readSource reads one charge-mode leaf and the name the operator knows it by.
 func (c *hotWaterController) readSource(t telemetryReader, src hwWiringSource) hwSource {
+	if src.Unresolved {
+		return hwSource{ID: "item:" + src.ItemID, Label: src.Label, Why: src.Why, Unresolved: true}
+	}
 	s := t.Sample(src.Path)
 	stage, _ := s.Value.(string)
-	label := src.Label
-	if label == "" && s.Source != "" && c.nameOf != nil {
-		if name := c.nameOf(s.Source); name != "" {
-			label = name
-		}
-	}
-	if label == "" {
-		label = "A solar charger"
-		if segments := strings.Split(src.Path, "."); len(segments) > 3 {
-			label = "Solar charger " + segments[2]
-		}
-	}
-	return hwSource{ID: src.Path, Label: label, Reading: hwReading{Present: s.Present, Stage: stage, Age: s.Age, AgeKnown: s.AgeKnown}}
+	return hwSource{ID: src.Path, Label: src.Label, Reading: hwReading{Present: s.Present, Stage: stage, Age: s.Age, AgeKnown: s.AgeKnown}}
 }
 
 func (c *hotWaterController) readInput(t telemetryReader, w hwWiring, now time.Time) hwInput {
@@ -1327,7 +1357,7 @@ type hotWaterSetup struct {
 	// The save checks it, makes the "Hot water heater" item for it and sets the
 	// role to that item, all in the one save. It is never in an answer.
 	HotWaterHeaterSource string   `json:"hot_water_heater_source,omitempty"`
-	SolarChargersToWatch []string `json:"solar_chargers_to_watch"`
+	SolarItemsToWatch    []string `json:"solar_items_to_watch"`
 	hotWaterSettings
 }
 
@@ -1371,7 +1401,7 @@ func (e *rolesUnreadableError) Unwrap() error { return e.err }
 // parse is a *rolesUnreadableError, unless lenient: then it reads as nothing
 // saved, and says so in the log, as the Roles save does.
 func loadHotWaterSetup(settingsPath string, lenient bool) (hotWaterSetup, error) {
-	setup := hotWaterSetup{hotWaterSettings: defaultHotWaterSettings(), SolarChargersToWatch: []string{}}
+	setup := hotWaterSetup{hotWaterSettings: defaultHotWaterSettings(), SolarItemsToWatch: []string{}}
 	if globalHotWater != nil && globalHotWater.store != nil {
 		h, err := globalHotWater.store.loadSettings()
 		if err != nil {
@@ -1393,8 +1423,8 @@ func loadHotWaterSetup(settingsPath string, lenient bool) (hotWaterSetup, error)
 	}
 	noteOldHotWaterRelay(settings)
 	setup.HotWaterHeater = roles.HotWaterHeater
-	if roles.SolarChargersToWatch != nil {
-		setup.SolarChargersToWatch = roles.SolarChargersToWatch
+	if roles.SolarItemsToWatch != nil {
+		setup.SolarItemsToWatch = roles.SolarItemsToWatch
 	}
 	return setup, nil
 }
@@ -1432,6 +1462,7 @@ func putHotWaterSetupHandler(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "The hot water setup can't be read. See Settings > Logs."})
 	}
 	savedHeater := setup.HotWaterHeater
+	savedSolar := slices.Clone(setup.SolarItemsToWatch)
 	savedTimings := setup.hotWaterSettings
 	dec := json.NewDecoder(c.Request().Body)
 	dec.DisallowUnknownFields()
@@ -1468,8 +1499,8 @@ func putHotWaterSetupHandler(c echo.Context) error {
 		}
 		setup.HotWaterHeater = ""
 	}
-	picked := normalizeVesselRoles(vesselRoles{HotWaterHeater: setup.HotWaterHeater, SolarChargersToWatch: setup.SolarChargersToWatch})
-	if invalid := validateVesselRoles(picked, items, &vesselRoles{HotWaterHeater: savedHeater}); invalid != nil {
+	picked := normalizeVesselRoles(vesselRoles{HotWaterHeater: setup.HotWaterHeater, SolarItemsToWatch: setup.SolarItemsToWatch})
+	if invalid := validateVesselRoles(picked, items, &vesselRoles{HotWaterHeater: savedHeater, SolarItemsToWatch: savedSolar}); invalid != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": strings.TrimPrefix(invalid.Field, "roles."), "error": invalid.Message})
 	}
 	// A switch being chosen must take commands. An unchanged one is not asked
@@ -1484,9 +1515,9 @@ func putHotWaterSetupHandler(c echo.Context) error {
 			}
 		}
 	}
-	setup.HotWaterHeater, setup.SolarChargersToWatch = picked.HotWaterHeater, picked.SolarChargersToWatch
-	if setup.SolarChargersToWatch == nil {
-		setup.SolarChargersToWatch = []string{}
+	setup.HotWaterHeater, setup.SolarItemsToWatch = picked.HotWaterHeater, picked.SolarItemsToWatch
+	if setup.SolarItemsToWatch == nil {
+		setup.SolarItemsToWatch = []string{}
 	}
 
 	// The item for a switch from the boat is made first, since that is the write
@@ -1564,7 +1595,7 @@ func writeHotWaterRoles(settingsPath string, picked vesselRoles) error {
 		roles = vesselRoles{}
 	}
 	roles.HotWaterHeater = picked.HotWaterHeater
-	roles.SolarChargersToWatch = picked.SolarChargersToWatch
+	roles.SolarItemsToWatch = picked.SolarItemsToWatch
 	block, err := rolesBlockMap(roles)
 	if err != nil {
 		return err

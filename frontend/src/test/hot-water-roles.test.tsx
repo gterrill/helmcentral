@@ -20,7 +20,7 @@ beforeEach(() => {
 
 describe('Settings -> SignalK -> Roles: the hot water heater', () => {
   it('no longer holds the heater: its switch item and solar chargers are set up under Settings > Hot water', async () => {
-    const draft = hydrateDraftFromSettings({ roles: { ...emptyVesselRoles, hot_water_heater: 'item-1', solar_chargers_to_watch: ['288'] } as never })
+    const draft = hydrateDraftFromSettings({ roles: { ...emptyVesselRoles, hot_water_heater: 'item-1', solar_items_to_watch: ['item-solar'] } as never })
     render(
       <SettingsFormProvider>
         <SignalKRolesSection draft={draft} onChange={() => {}} />

@@ -59,7 +59,6 @@ func newHWRig(t *testing.T) *hwRig {
 		read:         func() telemetryReader { return fakeTelemetry{Samples: r.copySamples()} },
 		wiring:       func() (hwWiring, error) { return r.wiring, nil },
 		writable:     func(string) (bool, error) { return true, nil },
-		nameOf:       func(string) string { return "" },
 		location:     func(telemetryReader) *time.Location { return time.UTC },
 		problemSince: map[string]time.Time{},
 		raised:       map[string]hwProblem{},
@@ -300,7 +299,7 @@ func TestHotWaterModeSurvivesRestart(t *testing.T) {
 	// A new controller over the same database picks the override up.
 	restarted := newHotWaterController()
 	restarted.store, restarted.read, restarted.wiring = r.c.store, r.c.read, r.c.wiring
-	restarted.writable, restarted.put, restarted.nameOf, restarted.location = r.c.writable, r.c.put, r.c.nameOf, r.c.location
+	restarted.writable, restarted.put, restarted.location = r.c.writable, r.c.put, r.c.location
 	restarted.tick(r.now.Add(time.Second))
 	if restarted.st.Mode != hwModeOn || restarted.st.OverrideUntil.IsZero() {
 		t.Fatalf("override lost across a restart: %+v", restarted.st)
@@ -351,26 +350,6 @@ func TestHotWaterRoutes(t *testing.T) {
 		if code, out := call(http.MethodPut, "/api/hot-water/mode", body, putHotWaterModeHandler); code != 400 || out["field"] != "minutes" {
 			t.Fatalf("%s: %d %+v", name, code, out)
 		}
-	}
-}
-
-func TestHotWaterRolesValidation(t *testing.T) {
-	good := vesselRoles{SolarChargersToWatch: []string{"288", "electrical.solar.289.operationMode"}}
-	if err := validateVesselRoles(normalizeVesselRoles(good), nil, nil); err != nil {
-		t.Fatalf("good roles refused: %v", err)
-	}
-	for name, r := range map[string]vesselRoles{
-		"bad solar": {SolarChargersToWatch: []string{"propulsion.0.state"}},
-		"old stage": {SolarChargersToWatch: []string{"electrical.converter.36.0.operatingState"}},
-		"too many":  {SolarChargersToWatch: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"}},
-	} {
-		if err := validateVesselRoles(normalizeVesselRoles(r), nil, nil); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	dup := normalizeVesselRoles(vesselRoles{SolarChargersToWatch: []string{" 288 ", "288", ""}})
-	if len(dup.SolarChargersToWatch) != 1 {
-		t.Fatalf("sources not normalised: %q", dup.SolarChargersToWatch)
 	}
 }
 
@@ -557,7 +536,7 @@ func TestHotWaterStatusSaysHowLongTheManualOnIsAfterARestart(t *testing.T) {
 	}
 	restarted := newHotWaterController()
 	restarted.store, restarted.read, restarted.wiring = r.c.store, r.c.read, r.c.wiring
-	restarted.writable, restarted.put, restarted.nameOf, restarted.location = r.c.writable, r.c.put, r.c.nameOf, r.c.location
+	restarted.writable, restarted.put, restarted.location = r.c.writable, r.c.put, r.c.location
 	restarted.tick(r.now.Add(time.Second))
 	if st, _ := restarted.status(); st.OverrideMinutes != 120 {
 		t.Fatalf("after a restart override_minutes %d", st.OverrideMinutes)

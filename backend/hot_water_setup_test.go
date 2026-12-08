@@ -101,18 +101,19 @@ func TestHotWaterSetupGetHoldsEverythingAboutTheHeater(t *testing.T) {
 	if code != 200 || out["hot_water_heater"] != "" || out["morning_time"] != "07:00" || out["floor_percent"] != float64(50) {
 		t.Fatalf("defaults: %d %+v", code, out)
 	}
-	if list, ok := out["solar_chargers_to_watch"].([]any); !ok || len(list) != 0 {
-		t.Fatalf("no chargers must be an empty list, not null: %#v", out["solar_chargers_to_watch"])
+	if list, ok := out["solar_items_to_watch"].([]any); !ok || len(list) != 0 {
+		t.Fatalf("no chargers must be an empty list, not null: %#v", out["solar_items_to_watch"])
 	}
 
 	item := s.heaterItem(hwSwitchSource)
-	s.seedRoles(vesselRoles{HotWaterHeater: item.ID, SolarChargersToWatch: []string{"288"}})
+	roof := s.solarItem("Roof MPPT", "electrical.solar.288")
+	s.seedRoles(vesselRoles{HotWaterHeater: item.ID, SolarItemsToWatch: []string{roof.ID}})
 	code, out = s.get()
 	if code != 200 || out["hot_water_heater"] != item.ID {
 		t.Fatalf("saved heater: %d %+v", code, out)
 	}
-	if list, _ := out["solar_chargers_to_watch"].([]any); len(list) != 1 || list[0] != "288" {
-		t.Fatalf("saved chargers: %#v", out["solar_chargers_to_watch"])
+	if list, _ := out["solar_items_to_watch"].([]any); len(list) != 1 || list[0] != roof.ID {
+		t.Fatalf("saved chargers: %#v", out["solar_items_to_watch"])
 	}
 }
 
@@ -120,13 +121,15 @@ func TestHotWaterSetupPutWritesRolesAndTimingsAndKeepsOtherRoles(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
 	s.seedRoles(vesselRoles{HouseBank: "bank-3", GeneratorACInstance: "1"})
+	roof := s.solarItem("Roof MPPT", "electrical.solar.288")
+	arch := s.solarItem("Arch MPPT", "electrical.solar.289")
 
-	code, out := s.put(`{"hot_water_heater":"` + item.ID + `","solar_chargers_to_watch":["288","289"],"floor_percent":40,"morning_time":"06:30"}`)
+	code, out := s.put(`{"hot_water_heater":"` + item.ID + `","solar_items_to_watch":["` + roof.ID + `","` + arch.ID + `"],"floor_percent":40,"morning_time":"06:30"}`)
 	if code != 200 || out["hot_water_heater"] != item.ID || out["floor_percent"] != float64(40) || out["manual_run_minutes"] != float64(60) {
 		t.Fatalf("save: %d %+v", code, out)
 	}
 	r := s.roles()
-	if r.HotWaterHeater != item.ID || len(r.SolarChargersToWatch) != 2 {
+	if r.HotWaterHeater != item.ID || len(r.SolarItemsToWatch) != 2 {
 		t.Fatalf("roles not written: %+v", r)
 	}
 	if r.HouseBank != "bank-3" || r.GeneratorACInstance != "1" {
@@ -143,11 +146,12 @@ func TestHotWaterSetupPutWritesRolesAndTimingsAndKeepsOtherRoles(t *testing.T) {
 func TestHotWaterSetupBadTimingWritesNoHeater(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
-	code, out := s.put(`{"hot_water_heater":"` + item.ID + `","solar_chargers_to_watch":["288"],"morning_time":"25:00"}`)
+	roof := s.solarItem("Roof MPPT", "electrical.solar.288")
+	code, out := s.put(`{"hot_water_heater":"` + item.ID + `","solar_items_to_watch":["` + roof.ID + `"],"morning_time":"25:00"}`)
 	if code != 400 || out["field"] != "morning_time" {
 		t.Fatalf("bad timing: %d %+v", code, out)
 	}
-	if r := s.roles(); r.HotWaterHeater != "" || len(r.SolarChargersToWatch) != 0 {
+	if r := s.roles(); r.HotWaterHeater != "" || len(r.SolarItemsToWatch) != 0 {
 		t.Fatalf("a refused save wrote roles: %+v", r)
 	}
 	if len(s.relayChecks) != 0 {
@@ -188,12 +192,12 @@ func TestHotWaterSetupRefusesWhatRolesRefused(t *testing.T) {
 		"not a switch": `{"hot_water_heater":"` + bank.ID + `"}`,
 		"no such item": `{"hot_water_heater":"gone"}`,
 		"none":         `{"hot_water_heater":"none"}`,
-		"bad solar":    `{"solar_chargers_to_watch":["propulsion.0.state"]}`,
-		"too many":     `{"solar_chargers_to_watch":["1","2","3","4","5","6","7","8","9","10","11","12","13"]}`,
+		"bad solar":    `{"solar_items_to_watch":["` + bank.ID + `"]}`,
+		"too many":     `{"solar_items_to_watch":["1","2","3","4","5","6","7","8","9","10","11","12","13"]}`,
 	} {
 		code, out := s.put(body)
 		field, _ := out["field"].(string)
-		if code != 400 || (field != "hot_water_heater" && field != "solar_chargers_to_watch") {
+		if code != 400 || (field != "hot_water_heater" && field != "solar_items_to_watch") {
 			t.Errorf("%s: %d %+v", name, code, out)
 		}
 	}
@@ -211,12 +215,13 @@ func TestHotWaterSetupRefusesWhatRolesRefused(t *testing.T) {
 func TestHotWaterSetupClearsTheHeater(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
-	s.seedRoles(vesselRoles{HotWaterHeater: item.ID, SolarChargersToWatch: []string{"288"}})
-	code, _ := s.put(`{"hot_water_heater":"","solar_chargers_to_watch":[]}`)
+	roof := s.solarItem("Roof MPPT", "electrical.solar.288")
+	s.seedRoles(vesselRoles{HotWaterHeater: item.ID, SolarItemsToWatch: []string{roof.ID}})
+	code, _ := s.put(`{"hot_water_heater":"","solar_items_to_watch":[]}`)
 	if code != 200 {
 		t.Fatalf("clear: %d", code)
 	}
-	if r := s.roles(); r.HotWaterHeater != "" || len(r.SolarChargersToWatch) != 0 {
+	if r := s.roles(); r.HotWaterHeater != "" || len(r.SolarItemsToWatch) != 0 {
 		t.Fatalf("not cleared: %+v", r)
 	}
 }
@@ -260,9 +265,9 @@ func (s *hwSetupRig) breakRoles(heater string) {
 		s.t.Fatal(err)
 	}
 	settings["roles"] = map[string]any{
-		"house_bank":              []any{1, 2},
-		"hot_water_heater":        heater,
-		"solar_chargers_to_watch": []any{"288"},
+		"house_bank":           []any{1, 2},
+		"hot_water_heater":     heater,
+		"solar_items_to_watch": []any{"item-288"},
 	}
 	if err := writeSettings(s.settingsPath, settings); err != nil {
 		s.t.Fatal(err)
@@ -284,7 +289,7 @@ func TestSettingsPostKeepsTheHeatersRolesWhenTheBlockWontParse(t *testing.T) {
 		t.Fatalf("settings save: %d %+v", code, body)
 	}
 	r := s.roles()
-	if r.HotWaterHeater != item.ID || len(r.SolarChargersToWatch) != 1 || r.SolarChargersToWatch[0] != "288" {
+	if r.HotWaterHeater != item.ID || len(r.SolarItemsToWatch) != 1 || r.SolarItemsToWatch[0] != "item-288" {
 		t.Fatalf("a Roles save over an unreadable block blanked the heater's roles: %+v", r)
 	}
 }
@@ -329,19 +334,19 @@ func TestHotWaterSetupWithAnUnreadableRolesBlock(t *testing.T) {
 func TestSettingsPostKeepsTheHeatersRolesWhateverArrives(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
-	s.seedRoles(vesselRoles{HotWaterHeater: item.ID, SolarChargersToWatch: []string{"288"}, HouseBank: "bank-3"})
+	s.seedRoles(vesselRoles{HotWaterHeater: item.ID, SolarItemsToWatch: []string{"item-288"}, HouseBank: "bank-3"})
 	withTempAlarmRules(t)
 
 	// A Roles save from a page that still holds the heater's old values (or none).
 	// The house bank is unchanged, so it needs no item behind it.
 	code, body := postSettings(t, s.settingsPath, func(p *settingsPayload) {
-		p.Roles = &vesselRoles{HouseBank: "bank-3", HotWaterHeater: "other-item", SolarChargersToWatch: []string{"300"}}
+		p.Roles = &vesselRoles{HouseBank: "bank-3", HotWaterHeater: "other-item", SolarItemsToWatch: []string{"item-300"}}
 	})
 	if code != http.StatusOK {
 		t.Fatalf("settings save: %d %+v", code, body)
 	}
 	r := s.roles()
-	if r.HotWaterHeater != item.ID || len(r.SolarChargersToWatch) != 1 || r.SolarChargersToWatch[0] != "288" {
+	if r.HotWaterHeater != item.ID || len(r.SolarItemsToWatch) != 1 || r.SolarItemsToWatch[0] != "item-288" {
 		t.Fatalf("a settings save overwrote the heater's roles: %+v", r)
 	}
 	if len(s.relayChecks) != 0 {
@@ -352,7 +357,7 @@ func TestSettingsPostKeepsTheHeatersRolesWhateverArrives(t *testing.T) {
 	if code, body := postSettings(t, s.settingsPath, func(p *settingsPayload) { p.Roles = &vesselRoles{} }); code != http.StatusOK {
 		t.Fatalf("empty roles save: %d %+v", code, body)
 	}
-	if r := s.roles(); r.HotWaterHeater != item.ID || len(r.SolarChargersToWatch) != 1 {
+	if r := s.roles(); r.HotWaterHeater != item.ID || len(r.SolarItemsToWatch) != 1 {
 		t.Fatalf("an empty roles block cleared the heater's roles: %+v", r)
 	}
 }

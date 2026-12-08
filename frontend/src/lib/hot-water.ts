@@ -121,7 +121,7 @@ export interface HotWaterSetup extends HotWaterSettings {
   hot_water_heater: string
   /** In a save only: a switch source no item owns. The save makes the "Hot water heater" item for it and sets it as the heater. */
   hot_water_heater_source?: string
-  solar_chargers_to_watch: string[]
+  solar_items_to_watch: string[]
 }
 
 /** What the server answers: the setup, with the switch item's name and source beside its id. Read-only; a save never sends them. */
@@ -140,15 +140,15 @@ export interface HotWaterSetupDraft extends HotWaterSettingsDraft {
   hot_water_heater: string
   /** A switch chosen from the boat that has no item yet; the item is made when the setup is saved. '' when the heater is an item. */
   hot_water_heater_source: string
-  solar_chargers_to_watch: string[]
+  solar_items_to_watch: string[]
 }
 
 export function toSetupDraft(s: HotWaterSetup): HotWaterSetupDraft {
-  return { ...toSettingsDraft(s), hot_water_heater: s.hot_water_heater, hot_water_heater_source: '', solar_chargers_to_watch: [...s.solar_chargers_to_watch] }
+  return { ...toSettingsDraft(s), hot_water_heater: s.hot_water_heater, hot_water_heater_source: '', solar_items_to_watch: [...s.solar_items_to_watch] }
 }
 
 export function fromSetupDraft(d: HotWaterSetupDraft): HotWaterSetup {
-  const setup: HotWaterSetup = { ...fromSettingsDraft(d), hot_water_heater: d.hot_water_heater, solar_chargers_to_watch: [...d.solar_chargers_to_watch] }
+  const setup: HotWaterSetup = { ...fromSettingsDraft(d), hot_water_heater: d.hot_water_heater, solar_items_to_watch: [...d.solar_items_to_watch] }
   if (d.hot_water_heater_source !== '') setup.hot_water_heater_source = d.hot_water_heater_source
   return setup
 }

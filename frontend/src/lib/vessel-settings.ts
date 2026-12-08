@@ -30,7 +30,7 @@ export const OPTIONAL_ROLE_FIELDS: readonly (keyof VesselRoles)[] = [
 
 /**
  * Every role is an equipment item id except the generator's AC input (an instance
- * id) and the solar chargers to watch (a list of solar charger ids). '' is not
+ * id) and the solar chargers to watch (a list of solar charger item ids). '' is not
  * set; ROLE_NONE is "this boat has none", and only the optional item roles take it.
  */
 export interface VesselRoles {
@@ -45,12 +45,12 @@ export interface VesselRoles {
   generator_ac_instance: string
   /** The switch item that powers the hot water heater; '' is not set. Stored here but chosen in the hot water setup, not on the Roles page; a settings save ignores what it sends. */
   hot_water_heater: string
-  /** The <id> of each GX solar charger whose spare charge the heater watches (electrical.solar.<id>); none by default. Chosen in the hot water setup, like the heater. */
-  solar_chargers_to_watch: string[]
+  /** The id of each solar charger item whose spare charge the heater watches; none by default. Chosen in the hot water setup, like the heater. */
+  solar_items_to_watch: string[]
 }
 
 /** The roles that hold an equipment item id, which the Roles page's item dropdowns fill. The heater's switch is chosen in the hot water setup instead. */
-export type ItemRoleField = Exclude<keyof VesselRoles, 'generator_ac_instance' | 'hot_water_heater' | 'solar_chargers_to_watch'>
+export type ItemRoleField = Exclude<keyof VesselRoles, 'generator_ac_instance' | 'hot_water_heater' | 'solar_items_to_watch'>
 
 export const emptyVesselRoles: VesselRoles = {
   house_bank: '',
@@ -62,7 +62,7 @@ export const emptyVesselRoles: VesselRoles = {
   generator: '',
   generator_ac_instance: '',
   hot_water_heater: '',
-  solar_chargers_to_watch: [],
+  solar_items_to_watch: [],
 }
 
 /** The kinds of source an item can own; also the `source_kind` an item reports. */

@@ -34,13 +34,14 @@ vi.mock('@/hooks/use-vessel-state', () => ({
 }))
 
 const setup: HotWaterSetupView = {
-  hot_water_heater: '', heater_name: '', heater_source: '', solar_chargers_to_watch: [],
+  hot_water_heater: '', heater_name: '', heater_source: '', solar_items_to_watch: [],
   on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
   floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
 }
 
 // The switch items the boat already has: the heater is one of these.
 const switchItems = [
+  { id: 'solar-roof', name: 'BlueSolar port', signalk_source: 'electrical.solar.288', source_kind: 'solar' },
   { id: 'item-1', name: 'Hot water heater', signalk_source: 'electrical.switches.gx.gxInternalRelay1', source_kind: 'switch' },
   { id: 'item-2', name: 'Immersion heater', signalk_source: 'electrical.switches.gx.gxInternalRelay2', source_kind: 'switch' },
 ]
@@ -97,7 +98,7 @@ describe('Hot water setup dialog', () => {
     expect(putBodies).toHaveLength(1)
     expect(putBodies[0]).toMatchObject({
       hot_water_heater: 'item-2',
-      solar_chargers_to_watch: ['288'],
+      solar_items_to_watch: ['solar-roof'],
       floor_percent: 40,
       on_after_minutes: 5,
     })
@@ -206,7 +207,7 @@ describe('Hot water setup dialog', () => {
     render(<HotWaterSetupDialog open canAdmin={false} onClose={onClose} />)
     expect(await relay()).toBeDisabled()
     expect(screen.getByLabelText('House bank floor')).toBeDisabled()
-    expect(screen.getByRole('checkbox', { name: 'BlueSolar port' })).toHaveAttribute('aria-disabled', 'true')
+    expect(await screen.findByRole('checkbox', { name: 'BlueSolar port' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('Only an admin can change these settings.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))

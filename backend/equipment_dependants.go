@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -99,6 +100,10 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 			out.Roles = append(out.Roles, dependantRole{Role: spec.field, Label: spec.title})
 			roleFields = append(roleFields, spec.field)
 		}
+	}
+
+	if slices.Contains(roles.SolarItemsToWatch, id) {
+		out.Roles = append(out.Roles, dependantRole{Role: "solar_items_to_watch", Label: "Hot water solar charger"})
 	}
 
 	out.AlarmRules = collectDependantRules(id, source, roleFields)

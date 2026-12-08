@@ -449,7 +449,7 @@ export function hydrateDraftFromSettings(settings: SettingsPayload): RegularSett
   }
 
   // The server sends no list when none are chosen.
-  if (settings.roles) draft.roles = { ...emptyVesselRoles, ...settings.roles, solar_chargers_to_watch: settings.roles.solar_chargers_to_watch ?? [] }
+  if (settings.roles) draft.roles = { ...emptyVesselRoles, ...settings.roles, solar_items_to_watch: settings.roles.solar_items_to_watch ?? [] }
 
   return draft as RegularSettingsDraft
 }

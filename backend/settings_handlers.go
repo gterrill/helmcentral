@@ -307,7 +307,7 @@ func updateSettingsHandler(c echo.Context) error {
 			current.Roles = &kept
 		}
 		normalized.Roles.HotWaterHeater = kept.HotWaterHeater
-		normalized.Roles.SolarChargersToWatch = kept.SolarChargersToWatch
+		normalized.Roles.SolarItemsToWatch = kept.SolarItemsToWatch
 	}
 
 	if invalid := validateSettingsChange(current, normalized); invalid != nil {

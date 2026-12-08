@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -43,22 +46,57 @@ type vesselRoles struct {
 	// write (hot_water.go). An older block held the switch's path under
 	// hot_water_relay; that key is ignored (ADR 0311).
 	HotWaterHeater string `yaml:"hot_water_heater" json:"hot_water_heater"`
-	// SolarChargersToWatch are the GX solar chargers whose spare charge the
-	// heater's charging rule watches, each an id such as "288" or the path
-	// electrical.solar.<id>.operationMode. The alternators come from their own
-	// roles.
-	SolarChargersToWatch []string `yaml:"solar_chargers_to_watch" json:"solar_chargers_to_watch"`
+	// SolarItemsToWatch are the solar charger items whose spare charge the
+	// heater's charging rule watches, each an equipment item id. The heater
+	// reads the item's source, so a swap or a move of the source follows. The
+	// alternators come from their own roles.
+	SolarItemsToWatch []string `yaml:"solar_items_to_watch" json:"solar_items_to_watch"`
+	// LegacySolarChargers is the list an older version stored, GX ids such as
+	// "288". It is read so the file still parses and the entries can be named in
+	// the log, never used, and never written back (rolesBlockMap drops it).
+	LegacySolarChargers []string `yaml:"solar_chargers_to_watch,omitempty" json:"-"`
 }
 
-// hotWaterRelayRe and hotWaterSolarRe are the shapes of the heater's switch
-// path and of a watched solar charger. The relay path is spliced into a URL
-// that carries a write, so each segment is also checked to be a plain name.
-var (
-	hotWaterRelayRe = regexp.MustCompile(`^electrical\.switches\.[A-Za-z0-9_.-]+\.state$`)
-	hotWaterSolarRe = regexp.MustCompile(`^electrical\.solar\.[A-Za-z0-9_-]+\.operationMode$`)
-)
+// hotWaterRelayRe is the shape of the heater's old switch path, kept to
+// switch it off once. The path is spliced into a URL that carries a write, so
+// each segment is also checked to be a plain name.
+var hotWaterRelayRe = regexp.MustCompile(`^electrical\.switches\.[A-Za-z0-9_.-]+\.state$`)
 
-const maxSolarChargersToWatch = 12
+const maxSolarItemsToWatch = 12
+
+// solarSourceOf is the SignalK source of a solar charger item, and false for an
+// item that isn't one. It is the one place that decides what counts as a solar
+// charger, for the role's validation and for the heater's wiring.
+func solarSourceOf(it sourceItem) (string, bool) {
+	if it.Group != sourceSolar || it.Source == "" {
+		return "", false
+	}
+	return it.Source, true
+}
+
+// legacySolarLog remembers which old solar lists have been reported, so each is
+// logged once per process.
+var legacySolarLog = struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}{seen: map[string]bool{}}
+
+// noteLegacySolarChargers logs, once per distinct list, the GX ids an older
+// version stored under solar_chargers_to_watch. They are ignored: the heater
+// watches solar charger items, and the operator chooses them again.
+func noteLegacySolarChargers(entries []string) {
+	if len(entries) == 0 {
+		return
+	}
+	key := strings.Join(entries, ",")
+	legacySolarLog.mu.Lock()
+	defer legacySolarLog.mu.Unlock()
+	if legacySolarLog.seen[key] {
+		return
+	}
+	legacySolarLog.seen[key] = true
+	log.Printf("roles settings: solar_chargers_to_watch (%s) is from an older version and is ignored: the hot water heater now watches solar charger items, so choose the solar chargers again under Settings > Hot water", key)
+}
 
 // plainPathSegments is true when every dotted segment is a name, never empty
 // or a dot-only segment.
@@ -108,15 +146,15 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 		*p = strings.TrimSpace(*p)
 	}
 	r.GeneratorACInstance = strings.TrimSpace(r.GeneratorACInstance)
-	var sources []string
+	var ids []string
 	seen := map[string]bool{}
-	for _, p := range r.SolarChargersToWatch {
+	for _, p := range r.SolarItemsToWatch {
 		if p = strings.TrimSpace(p); p != "" && !seen[p] {
 			seen[p] = true
-			sources = append(sources, p)
+			ids = append(ids, p)
 		}
 	}
-	r.SolarChargersToWatch = sources
+	r.SolarItemsToWatch = ids
 	return r
 }
 
@@ -163,12 +201,19 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 	if r.GeneratorACInstance != "" && !alternatorInstanceIDRe.MatchString(r.GeneratorACInstance) {
 		return &settingsValidationError{Field: "roles.generator_ac_instance", Message: "the generator's AC input must be an instance id (letters, digits, _ or -)"}
 	}
-	if len(r.SolarChargersToWatch) > maxSolarChargersToWatch {
-		return &settingsValidationError{Field: "roles.solar_chargers_to_watch", Message: fmt.Sprintf("choose at most %d solar chargers to watch", maxSolarChargersToWatch)}
+	if len(r.SolarItemsToWatch) > maxSolarItemsToWatch {
+		return &settingsValidationError{Field: "roles.solar_items_to_watch", Message: fmt.Sprintf("choose at most %d solar chargers to watch", maxSolarItemsToWatch)}
 	}
-	for _, p := range r.SolarChargersToWatch {
-		if solarOperationModePath(p) == "" {
-			return &settingsValidationError{Field: "roles.solar_chargers_to_watch", Message: fmt.Sprintf("%q is not a solar charger id, such as 288", p)}
+	for _, id := range r.SolarItemsToWatch {
+		if current != nil && slices.Contains(current.SolarItemsToWatch, id) {
+			continue
+		}
+		it, ok := byID[id]
+		if !ok {
+			return &settingsValidationError{Field: "roles.solar_items_to_watch", Message: fmt.Sprintf("%q must be a solar charger item, and no equipment item with a SignalK source has that id", id)}
+		}
+		if _, solar := solarSourceOf(it); !solar {
+			return &settingsValidationError{Field: "roles.solar_items_to_watch", Message: fmt.Sprintf("%q must be a solar charger item, and it is assigned to %s", it.Name, it.Source)}
 		}
 	}
 	return nil
@@ -198,6 +243,8 @@ func decodeRolesYAML(buf []byte) (vesselRoles, error) {
 	if err := yaml.Unmarshal(buf, &result); err != nil {
 		return vesselRoles{}, fmt.Errorf("roles settings: parsing roles block: %w", err)
 	}
+	noteLegacySolarChargers(result.LegacySolarChargers)
+	result.LegacySolarChargers = nil
 	return normalizeVesselRoles(result), nil
 }
 
@@ -213,6 +260,7 @@ func parseRolesBlock(settings map[string]any) (vesselRoles, error) {
 // rolesBlockMap turns r into the generic map settings.yaml stores under
 // "roles".
 func rolesBlockMap(r vesselRoles) (map[string]any, error) {
+	r.LegacySolarChargers = nil
 	buf, err := yaml.Marshal(r)
 	if err != nil {
 		return nil, fmt.Errorf("roles settings: marshalling roles block: %w", err)
@@ -246,6 +294,10 @@ func clearRolesForItem(settingsPath, itemID string) ([]string, error) {
 			cleared = append(cleared, spec.field)
 		}
 	}
+	if kept := slices.DeleteFunc(slices.Clone(roles.SolarItemsToWatch), func(id string) bool { return id == itemID }); len(kept) != len(roles.SolarItemsToWatch) {
+		roles.SolarItemsToWatch = kept
+		cleared = append(cleared, "solar_items_to_watch")
+	}
 	if len(cleared) == 0 {
 		return nil, nil
 	}
@@ -272,7 +324,7 @@ func heaterRolesFromRaw(settings map[string]any) vesselRoles {
 	if heater, ok := block["hot_water_heater"].(string); ok {
 		out.HotWaterHeater = heater
 	}
-	if list, ok := block["solar_chargers_to_watch"].([]any); ok {
+	if list, ok := block["solar_items_to_watch"].([]any); ok {
 		var chargers []string
 		for _, v := range list {
 			s, ok := v.(string)
@@ -282,19 +334,7 @@ func heaterRolesFromRaw(settings map[string]any) vesselRoles {
 			}
 			chargers = append(chargers, s)
 		}
-		out.SolarChargersToWatch = chargers
+		out.SolarItemsToWatch = chargers
 	}
 	return normalizeVesselRoles(out)
-}
-
-// solarOperationModePath is the GX path of a watched solar charger, from its
-// id or from the path itself, or "" when the entry is neither.
-func solarOperationModePath(entry string) string {
-	if alternatorInstanceIDRe.MatchString(entry) {
-		return "electrical.solar." + entry + ".operationMode"
-	}
-	if hotWaterSolarRe.MatchString(entry) && plainPathSegments(entry) {
-		return entry
-	}
-	return ""
 }

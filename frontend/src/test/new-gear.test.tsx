@@ -50,7 +50,7 @@ const statusWith = (step: SetupStep, complete = true): SetupStatus => ({ complet
 
 const heaterSetup: HotWaterSetupView = {
   hot_water_heater: 'item-new', heater_name: 'Hot water heater', heater_source: 'electrical.switches.gx.gxInternalRelay2',
-  solar_chargers_to_watch: [],
+  solar_items_to_watch: [],
   on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
   floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
 }
