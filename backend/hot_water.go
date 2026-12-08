@@ -222,12 +222,7 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		w.ShorePath = "electrical.chargers." + id + ".chargingMode"
 		w.ShoreLabel = "The shore charger"
 	}
-	byID := make(map[string]sourceItem, len(items))
-	for _, it := range items {
-		if it.Group != sourceAC {
-			byID[it.ID] = it
-		}
-	}
+	byID := ownSourceItemsByID(items)
 	for _, id := range roles.SolarItemsToWatch {
 		src, err := solarWiringSource(id, byID)
 		if err != nil {
@@ -1373,12 +1368,13 @@ type hotWaterSetupView struct {
 }
 
 // heaterSetupView adds the heater item's name and source, from items the caller
-// has already read, so an answer never has to read them again.
+// has already read, so an answer never has to read them again. The source is the
+// item's switch, whatever else the item holds.
 func heaterSetupView(setup hotWaterSetup, items []sourceItem) hotWaterSetupView {
 	setup.HotWaterHeaterSource = ""
 	view := hotWaterSetupView{hotWaterSetup: setup}
 	for _, it := range items {
-		if setup.HotWaterHeater != "" && it.ID == setup.HotWaterHeater && it.Group != sourceAC {
+		if setup.HotWaterHeater != "" && it.ID == setup.HotWaterHeater && it.Group == sourceSwitch {
 			view.HeaterName, view.HeaterSource = it.Name, it.Source
 		}
 	}
@@ -1509,7 +1505,8 @@ func putHotWaterSetupHandler(c echo.Context) error {
 	// again, so an unreachable SignalK doesn't block a change of timing.
 	if picked.HotWaterHeater != "" && picked.HotWaterHeater != savedHeater {
 		for _, it := range items {
-			if it.ID != picked.HotWaterHeater {
+			// Only the switch row: the item may hold an AC meter or a sensor too.
+			if it.ID != picked.HotWaterHeater || it.Group != sourceSwitch {
 				continue
 			}
 			if status, msg := heaterSwitchProblem(it.Source); status != 0 {

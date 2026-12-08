@@ -280,6 +280,18 @@ describe('what a rule watches', () => {
     expect(screen.getByRole('status')).not.toHaveTextContent(/no signalk source/i)
   })
 
+  it('names a lost temperature sensor in the words of its group', () => {
+    holdersMock.value = {
+      vessel: { id: 'vessel', name: 'Vessel' },
+      items: [{ id: 'heater-1', name: 'Heater', source_group: 'switch', source: 'electrical.switches.gx.relay2' }],
+      roles: [],
+    }
+    renderDrawer([rule({ path: '', item_id: 'heater-1', item_name: 'Heater', source_group: 'temperature', reading: 'temperature', label: 'Heater hot' })])
+    fireEvent.click(screen.getByRole('button', { name: /edit heater hot/i }))
+
+    expect(screen.getByRole('status')).toHaveTextContent('Heater no longer has a temperature sensor, so this alarm watches nothing.')
+  })
+
   it('says nothing when the rule reads a path', () => {
     holdersMock.value = { vessel: { id: 'vessel', name: 'Vessel' }, items: [tank], roles: [] }
     renderDrawer([rule({ path: 'tanks.fuel.2.currentLevel', item_id: 'tank-1', source_group: 'tank', reading: 'currentLevel', label: 'Fuel low' })])

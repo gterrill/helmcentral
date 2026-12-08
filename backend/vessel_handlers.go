@@ -134,6 +134,9 @@ var (
 	vesselCandidateChargerRe    = regexp.MustCompile(`^electrical\.chargers\.([^.]+)\.`)
 	vesselCandidateInverterRe   = regexp.MustCompile(`^electrical\.inverters\.([^.]+)\.`)
 	vesselCandidateSolarRe      = regexp.MustCompile(`^electrical\.solar\.([^.]+)\.`)
+	// vesselCandidateTemperatureRe is a GX temperature input; a node that
+	// carries no temperature leaf is dropped by the signature, not here.
+	vesselCandidateTemperatureRe = regexp.MustCompile(`^environment\.venus\.([^.]+)\.`)
 )
 
 // vesselCandidateMaxAge is how old a reading can be and still be shown beside
@@ -243,15 +246,16 @@ func acInstances(paths []signalKPath) []string {
 // discoveredInstances is the instance ids each group is reporting now.
 func discoveredInstances(t telemetryReader, paths []signalKPath) map[sourceGroup][]string {
 	return map[sourceGroup][]string{
-		sourceEngine:     candidateInstances(paths, vesselCandidatePropulsionRe),
-		sourceBattery:    candidateInstances(paths, vesselCandidateBatteryRe),
-		sourceAlternator: candidateInstances(paths, vesselCandidateAlternatorRe),
-		sourceSolar:      candidateInstances(paths, vesselCandidateSolarRe),
-		sourceTank:       tankInstances(t),
-		sourceGenerator:  candidateInstances(paths, vesselCandidateGeneratorRe),
-		sourceCharger:    candidateInstances(paths, vesselCandidateChargerRe),
-		sourceInverter:   candidateInstances(paths, vesselCandidateInverterRe),
-		sourceAC:         acInstances(paths),
+		sourceEngine:      candidateInstances(paths, vesselCandidatePropulsionRe),
+		sourceBattery:     candidateInstances(paths, vesselCandidateBatteryRe),
+		sourceAlternator:  candidateInstances(paths, vesselCandidateAlternatorRe),
+		sourceSolar:       candidateInstances(paths, vesselCandidateSolarRe),
+		sourceTank:        tankInstances(t),
+		sourceGenerator:   candidateInstances(paths, vesselCandidateGeneratorRe),
+		sourceCharger:     candidateInstances(paths, vesselCandidateChargerRe),
+		sourceInverter:    candidateInstances(paths, vesselCandidateInverterRe),
+		sourceAC:          acInstances(paths),
+		sourceTemperature: candidateInstances(paths, vesselCandidateTemperatureRe),
 	}
 }
 
@@ -298,6 +302,12 @@ func sourceMetrics(t telemetryReader, group sourceGroup, instance string) []disc
 		out = addMetric(out, "AC in", freshCandidateNumber(t, prefix+".acin.1.current"), "%.1f", " A")
 	case sourceAC:
 		out = addMetric(out, "Real power", freshCandidateNumber(t, prefix+".phase.A.realPower", prefix+".phaseA.realPower", prefix+".realPower"), "%.0f", " W")
+	case sourceTemperature:
+		// Kelvin on the wire, degrees C on the page, as an engine's coolant is.
+		if k := freshCandidateNumber(t, prefix+".temperature"); k != nil {
+			c := *k - 273.15
+			out = addMetric(out, "Temperature", &c, "%.1f", " °C")
+		}
 	case sourceInverter:
 		out = addMetric(out, "AC out", freshCandidateNumber(t, prefix+".ac.output.power", prefix+".acout.power", prefix+".acOutputPower"), "%.0f", " W")
 	}
@@ -383,8 +393,8 @@ func vesselDiscovery(snapshot *signalKSnapshot, vessel vesselView, items []sourc
 			}
 			if it, ok := owner[source]; ok {
 				ref := &discoveryItemRef{ID: it.ID, Name: it.Name}
-				// An AC meter carries no figures: moving it away clears none.
-				if group != sourceAC {
+				// An extra source carries no figures: moving it away clears none.
+				if !isExtraGroup(group) {
 					ref.Figures = sourceItemFigures(it)
 				}
 				row.Item = ref

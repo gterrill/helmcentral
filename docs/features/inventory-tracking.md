@@ -47,7 +47,9 @@ the data plate:
   publishes. The item's name is then the name that tiles, alarms and Mate use.
   A battery item also holds its bank's cell count and capacity. Leave the field
   empty for gear the boat doesn't report on. An item can also hold an AC meter
-  beside its own source, which is how the generator gets its power reading. A
+  and a temperature sensor beside its own source. The AC meter is how the
+  generator gets its power reading, and a temperature sensor is a GX input such
+  as the one in the hot water tank. A
   source belongs to one item, but you can swap two items' sources or move one in
   a single save. See
   [Set up your vessel](../how-to/set-up-your-vessel.md).

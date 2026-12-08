@@ -104,8 +104,9 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 		group = only
 	}
 	// The item's own source is read by the tiles, the roles and the checks
-	// below; its AC meter only by the generator's real power.
-	ownGroupAsked := only == "" || only != sourceAC
+	// below; an extra source (the AC meter, a temperature sensor) by nothing
+	// that is not named after it.
+	ownGroupAsked := !isExtraGroup(only)
 
 	if ownGroupAsked {
 		out.Tiles = collectDependantTiles(id, item.Name)
@@ -225,8 +226,8 @@ func collectDependantRules(id, source string, roleFields []string, only sourceGr
 		return source != "" && (r.Path == source || strings.HasPrefix(r.Path, source+"."))
 	}
 	// The derived rules (a gauge's zones, a tank's levels) belong to the item's
-	// own source, never to its AC meter.
-	ownGroupAsked := only != sourceAC
+	// own source, never to an extra source.
+	ownGroupAsked := !isExtraGroup(only)
 	holdsRole := map[string]bool{}
 	for _, f := range roleFields {
 		holdsRole[f] = true

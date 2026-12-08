@@ -192,14 +192,9 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 // the operator saving an unrelated setting. Only a role being changed has to
 // name a fitting item.
 func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles) *settingsValidationError {
-	byID := map[string]sourceItem{}
-	for _, it := range items {
-		// An item that holds an AC meter beside its own source is listed twice; a
-		// role names the item by its own source.
-		if it.Group != sourceAC {
-			byID[it.ID] = it
-		}
-	}
+	// An item that holds an AC meter or a temperature sensor beside its own
+	// source is listed again for each; a role names the item by its own source.
+	byID := ownSourceItemsByID(items)
 	for _, spec := range roleSpecs {
 		id := *spec.get(&r)
 		if id == "" {

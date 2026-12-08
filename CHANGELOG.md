@@ -51,6 +51,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Assign a temperature sensor to an item.** A temperature sensor on a GX input,
+  such as one in the hot water tank, now shows up in Settings > SignalK >
+  Discovery under **Temperature sensors**, with its live reading. Choose **Assign
+  to item** and pick your heater item or one of kind Other. An item keeps its own
+  source when you assign it a sensor, and **Add a source** on its page offers
+  **Temperature sensor** beside the AC meter. If you have no heater item yet,
+  make that first. Adding or taking off a sensor on the heater item doesn't
+  need an admin, because the switch itself is untouched.
 - **An item can hold an AC meter as well as its own source.** The generator's
   Power on the Generator tile now comes from the AC meter on the generator item.
   On an item's page, **SignalK sources** has a row for each source, and **Add a

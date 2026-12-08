@@ -111,6 +111,28 @@ describe('candidateItems for an AC meter', () => {
   })
 })
 
+describe('candidateItems for a temperature sensor', () => {
+  const inventory: TileItem[] = [
+    item({ id: 'heater', name: 'Hot water heater', system: 'electrical', kind: 'heater', sources: { switch: 'electrical.switches.gx.relay2' } }),
+    item({ id: 'heater-sensed', name: 'Old heater', system: 'electrical', kind: 'heater', sources: { temperature: 'environment.venus.9' } }),
+    item({ id: 'other', name: 'Cabin', system: 'other', kind: 'other' }),
+    item({ id: 'unkinded', name: 'Plain item', system: 'other' }),
+    item({ id: 'bank', name: 'House bank', system: 'electrical', kind: 'battery', sources: { battery: 'electrical.batteries.1' } }),
+    item({ id: 'gen', name: 'Genset', system: 'electrical', kind: 'generator' }),
+    item({ id: 'vessel', name: 'Vessel', system: 'other', kind: 'vessel' }),
+    item({ id: 'saw', name: 'Hacksaw', system: 'other', kind: 'other', quantity: 3 }),
+  ]
+
+  it('lists heater and Other items that hold no sensor yet, whatever source they hold', () => {
+    expect(candidateItems('temperature', inventory, []).map((i) => i.id)).toEqual(['heater', 'other', 'unkinded'])
+  })
+
+  it('never offers another kind, the Vessel, a consumable or an item with a sensor', () => {
+    const ids = candidateItems('temperature', inventory, []).map((i) => i.id)
+    for (const excluded of ['heater-sensed', 'bank', 'gen', 'vessel', 'saw']) expect(ids).not.toContain(excluded)
+  })
+})
+
 describe('candidateLabels', () => {
   it('tells two items with one name apart by location, then serial', () => {
     const a = item({ id: 'a', name: 'Cummins QSB 6.7', serial: '1001', zone_name: 'Engine room' })

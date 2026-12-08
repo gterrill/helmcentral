@@ -529,7 +529,7 @@ func TestTheHoldersListHasOneEntryPerItemAndSource(t *testing.T) {
 }
 
 func TestAVesselRuleUnderAnOwnedACMeterNeedsItsItem(t *testing.T) {
-	refs := []equipmentRef{{ID: "g1", Name: "Genset", Source: acGen, Group: sourceGenerator, ACSource: acMeter0}}
+	refs := []equipmentRef{{ID: "g1", Name: "Genset", Source: acGen, Group: sourceGenerator, Extras: map[string]string{"ac": acMeter0}}}
 	owned := alarmRule{ItemID: alarmVesselItemID, Reading: "electrical.ac.0.phase.A.realPower"}
 	free := alarmRule{ItemID: alarmVesselItemID, Reading: "electrical.ac.1.phase.A.realPower"}
 	if !alarmRuleNeedsItem(owned, refs) {

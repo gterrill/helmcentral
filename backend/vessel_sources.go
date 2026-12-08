@@ -12,7 +12,7 @@ import (
 // path of the instance, for example propulsion.port or
 // electrical.batteries.1. Only the multi-instance groups have one: engines,
 // batteries, alternators, solar controllers, tanks, generators, chargers,
-// inverters, AC meters and switches. The group a source belongs to is what the rest of the backend
+// inverters, AC meters, switches and temperature sensors. The group a source belongs to is what the rest of the backend
 // calls the item's kind, so no separate kind column exists to disagree with
 // it.
 
@@ -35,13 +35,58 @@ const (
 	// hold dots. It is not listed in Discovery (a CZone bus has dozens); the
 	// hot water heater role is where one is offered (ADR 0311).
 	sourceSwitch sourceGroup = "switch"
+	// sourceTemperature is a temperature sensor on a GX input,
+	// environment.venus.<id>, identified by a temperature leaf. Like the AC
+	// meter it is held beside an item's own source (ADR 0314, PR 5a). No tank
+	// sensor is fitted on the boat yet, so the shape covers GX inputs only; it
+	// widens when one is.
+	sourceTemperature sourceGroup = "temperature"
 )
+
+// extraSourceGroups are the groups an item holds beside its own source, in the
+// order they are listed. An item's own source is the one in none of them, so
+// every reader that means "the item's own source" asks isExtraGroup or builds
+// from this list; none may spell it "not the AC meter".
+var extraSourceGroups = []sourceGroup{sourceAC, sourceTemperature}
+
+// isExtraGroup reports whether g is held beside an item's own source.
+func isExtraGroup(g sourceGroup) bool {
+	for _, extra := range extraSourceGroups {
+		if g == extra {
+			return true
+		}
+	}
+	return false
+}
+
+// extraGroupsSQL is the extra groups as the body of a SQL IN list: 'ac','temperature'.
+func extraGroupsSQL() string {
+	quoted := make([]string, len(extraSourceGroups))
+	for i, g := range extraSourceGroups {
+		quoted[i] = "'" + string(g) + "'"
+	}
+	return strings.Join(quoted, ",")
+}
+
+// ownSourceItemsByID is the items that hold an own source, by item id. A source
+// item list has one row per source, so an item that also holds an AC meter or a
+// temperature sensor is listed again for each; a role names the item by its own
+// source, so the extra rows are left out.
+func ownSourceItemsByID(items []sourceItem) map[string]sourceItem {
+	byID := make(map[string]sourceItem, len(items))
+	for _, it := range items {
+		if !isExtraGroup(it.Group) {
+			byID[it.ID] = it
+		}
+	}
+	return byID
+}
 
 // sourceGroupOrder is the order groups are listed in, in Discovery and
 // anywhere else a list of kinds is shown. Discovery skips sourceSwitch.
 var sourceGroupOrder = []sourceGroup{
 	sourceEngine, sourceBattery, sourceAlternator, sourceSolar,
-	sourceTank, sourceGenerator, sourceCharger, sourceInverter, sourceAC, sourceSwitch,
+	sourceTank, sourceGenerator, sourceCharger, sourceInverter, sourceAC, sourceTemperature, sourceSwitch,
 }
 
 // sourceKindNouns is how a kind is worded in a sentence to the operator. The
@@ -50,7 +95,7 @@ var sourceGroupOrder = []sourceGroup{
 var sourceKindNouns = map[sourceGroup]string{
 	sourceEngine: "engine", sourceBattery: "battery", sourceAlternator: "alternator", sourceSolar: "solar controller",
 	sourceTank: "tank", sourceGenerator: "generator", sourceCharger: "charger", sourceInverter: "inverter",
-	sourceSwitch: "switch", sourceAC: "AC meter",
+	sourceSwitch: "switch", sourceAC: "AC meter", sourceTemperature: "temperature sensor",
 }
 
 type sourceShape struct {
@@ -71,13 +116,14 @@ var sourceShapes = []sourceShape{
 	{sourceCharger, regexp.MustCompile(`^electrical\.chargers\.([A-Za-z0-9_-]+)$`)},
 	{sourceInverter, regexp.MustCompile(`^electrical\.inverters\.([A-Za-z0-9_-]+)$`)},
 	{sourceAC, regexp.MustCompile(`^electrical\.ac\.([A-Za-z0-9_-]+)$`)},
+	{sourceTemperature, regexp.MustCompile(`^environment\.venus\.([A-Za-z0-9_-]+)$`)},
 	{sourceSwitch, regexp.MustCompile(`^electrical\.switches\.([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$`)},
 }
 
 // parseSource splits a source into its group and instance. For a tank the
 // instance is "<category>.<id>" (fuel.2), the key the tank tile has always
 // used; for a switch it is the whole id after electrical.switches., dots
-// included. ok is false for anything that is not one of the ten shapes.
+// included. ok is false for anything that is not one of the eleven shapes.
 func parseSource(source string) (group sourceGroup, instance string, ok bool) {
 	for _, shape := range sourceShapes {
 		if m := shape.re.FindStringSubmatch(source); m != nil {
@@ -128,11 +174,13 @@ func sourcePath(group sourceGroup, instance string) string {
 		return "electrical.ac." + instance
 	case sourceSwitch:
 		return "electrical.switches." + instance
+	case sourceTemperature:
+		return "environment.venus." + instance
 	}
 	return ""
 }
 
-// validSourceGroup reports whether g is one of the ten groups.
+// validSourceGroup reports whether g is one of the eleven groups.
 func validSourceGroup(g sourceGroup) bool {
 	for _, known := range sourceGroupOrder {
 		if g == known {
@@ -142,14 +190,14 @@ func validSourceGroup(g sourceGroup) bool {
 	return false
 }
 
-// validateSource checks that a non-blank source is one of the ten shapes.
+// validateSource checks that a non-blank source is one of the eleven shapes.
 // A blank source means the item owns none and is always valid.
 func validateSource(source string) error {
 	if source == "" {
 		return nil
 	}
 	if _, _, ok := parseSource(source); !ok {
-		return fmt.Errorf("%q is not a SignalK source an item can own (an engine, battery, alternator, solar controller, tank, generator, charger, inverter, AC meter or switch)", source)
+		return fmt.Errorf("%q is not a SignalK source an item can own (an engine, battery, alternator, solar controller, tank, generator, charger, inverter, AC meter, switch or temperature sensor)", source)
 	}
 	return nil
 }
@@ -207,7 +255,8 @@ func newSourceItem(it equipmentItem) (sourceItem, bool) {
 }
 
 // newSourceItemFor is the sourceItem of one source an item holds. An item that
-// holds an AC meter beside its own source is two of them, one per group.
+// holds extra sources (an AC meter, a temperature sensor) beside its own gives
+// one of these per source.
 func newSourceItemFor(it equipmentItem, source string) (sourceItem, bool) {
 	source = strings.TrimSpace(source)
 	group, instance, ok := parseSource(source)

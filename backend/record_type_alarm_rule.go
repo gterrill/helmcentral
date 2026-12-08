@@ -96,7 +96,7 @@ func alarmRuleRecordType() *recordType {
 			{Name: "item_id", Kind: kindString, Writable: true, Description: "the equipment item it watches, or \"vessel\" for a path no item owns; fixed once the alarm exists; leave out for a role"},
 			{Name: "role", Kind: kindString, Writable: true, Description: "a role it follows instead of one item, such as house_bank; fixed once the alarm exists"},
 			{Name: "reading", Kind: kindString, Writable: true, Description: "the reading it watches: a leaf of the item's source such as currentLevel, or the full SignalK path for the vessel; fixed once the alarm exists"},
-			{Name: "source_group", Kind: kindString, Writable: true, Description: "the kind of source the item holds, such as ac for its AC meter; set from the item, and required when the item holds more than one source"},
+			{Name: "source_group", Kind: kindString, Writable: true, Description: "the kind of source the item holds, such as ac for its AC meter or temperature for its temperature sensor; set from the item, and required when the item holds more than one source"},
 			{Name: "path", Kind: kindString, Description: "the SignalK path it reads now, worked out from what it watches; empty when it watches nothing"},
 			{Name: "item_name", Kind: kindString, Description: "the name of the item it watches"},
 			{Name: "op", Kind: kindString, Writable: true, Enum: []string{alarmOpAbove, alarmOpBelow, alarmOpEqual, alarmOpNotEqual, alarmOpStale}, Description: "above or below the value; stale fires when the path goes silent"},

@@ -808,10 +808,10 @@ func normalizeAliases(in []string) []string {
 // the same documentColumns/scanDocument split documents_store.go itself
 // uses, so a query built with this constant and scanEquipmentRow can never
 // drift apart from each other.
-const equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.model, e.serial, e.part_number, e.quantity, e.required_quantity, e.status,
+var equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.model, e.serial, e.part_number, e.quantity, e.required_quantity, e.status,
 	e.zone_id, e.bin_id, e.location_detail, e.install_date, e.profile_id, e.aliases_json,
 	e.verified_aboard, e.notes, e.created_at, e.updated_at,
-	` + equipmentSourceExpr + `, ` + equipmentACSourceExpr + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
+	` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
 	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
 	z.name, b.code,
 	(SELECT COUNT(*) FROM equipment_documents ed WHERE ed.equipment_id = e.id)`
@@ -828,18 +828,26 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	var it equipmentItem
 	var zoneID, binID, zoneName, binCode sql.NullString
 	var required sql.NullInt64
-	var aliasesJSON, source, ac string
+	var aliasesJSON, source string
+	extras := make([]string, len(extraSourceGroups))
 	var verified, tankAlarmsOff int
 	var createdAt, updatedAt int64
 
-	if err := row.Scan(
+	dest := []any{
 		&it.ID, &it.Name, &it.Category, &it.System, &it.Manufacturer, &it.Model, &it.Serial, &it.PartNumber, &it.Quantity, &required, &it.Status,
 		&zoneID, &binID, &it.LocationDetail, &it.InstallDate, &it.ProfileID, &aliasesJSON,
 		&verified, &it.Notes, &createdAt, &updatedAt,
-		&source, &ac, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
+		&source,
+	}
+	for i := range extras {
+		dest = append(dest, &extras[i])
+	}
+	dest = append(dest,
+		&it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
 		&it.TankWarnPercent, &it.TankAlarmPercent, &tankAlarmsOff,
 		&zoneName, &binCode, &it.LinkCount,
-	); err != nil {
+	)
+	if err := row.Scan(dest...); err != nil {
 		return equipmentItem{}, err
 	}
 
@@ -870,7 +878,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		aliases = []string{}
 	}
 	it.Aliases = aliases
-	it.Sources = sourcesMap(source, ac)
+	it.Sources = sourcesMap(source, extras...)
 	it.HourMeterSource = sourceHourMeterPath(source)
 
 	return it, nil

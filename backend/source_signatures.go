@@ -42,17 +42,20 @@ type sourceSignature struct {
 //	ac          real power, under the three names an AC meter publishes it.
 //	            electrical.ac.loads carries none, so it is never offered.
 //	switch      state: whether it is on. Discovery never lists switches.
+//	temperature the temperature leaf of a GX input, environment.venus.<id>.
+//	            A node that reports only humidity or pressure is never offered.
 var sourceSignatures = map[sourceGroup]sourceSignature{
-	sourceEngine:     {"RPM", []string{"revolutions"}},
-	sourceBattery:    {"voltage", []string{"voltage"}},
-	sourceAlternator: {"output current", []string{"current"}},
-	sourceSolar:      {"panel power", []string{"panelPower", "power"}},
-	sourceTank:       {"level", []string{"currentLevel"}},
-	sourceGenerator:  {"state", []string{"state", "runtime"}},
-	sourceCharger:    {"output current", []string{"current"}},
-	sourceInverter:   {"AC output power", []string{"ac.output.power", "acout.power", "acOutputPower"}},
-	sourceAC:         {"real power", []string{"phase.A.realPower", "phaseA.realPower", "realPower"}},
-	sourceSwitch:     {"state", []string{"state"}},
+	sourceEngine:      {"RPM", []string{"revolutions"}},
+	sourceBattery:     {"voltage", []string{"voltage"}},
+	sourceAlternator:  {"output current", []string{"current"}},
+	sourceSolar:       {"panel power", []string{"panelPower", "power"}},
+	sourceTank:        {"level", []string{"currentLevel"}},
+	sourceGenerator:   {"state", []string{"state", "runtime"}},
+	sourceCharger:     {"output current", []string{"current"}},
+	sourceInverter:    {"AC output power", []string{"ac.output.power", "acout.power", "acOutputPower"}},
+	sourceAC:          {"real power", []string{"phase.A.realPower", "phaseA.realPower", "realPower"}},
+	sourceSwitch:      {"state", []string{"state"}},
+	sourceTemperature: {"temperature", []string{"temperature"}},
 }
 
 // Signature states of a discovery row.

@@ -426,3 +426,69 @@ until PR 8 lets it hold more.
   The source-item list has one row per source, so code that looks an item up by
   id skips the `ac` rows. The editor's Sources list has one row per source:
   Source, AC meter, and Add a source for what is still allowed.
+
+## Built in PR 5a
+
+The `temperature` group is the third source an item can hold, and the readers
+that meant "the item's own source" no longer say it as "not the AC meter". An
+item now holds one source of its own plus an AC meter and a temperature sensor,
+until PR 8 lets it hold more. PR 5b puts the heater's sensor on its tile.
+
+- **The shape.** `environment.venus.<id>` is a source shape like the other ten,
+  with `sourcePath` giving `"environment.venus." + id`. It covers GX inputs
+  only. No tank sensor is fitted on the boat yet, so the shape widens when one
+  is, rather than guessing at a path nobody has seen. Its signature is the
+  `temperature` leaf, so a GX node that reports only humidity or pressure is
+  never offered, and `environment.venus.24.temperature` is a leaf, not a source.
+  `environment.outside`, `environment.water` and `environment.venus` belong to
+  no item. `sourceOfPath` resolves `environment.venus.24.temperature` to
+  `environment.venus.24`, and `electrical.batteries.1.temperature` still
+  resolves to the battery. The noun is "temperature sensor", listed after the AC
+  meter in `sourceGroupOrder`. The source registry and the InfluxDB seed build
+  their patterns from the shapes, so both pick up the new paths with no change.
+- **The limit.** `checkSources` refuses a second own source with "an item holds
+  one source plus an AC meter and a temperature sensor for now". A sensor alone
+  is allowed, so an item can be only a sensor. One sensor per item is the primary
+  key and one item per sensor is `UNIQUE(source)`, as for the AC meter.
+- **The extra groups are one list.** 4c wrote "the item's own source" as
+  `source_group <> 'ac'`, `!= 'ac'` and `Group != sourceAC` in about
+  fifteen places. With a second extra group each of those would have returned or
+  overwritten the sensor's row. `extraSourceGroups` and `isExtraGroup` in
+  `vessel_sources.go` now name the extra groups, and the frontend mirrors them
+  as `EXTRA_GROUPS` and `isExtraGroup`. The rule for the next one: never test
+  for a particular extra group when you mean "not an own source", ask the list.
+  - The SQL builds `NOT IN (...)` from the list (`equipmentSourceExpr`,
+    `equipmentSourceOf`), and `equipmentExtraSourceExprs` gives one column per
+    extra group for the item and ref reads.
+  - `tileSource`, `checkSources`, `sourcesMap` and `equipmentRef` read the list.
+    The ref holds `Extras` by group in place of `ACSource`, and `heldGroups`
+    lists the own source first and then each extra in list order.
+  - The source-item list has one row per source, so a lookup by item id skips
+    every extra row (`ownSourceItemsByID`). That covers the hot water solar
+    wiring, the roles check and the vessel view. The heater's setup view reads
+    the switch row by group, so a sensor on the heater item cannot stand in for
+    the switch.
+  - Dependants, the holders list, the gauge group's equipment kinds and "New on
+    the boat" treat the sensor as they treat the AC meter.
+- **Rules and takes need no new code.** Both already work per group: assigning a
+  sensor claims the Vessel's rules on it, clearing it releases only the
+  temperature group's rules, and a rule on an item with two or more sources must
+  name its group. A take into an empty sensor slot is a move and into a filled
+  one a swap. Moving or swapping a sensor leaves the owner's switch and its
+  role alone.
+- **The heater's admin gate.** The gate watches the item's own source, which the
+  sensor is not, so a session that can write may add or clear a sensor on the
+  heater item. SignalK is not asked.
+- **Discovery.** "Temperature sensors" lists each GX node that reports a
+  temperature, in degrees C from the kelvin the bus carries, as an engine's
+  coolant is shown. A row offers Assign only, to items of kind heater or Other
+  that hold no sensor yet. With no such item the row says to make the heater
+  item first. There is no Create item, and the New on the boat list leaves the
+  group out. Mapping a sensor gives no kind hint, since a sensor says nothing
+  about what it is fitted to.
+- **The editor.** The Sources list has an own row and a row for each extra group
+  an item holds. Add a source offers only what the server would accept. The Save
+  bar and the clear or change confirmation name the temperature sensor for that
+  group, and the Watches list labels the sensor entry of an item that holds
+  two sources. The read-only sensor line in the hot water setup form belongs to
+  PR 5b, not to this PR.

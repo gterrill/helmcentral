@@ -63,9 +63,9 @@ export const emptyVesselRoles: VesselRoles = {
 }
 
 /** The kinds of source an item can own; also the group an item's `sources` are keyed by. */
-export type SourceKind = 'engine' | 'battery' | 'alternator' | 'solar' | 'tank' | 'generator' | 'charger' | 'inverter' | 'ac' | 'switch'
+export type SourceKind = 'engine' | 'battery' | 'alternator' | 'solar' | 'tank' | 'generator' | 'charger' | 'inverter' | 'ac' | 'temperature' | 'switch'
 
-export const SOURCE_KINDS: readonly SourceKind[] = ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator', 'charger', 'inverter', 'ac', 'switch']
+export const SOURCE_KINDS: readonly SourceKind[] = ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator', 'charger', 'inverter', 'ac', 'temperature', 'switch']
 
 /** The kinds Discovery lists: every kind but the switch, which the boat has dozens of and which is offered only where the hot water heater asks for one. */
 export const DISCOVERY_KINDS: readonly SourceKind[] = SOURCE_KINDS.filter((kind) => kind !== 'switch')
@@ -80,6 +80,7 @@ export const SOURCE_KIND_LABELS: Record<SourceKind, string> = {
   charger: 'Chargers',
   inverter: 'Inverters',
   ac: 'AC meters',
+  temperature: 'Temperature sensors',
   switch: 'Switches',
 }
 
@@ -94,6 +95,7 @@ export const SOURCE_KIND_NOUNS: Record<SourceKind, string> = {
   charger: 'charger',
   inverter: 'inverter',
   ac: 'AC meter',
+  temperature: 'temperature sensor',
   switch: 'switch',
 }
 
@@ -245,11 +247,13 @@ const SOURCE_SHAPES: { kind: SourceKind; re: RegExp }[] = [
   { kind: 'charger', re: /^electrical\.chargers\.[A-Za-z0-9_-]+$/ },
   { kind: 'inverter', re: /^electrical\.inverters\.[A-Za-z0-9_-]+$/ },
   { kind: 'ac', re: /^electrical\.ac\.[A-Za-z0-9_-]+$/ },
+  // A GX input. Its own leaf (environment.venus.24.temperature) is not a source.
+  { kind: 'temperature', re: /^environment\.venus\.[A-Za-z0-9_-]+$/ },
   // A switch's id may hold dots: gx.gxInternalRelay2, bank.1.3.
   { kind: 'switch', re: /^electrical\.switches\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/ },
 ]
 
-/** The kind of item a source belongs to, or null for '' or anything that is not one of the ten shapes. */
+/** The kind of item a source belongs to, or null for '' or anything that is not one of the eleven shapes. */
 export function sourceKindOf(source: string): SourceKind | null {
   const kind = SOURCE_SHAPES.find((shape) => shape.re.test(source))?.kind ?? null
   // A switch id ending in state or name is a leaf of another switch (backend switchIDEndsInALeaf).
