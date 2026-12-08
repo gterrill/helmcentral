@@ -43,7 +43,7 @@ func seedHeaterRole(t *testing.T, itemID string) {
 func TestOnlyAnAdminAppliesAChangesetThatDeletesTheHeaterItem(t *testing.T) {
 	env := newProposalEnv(t)
 	useBoatDay(t, "2026-09-30")
-	heater, err := env.docs.CreateEquipment(equipmentItem{Name: "Hot water heater", SignalKSource: hwSwitchSource})
+	heater, err := env.docs.CreateEquipment(equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestOnlyAnAdminAppliesAChangesetThatDeletesTheHeaterItem(t *testing.T) {
 func TestAWriteUserAppliesAChangesetThatDeletesAnotherItem(t *testing.T) {
 	env := newProposalEnv(t)
 	useBoatDay(t, "2026-09-30")
-	heater, err := env.docs.CreateEquipment(equipmentItem{Name: "Hot water heater", SignalKSource: hwSwitchSource})
+	heater, err := env.docs.CreateEquipment(equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
 	if err != nil {
 		t.Fatal(err)
 	}

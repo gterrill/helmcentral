@@ -309,7 +309,7 @@ func TestInventory_TankAlarmLevelsAreWritableAndValidated(t *testing.T) {
 		t.Fatalf("load defaults: %v", err)
 	}
 	env := newProposalEnv(t)
-	tank := env.equipment(t, equipmentItem{Name: "Fuel", System: sourceSystem(sourceTank), SignalKSource: "tanks.fuel.2", Quantity: 1})
+	tank := env.equipment(t, equipmentItem{Name: "Fuel", System: sourceSystem(sourceTank), Sources: oneSource("tanks.fuel.2"), Quantity: 1})
 	env.advance()
 
 	env.applyOK(t, fmt.Sprintf(`{"operations":[{"type":"equipment","action":"update","id":%q,"fields":{"tank_warn_percent":30,"tank_alarm_percent":15,"tank_alarms_off":true}}]}`, tank.ID))
@@ -336,7 +336,7 @@ func TestInventory_DeleteEquipmentSaysWhatBecomesOfItsAlarmRules(t *testing.T) {
 	env := alarmProposalEnv(t)
 	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
 
-	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	invalidateSourceItems()
 	for _, level := range []float64{0.2, 0.1} {
 		r := alarmRule{Enabled: true, ItemID: tank.ID, SourceGroup: "tank", Reading: "currentLevel", Label: fmt.Sprintf("Fuel %v", level), Op: alarmOpBelow, Value: level, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}

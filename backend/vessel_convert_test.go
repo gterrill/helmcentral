@@ -128,7 +128,7 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return item.SignalKSource
+		return tileSource(item)
 	}
 	if got := source(f.port); got != "propulsion.port" {
 		t.Errorf("port engine source = %q", got)
@@ -148,12 +148,12 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 	}
 	// A hand-typed hour meter that named the generator's runtime counter becomes its source.
 	gen, _ := f.store.GetEquipment(f.gen)
-	if gen.SignalKSource != "electrical.generator.3" || gen.HourMeterSource != "electrical.generator.3.runtime" || gen.Category != "mechanical" {
+	if tileSource(gen) != "electrical.generator.3" || gen.HourMeterSource != "electrical.generator.3.runtime" || gen.Category != "mechanical" {
 		t.Errorf("genset: %+v", gen)
 	}
 	// One no source covers is retired and said so.
 	spare, _ := f.store.GetEquipment(f.spare)
-	if spare.SignalKSource != "" || spare.Category != "general" {
+	if tileSource(spare) != "" || spare.Category != "general" {
 		t.Errorf("spare: %+v", spare)
 	}
 	var leftover int
@@ -219,7 +219,7 @@ func TestConvertLegacyVesselRunsOnce(t *testing.T) {
 	}
 
 	// The operator has since chosen the port alternator; a second start must not undo it.
-	alt, err := f.store.CreateEquipment(equipmentItem{Name: "Port alternator", SignalKSource: "electrical.alternator.2"})
+	alt, err := f.store.CreateEquipment(equipmentItem{Name: "Port alternator", Sources: oneSource("electrical.alternator.2")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestConvertLegacyVesselRunsOnce(t *testing.T) {
 func TestConvertLegacyVesselDoesNotStealASource(t *testing.T) {
 	f := newConvertFixture(t)
 	withTempAlarmRules(t)
-	if _, err := f.store.CreateEquipment(equipmentItem{Name: "Old port engine", SignalKSource: "propulsion.port"}); err != nil {
+	if _, err := f.store.CreateEquipment(equipmentItem{Name: "Old port engine", Sources: oneSource("propulsion.port")}); err != nil {
 		t.Fatal(err)
 	}
 	logs := captureLog(t)
@@ -256,7 +256,7 @@ func TestConvertLegacyVesselDoesNotStealASource(t *testing.T) {
 		t.Fatal(err)
 	}
 	port, _ := f.store.GetEquipment(f.port)
-	if port.SignalKSource != "" {
+	if tileSource(port) != "" {
 		t.Errorf("propulsion.port belongs to the other item: %+v", port)
 	}
 	if !strings.Contains(logs.String(), `propulsion.port already belongs to "Old port engine"`) {
@@ -380,7 +380,7 @@ func TestConvertLegacyVesselCreatesItemsForNamedSourcesWithNoItem(t *testing.T) 
 		t.Fatal(err)
 	}
 	// An item already owns the starter battery 4, so its name is not made into a second item.
-	owned, err := store.CreateEquipment(equipmentItem{Name: "Starboard start bank", SignalKSource: "electrical.batteries.4"})
+	owned, err := store.CreateEquipment(equipmentItem{Name: "Starboard start bank", Sources: oneSource("electrical.batteries.4")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,9 +401,9 @@ func TestConvertLegacyVesselCreatesItemsForNamedSourcesWithNoItem(t *testing.T) 
 	}
 	count := map[string]int{}
 	for _, it := range all {
-		if it.SignalKSource != "" {
-			bySource[it.SignalKSource] = it
-			count[it.SignalKSource]++
+		if tileSource(it) != "" {
+			bySource[tileSource(it)] = it
+			count[tileSource(it)]++
 		}
 	}
 	want := map[string]string{
@@ -425,8 +425,8 @@ func TestConvertLegacyVesselCreatesItemsForNamedSourcesWithNoItem(t *testing.T) 
 			t.Errorf("%s should have an item named %q, got %+v", source, name, it)
 			continue
 		}
-		if group, _, _ := parseSource(source); it.SourceKind != string(group) {
-			t.Errorf("%s: kind = %q, want %q", source, it.SourceKind, group)
+		if group, _, _ := parseSource(source); it.Sources[string(group)] != source {
+			t.Errorf("%s: sources = %v, want it keyed by %q", source, it.Sources, group)
 		}
 	}
 	if got := bySource["electrical.batteries.4"]; got.ID != owned.ID || count["electrical.batteries.4"] != 1 {

@@ -9,6 +9,7 @@ import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
+import { itemSource, sourcesOf, tileSource } from '@/lib/equipment-sources'
 import {
   OPTIONAL_ROLE_FIELDS,
   ROLE_NONE,
@@ -95,8 +96,9 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
     const byKind = new Map<string, EquipmentItem[]>()
     const known = new Set(items.map((i) => i.id))
     for (const item of [...items, ...madeItems.filter((m) => !known.has(m.id))]) {
-      if (item.source_kind === '') continue
-      byKind.set(item.source_kind, [...(byKind.get(item.source_kind) ?? []), item])
+      const held = tileSource(item)
+      if (held === null) continue
+      byKind.set(held.group, [...(byKind.get(held.group) ?? []), item])
     }
     for (const list of byKind.values()) list.sort((a, b) => a.name.localeCompare(b.name))
     return byKind
@@ -148,9 +150,9 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
         name: label,
         system: systemForKind(kind),
         profile_id: genericProfileForSourceGroup(kind),
-        signalk_source: value.slice(SOURCE_PREFIX.length),
+        sources: sourcesOf(value.slice(SOURCE_PREFIX.length)),
       })
-      setMadeItems((prev) => [...prev, { ...created, source_kind: kind }])
+      setMadeItems((prev) => [...prev, created])
       setRole({ [field]: created.id })
     } catch (err) {
       setErrors((prev) => ({ ...prev, [field]: err instanceof Error ? err.message : 'Could not create the item' }))
@@ -186,7 +188,7 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
           const otherAlternator = field === 'port_alternator' ? roles.starboard_alternator : field === 'starboard_alternator' ? roles.port_alternator : ''
           const error = errors[field]
           const chosenItem = options.find((item) => item.id === value)
-          const warning = chosenItem ? signatureWarning(discoveryRowFor(discovery, chosenItem.signalk_source)) : ''
+          const warning = chosenItem ? signatureWarning(discoveryRowFor(discovery, itemSource(chosenItem, kind))) : ''
           const empty = options.length === 0 && sources.length === 0 ? emptyLine(kind) : null
           return (
             <div key={field} className="grid min-w-0 gap-1.5">
@@ -202,7 +204,7 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
                 {OPTIONAL_ROLE_FIELDS.includes(field) && <option value={ROLE_NONE}>This boat has none</option>}
                 {options.map((item) => (
                   <option key={item.id} value={item.id} disabled={otherAlternator !== '' && item.id === otherAlternator}>
-                    {item.name} · {item.signalk_source}
+                    {item.name} · {itemSource(item, kind)}
                   </option>
                 ))}
                 {missing && <option value={value}>Item no longer assigned</option>}

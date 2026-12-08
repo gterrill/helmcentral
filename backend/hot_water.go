@@ -1527,7 +1527,7 @@ func putHotWaterSetupHandler(c echo.Context) error {
 	// unless an undo itself fails, which is logged.
 	var created *equipmentItem
 	if newSource != "" {
-		item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: heaterItemName, System: "electrical", ProfileID: genericProfileID(profileKindHeater), SignalKSource: newSource})
+		item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: heaterItemName, System: "electrical", ProfileID: genericProfileID(profileKindHeater), Sources: oneSource(newSource)})
 		if errors.Is(err, errAlarmRulesNotReloaded) {
 			// The item is saved; only the engine's copy of the rules is stale.
 			log.Printf("hot water: %v", err)

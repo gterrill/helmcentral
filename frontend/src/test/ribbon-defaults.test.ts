@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import { suggestRibbonLamps } from '@/lib/ribbon-defaults'
 import type { TileItem } from '@/lib/equipment-tiles'
+import type { SourceKind } from '@/lib/vessel-settings'
 
-const item = (id: string, name: string, source: string, kind: TileItem['source_kind']): TileItem => ({
-  id, name, signalk_source: source, source_kind: kind, profile_id: '',
+const item = (id: string, name: string, source: string, kind: SourceKind | ''): TileItem => ({
+  id, name, sources: source === '' ? {} : { [kind]: source }, profile_id: '',
 })
 
 const boat: TileItem[] = [

@@ -242,7 +242,7 @@ func TestReseedAfterAnItemSave_WakesTheTrainerOnlyWhenTheEnginesChange(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	port.SignalKSource = "propulsion.port"
+	port.Sources = oneSource("propulsion.port")
 	if _, err := store.UpdateEquipment(port.ID, port); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestReseedAfterAnItemSave_WakesTheTrainerOnlyWhenTheEnginesChange(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	stbd.SignalKSource = "propulsion.starboard"
+	stbd.Sources = oneSource("propulsion.starboard")
 	if _, err := store.UpdateEquipment(stbd.ID, stbd); err != nil {
 		t.Fatal(err)
 	}

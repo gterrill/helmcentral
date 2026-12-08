@@ -132,7 +132,7 @@ func TestRoleHotWaterHeaterTakesOnlyASwitchItem(t *testing.T) {
 
 func TestDeletingTheHeaterItemClearsTheRole(t *testing.T) {
 	s := newHWSetupRig(t)
-	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Hot water heater", SignalKSource: hwSwitchSource})
+	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestDeletingTheHeaterItemClearsTheRole(t *testing.T) {
 func TestLoadHotWaterWiringResolvesTheItemsSwitchState(t *testing.T) {
 	s := newHWSetupRig(t)
 	invalidateSourceItems()
-	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Hot water heater", SignalKSource: hwSwitchSource})
+	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestAnOldStoredRelayPathIsIgnoredAndLoggedOnce(t *testing.T) {
 
 func (s *hwSetupRig) heaterItem(source string) equipmentItem {
 	s.t.Helper()
-	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Hot water heater", SignalKSource: source})
+	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Hot water heater", Sources: oneSource(source)})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestSetupPutRefusesAnItemWhoseSwitchTakesNoCommands(t *testing.T) {
 
 func TestSetupPutRefusesAnItemThatIsNotASwitch(t *testing.T) {
 	s := newHWSetupRig(t)
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "House bank", SignalKSource: "electrical.batteries.1"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "House bank", Sources: oneSource("electrical.batteries.1")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,26 +310,26 @@ func TestEditingTheHeaterItemsSourceChecksTheNewSwitch(t *testing.T) {
 	s.seedRoles(vesselRoles{HotWaterHeater: item.ID})
 
 	s.relayAnswer = func(string) (bool, error) { return false, nil }
-	code, body := putItem(t, item.ID, `{"name":"Hot water heater","signalk_source":"`+hwSwitchSource2+`"}`)
-	if code != http.StatusBadRequest || !strings.Contains(body, "signalk_source") || !strings.Contains(body, "doesn't accept commands") {
+	code, body := putItem(t, item.ID, `{"name":"Hot water heater","sources":{"switch":"`+hwSwitchSource2+`"}}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "sources") || !strings.Contains(body, "doesn't accept commands") {
 		t.Fatalf("a switch that takes no commands: %d %s", code, body)
 	}
 	got, _ := globalDocumentStore.GetEquipment(item.ID)
-	if got.SignalKSource != hwSwitchSource {
-		t.Fatalf("a refused save changed the source to %q", got.SignalKSource)
+	if tileSource(got) != hwSwitchSource {
+		t.Fatalf("a refused save changed the source to %q", tileSource(got))
 	}
 
 	s.relayAnswer = func(string) (bool, error) { return false, errors.New("SignalK is not answering") }
-	if code, body = putItem(t, item.ID, `{"name":"Hot water heater","signalk_source":"`+hwSwitchSource2+`"}`); code != http.StatusBadGateway {
+	if code, body = putItem(t, item.ID, `{"name":"Hot water heater","sources":{"switch":"`+hwSwitchSource2+`"}}`); code != http.StatusBadGateway {
 		t.Fatalf("SignalK can't be asked: %d %s", code, body)
 	}
 
 	s.relayAnswer = func(string) (bool, error) { return true, nil }
-	if code, body = putItem(t, item.ID, `{"name":"Hot water heater","signalk_source":"`+hwSwitchSource2+`"}`); code != http.StatusOK {
+	if code, body = putItem(t, item.ID, `{"name":"Hot water heater","sources":{"switch":"`+hwSwitchSource2+`"}}`); code != http.StatusOK {
 		t.Fatalf("a switch that takes commands: %d %s", code, body)
 	}
-	if got, _ = globalDocumentStore.GetEquipment(item.ID); got.SignalKSource != hwSwitchSource2 {
-		t.Fatalf("source = %q", got.SignalKSource)
+	if got, _ = globalDocumentStore.GetEquipment(item.ID); tileSource(got) != hwSwitchSource2 {
+		t.Fatalf("source = %q", tileSource(got))
 	}
 }
 
@@ -338,7 +338,7 @@ func TestSavingTheHeaterItemWithTheSameSourceDoesNotAskSignalK(t *testing.T) {
 	item := s.heaterItem(hwSwitchSource)
 	s.seedRoles(vesselRoles{HotWaterHeater: item.ID})
 	s.relayAnswer = func(string) (bool, error) { return false, errors.New("SignalK is down") }
-	if code, body := putItem(t, item.ID, `{"name":"Immersion heater","signalk_source":"`+hwSwitchSource+`"}`); code != http.StatusOK {
+	if code, body := putItem(t, item.ID, `{"name":"Immersion heater","sources":{"switch":"`+hwSwitchSource+`"}}`); code != http.StatusOK {
 		t.Fatalf("a rename with SignalK down: %d %s", code, body)
 	}
 	if len(s.relayChecks) != 0 {
@@ -352,7 +352,7 @@ func TestAnItemThatIsNotTheHeaterIsNotChecked(t *testing.T) {
 	other := s.heaterItem(hwSwitchSource2)
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
 	s.relayAnswer = func(string) (bool, error) { return false, nil }
-	if code, body := putItem(t, other.ID, `{"name":"Other","signalk_source":"electrical.switches.venus-0"}`); code != http.StatusOK {
+	if code, body := putItem(t, other.ID, `{"name":"Other","sources":{"switch":"electrical.switches.venus-0"}}`); code != http.StatusOK {
 		t.Fatalf("another switch item: %d %s", code, body)
 	}
 	if len(s.relayChecks) != 0 {
@@ -364,11 +364,11 @@ func TestTheHeaterItemCannotBeGivenASourceThatIsNotASwitch(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
 	s.seedRoles(vesselRoles{HotWaterHeater: item.ID})
-	code, body := putItem(t, item.ID, `{"name":"Hot water heater","signalk_source":"electrical.batteries.4"}`)
-	if code != http.StatusBadRequest || !strings.Contains(body, "signalk_source") || !strings.Contains(body, "hot water heater") {
+	code, body := putItem(t, item.ID, `{"name":"Hot water heater","sources":{"battery":"electrical.batteries.4"}}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "sources") || !strings.Contains(body, "hot water heater") {
 		t.Fatalf("heater item moved to a battery: %d %s", code, body)
 	}
-	code, body = putItem(t, item.ID, `{"name":"Hot water heater","signalk_source":""}`)
+	code, body = putItem(t, item.ID, `{"name":"Hot water heater","sources":{}}`)
 	if code != http.StatusBadRequest {
 		t.Fatalf("heater item left with no source: %d %s", code, body)
 	}
@@ -383,23 +383,23 @@ func TestASwapOntoTheHeaterItemChecksTheSwitchItGets(t *testing.T) {
 	// The heater item takes the other item's switch: a swap, so the other item
 	// gets the heater's old one.
 	s.relayAnswer = func(path string) (bool, error) { return path != hwSwitchSource2+".state", nil }
-	body := `{"name":"Hot water heater","signalk_source":"` + hwSwitchSource2 + `","take_source_from":"` + other.ID + `","take_source_mode":"swap"}`
+	body := `{"name":"Hot water heater","sources":{"switch":"` + hwSwitchSource2 + `"},"take_source_from":"` + other.ID + `","take_source_mode":"swap"}`
 	code, out := putItem(t, heater.ID, body)
 	if code != http.StatusBadRequest || !strings.Contains(out, "doesn't accept commands") {
 		t.Fatalf("a swap onto a switch that takes no commands: %d %s", code, out)
 	}
-	if got, _ := globalDocumentStore.GetEquipment(other.ID); got.SignalKSource != hwSwitchSource2 {
-		t.Fatalf("a refused swap moved the other item: %q", got.SignalKSource)
+	if got, _ := globalDocumentStore.GetEquipment(other.ID); tileSource(got) != hwSwitchSource2 {
+		t.Fatalf("a refused swap moved the other item: %q", tileSource(got))
 	}
 
 	// The other item takes the heater's switch: the heater item gets the other's.
-	body = `{"name":"Other","signalk_source":"` + hwSwitchSource + `","take_source_from":"` + heater.ID + `","take_source_mode":"swap"}`
+	body = `{"name":"Other","sources":{"switch":"` + hwSwitchSource + `"},"take_source_from":"` + heater.ID + `","take_source_mode":"swap"}`
 	code, out = putItem(t, other.ID, body)
 	if code != http.StatusBadRequest || !strings.Contains(out, "doesn't accept commands") {
 		t.Fatalf("a swap that hands the heater a switch that takes no commands: %d %s", code, out)
 	}
-	if got, _ := globalDocumentStore.GetEquipment(heater.ID); got.SignalKSource != hwSwitchSource {
-		t.Fatalf("a refused swap moved the heater item: %q", got.SignalKSource)
+	if got, _ := globalDocumentStore.GetEquipment(heater.ID); tileSource(got) != hwSwitchSource {
+		t.Fatalf("a refused swap moved the heater item: %q", tileSource(got))
 	}
 
 	s.relayAnswer = func(string) (bool, error) { return true, nil }
@@ -417,13 +417,13 @@ func TestAMoveThatTakesTheHeaterItemsSwitchAwayIsRefused(t *testing.T) {
 	}
 	invalidateSourceItems()
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
-	body := `{"name":"Spare","signalk_source":"` + hwSwitchSource + `","take_source_from":"` + heater.ID + `","take_source_mode":"move"}`
+	body := `{"name":"Spare","sources":{"switch":"` + hwSwitchSource + `"},"take_source_from":"` + heater.ID + `","take_source_mode":"move"}`
 	code, out := putItem(t, spare.ID, body)
 	if code != http.StatusBadRequest || !strings.Contains(out, "hot water heater") {
 		t.Fatalf("a move off the heater item: %d %s", code, out)
 	}
-	if got, _ := globalDocumentStore.GetEquipment(heater.ID); got.SignalKSource != hwSwitchSource {
-		t.Fatalf("a refused move took the switch: %q", got.SignalKSource)
+	if got, _ := globalDocumentStore.GetEquipment(heater.ID); tileSource(got) != hwSwitchSource {
+		t.Fatalf("a refused move took the switch: %q", tileSource(got))
 	}
 }
 

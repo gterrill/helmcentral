@@ -156,11 +156,11 @@ func TestUpdateSettingsSavesAndRejectsAlternatorRoles(t *testing.T) {
 	t.Setenv("SETTINGS_FILE", settingsPath)
 	withTempAlarmRules(t)
 	store := vesselFixtureStore(t)
-	port, err := store.CreateEquipment(equipmentItem{Name: "Port alternator", SignalKSource: "electrical.alternator.2"})
+	port, err := store.CreateEquipment(equipmentItem{Name: "Port alternator", Sources: oneSource("electrical.alternator.2")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stbd, err := store.CreateEquipment(equipmentItem{Name: "Starboard alternator", SignalKSource: "electrical.alternator.12"})
+	stbd, err := store.CreateEquipment(equipmentItem{Name: "Starboard alternator", Sources: oneSource("electrical.alternator.12")})
 	if err != nil {
 		t.Fatal(err)
 	}

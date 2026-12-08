@@ -460,7 +460,7 @@ func TestAlarmRule_MateIsRefusedAPathRoleAndAPath(t *testing.T) {
 func TestAlarmRule_MateCreatesAnItemRuleAndTheListShowsItsItem(t *testing.T) {
 	env := alarmProposalEnv(t)
 	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
-	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	invalidateSourceItems()
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
 		"label":"Fuel low","item_id":%q,"reading":"currentLevel","op":"below","value":20,"state":"warn","dwell_seconds":30}}]}`, tank.ID))
@@ -492,7 +492,7 @@ func TestAlarmRule_MateReleasesRulesWhenItRemovesAnItem(t *testing.T) {
 	env := alarmProposalEnv(t)
 	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
 	rule := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: "tanks.fuel.2.currentLevel", Label: "Fuel low", Op: alarmOpBelow, Value: 0.2, DwellSeconds: 30, State: alarmStateWarn})
-	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	invalidateSourceItems()
 	if err := refreshAlarmRules(env.docs); err != nil {
 		t.Fatal(err)

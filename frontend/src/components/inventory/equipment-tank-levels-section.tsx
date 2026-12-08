@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { EquipmentInput } from '@/hooks/use-inventory'
 import { useTankLevelDefaults } from '@/hooks/use-tank-levels'
+import { itemSource } from '@/lib/equipment-sources'
 import { isLowBadKind, tankKindOfSource, tankLevelsError } from '@/lib/tank-levels'
 
 interface EquipmentTankLevelsSectionProps {
@@ -36,7 +37,7 @@ const asText = (value: number): string => (value === 0 ? '' : String(value))
  * alarms.
  */
 export function EquipmentTankLevelsSection({ draft, setDraft, canWrite }: EquipmentTankLevelsSectionProps) {
-  const kind = tankKindOfSource(draft.signalk_source)
+  const kind = tankKindOfSource(itemSource(draft, 'tank'))
   const { defaults } = useTankLevelDefaults()
   const [warnText, setWarnText] = useState(asText(draft.tank_warn_percent))
   const [alarmText, setAlarmText] = useState(asText(draft.tank_alarm_percent))

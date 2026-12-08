@@ -156,7 +156,7 @@ func TestGetVesselDiscoveryHandler(t *testing.T) {
 	settingsPath := filepath.Join(t.TempDir(), "settings.yaml")
 	t.Setenv("SETTINGS_FILE", settingsPath)
 	store := vesselFixtureStore(t)
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"}); err != nil {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")}); err != nil {
 		t.Fatal(err)
 	}
 

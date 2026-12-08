@@ -1,4 +1,6 @@
+import { tileSource } from '@/lib/equipment-sources'
 import type { TileItem } from '@/lib/equipment-tiles'
+import type { SourceKind } from '@/lib/vessel-settings'
 
 import { LAMP_LABEL_MAX_LENGTH, LAMP_STRIP_MAX_LAMPS, type LampConfig } from './dashboard-widgets'
 
@@ -12,7 +14,7 @@ import { LAMP_LABEL_MAX_LENGTH, LAMP_STRIP_MAX_LAMPS, type LampConfig } from './
  * read.
  */
 interface RibbonKind {
-  kind: TileItem['source_kind']
+  kind: SourceKind
   /** The reading under the item's source that is non-zero while it runs. */
   suffix: string
   group: string
@@ -33,7 +35,7 @@ const RIBBON_KINDS: RibbonKind[] = [
 ]
 
 /** The readings a lamp can watch for each kind of equipment, offered in the lamp form. */
-export const LAMP_READINGS: Partial<Record<NonNullable<TileItem['source_kind']>, string[]>> = Object.fromEntries(
+export const LAMP_READINGS: Partial<Record<SourceKind, string[]>> = Object.fromEntries(
   RIBBON_KINDS.map((k) => [k.kind, [k.suffix]]),
 )
 
@@ -53,7 +55,7 @@ export function suggestRibbonLamps(items: readonly TileItem[]): LampConfig[] {
   const lamps: LampConfig[] = []
   for (const entry of RIBBON_KINDS) {
     const matching = items
-      .filter((item) => item.source_kind === entry.kind && item.signalk_source !== '')
+      .filter((item) => tileSource(item)?.group === entry.kind)
       .sort((a, b) => sideRank(a.name) - sideRank(b.name) || a.name.localeCompare(b.name))
     for (const item of matching) {
       lamps.push({

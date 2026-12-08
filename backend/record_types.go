@@ -47,6 +47,9 @@ const (
 	// layer checks only that each entry is an object; the type's own command
 	// checks the keys and the values.
 	kindObjectList fieldKind = "object_list"
+	// kindObject is one object of text values keyed by name, such as an
+	// equipment item's sources. Only a read-only field has it so far.
+	kindObject fieldKind = "object"
 )
 
 // recordField is one registered field.

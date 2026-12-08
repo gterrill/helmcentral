@@ -15,7 +15,7 @@ func houseBankRuleFixture(t *testing.T) (bankID string, rule alarmRule) {
 	t.Setenv("SETTINGS_FILE", settingsPath)
 	withTempAlarmRules(t)
 	withTestDocumentStore(t)
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Lithium bank", SignalKSource: "electrical.batteries.512"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Lithium bank", Sources: oneSource("electrical.batteries.512")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func houseBankRuleFixture(t *testing.T) (bankID string, rule alarmRule) {
 func TestClearingTheHouseBankSourceThroughTheHandlerEmptiesTheRulePath(t *testing.T) {
 	bankID, rule := houseBankRuleFixture(t)
 
-	body := `{"name":"Lithium bank","signalk_source":""}`
+	body := `{"name":"Lithium bank","sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+bankID, body, bankID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestClearingTheHouseBankSourceThroughTheHandlerEmptiesTheRulePath(t *testin
 func TestMovingTheHouseBankSourceThroughTheHandlerMovesTheRule(t *testing.T) {
 	bankID, rule := houseBankRuleFixture(t)
 
-	body := `{"name":"Lithium bank","signalk_source":"electrical.batteries.9"}`
+	body := `{"name":"Lithium bank","sources":{"battery":"electrical.batteries.9"}}`
 	c, _ := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+bankID, body, bankID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)

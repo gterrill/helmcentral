@@ -91,7 +91,7 @@ func TestUpdateSettingsSavesAndRejectsElectricalRoles(t *testing.T) {
 	withTempAlarmRules(t)
 	store := vesselFixtureStore(t)
 	mk := func(name, source string) string {
-		item, err := store.CreateEquipment(equipmentItem{Name: name, SignalKSource: source})
+		item, err := store.CreateEquipment(equipmentItem{Name: name, Sources: oneSource(source)})
 		if err != nil {
 			t.Fatal(err)
 		}

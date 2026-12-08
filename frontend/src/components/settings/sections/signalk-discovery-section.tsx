@@ -19,6 +19,7 @@ import { markChargerInput, useVesselDiscovery } from '@/hooks/use-vessel-discove
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
+import { itemSource, sourcesOf } from '@/lib/equipment-sources'
 import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
 import {
   DISCOVERY_KINDS,
@@ -65,10 +66,10 @@ export function SignalKDiscoverySection() {
         mappable: true,
         signature_label: '',
         rows: items
-          .filter((item) => item.signalk_source !== '' && item.source_kind === kind)
+          .filter((item) => itemSource(item, kind) !== '')
           .map((item): DiscoveryRow => ({
-            source: item.signalk_source,
-            instance: item.signalk_source.split('.').slice(1).join('.'),
+            source: itemSource(item, kind),
+            instance: itemSource(item, kind).split('.').slice(1).join('.'),
             bus_name: '',
             charger_input: false,
             charger_input_mark: 'none',
@@ -186,7 +187,7 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
 
   const assign = () => run(async () => {
     const item = await fetchEquipment(pickedId)
-    await updateEquipment(item.id, { ...toEquipmentInput(item), signalk_source: row.source })
+    await updateEquipment(item.id, { ...toEquipmentInput(item), sources: sourcesOf(row.source) })
   })
 
   const create = () => run(() => createEquipment({
@@ -196,7 +197,7 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
     // The server never fills a profile in from the source: the new item is
     // sent on the generic profile of what the row reports.
     profile_id: genericProfileForSourceGroup(kind),
-    signalk_source: row.source,
+    sources: sourcesOf(row.source),
   }))
 
   const openItem = () => {

@@ -30,7 +30,7 @@ func TestFreshStoreSeedsTheVesselRowOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a fresh store must hold the Vessel: %v", err)
 	}
-	if got.Name != "Vessel" || got.ProfileID != "generic.vessel" || got.SignalKSource != "" || got.System != "other" || got.Status != "deployed" {
+	if got.Name != "Vessel" || got.ProfileID != "generic.vessel" || tileSource(got) != "" || got.System != "other" || got.Status != "deployed" {
 		t.Fatalf("seeded row: %+v", got)
 	}
 	// A rename survives a reopen, and the row is not duplicated.
@@ -103,24 +103,24 @@ func TestMateCannotDeleteTheVesselAndItsRulesStay(t *testing.T) {
 func TestTheVesselOwnsNoSource(t *testing.T) {
 	ds := withProfilesAndStore(t)
 	v, _ := ds.GetEquipment(alarmVesselItemID)
-	v.SignalKSource = "tanks.fuel.2"
+	v.Sources = oneSource("tanks.fuel.2")
 	if _, err := ds.UpdateEquipment(alarmVesselItemID, v); err == nil {
 		t.Fatal("the store must refuse a source on the Vessel")
 	}
-	body := `{"name":"Vessel","profile_id":"generic.vessel","signalk_source":"tanks.fuel.2"}`
+	body := `{"name":"Vessel","profile_id":"generic.vessel","sources":{"tank":"tanks.fuel.2"}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/vessel", body, alarmVesselItemID)
 	_ = updateEquipmentHandler(c)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("PUT with a source: %d %s", rec.Code, rec.Body.String())
 	}
 
-	tank, err := ds.CreateEquipment(equipmentItem{Name: "Fuel", SignalKSource: "tanks.fuel.2"})
+	tank, err := ds.CreateEquipment(equipmentItem{Name: "Fuel", Sources: oneSource("tanks.fuel.2")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Vessel as taker.
 	v, _ = ds.GetEquipment(alarmVesselItemID)
-	v.SignalKSource = "tanks.fuel.2"
+	v.Sources = oneSource("tanks.fuel.2")
 	if _, err := ds.UpdateEquipmentTakingSource(alarmVesselItemID, v, tank.ID, "move"); err == nil {
 		t.Error("the Vessel must not take a source")
 	}
@@ -129,12 +129,12 @@ func TestTheVesselOwnsNoSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other.SignalKSource = "tanks.fuel.2"
+	other.Sources = oneSource("tanks.fuel.2")
 	if _, err := ds.UpdateEquipmentTakingSource(other.ID, other, alarmVesselItemID, "move"); err == nil {
 		t.Error("the Vessel must not give a source")
 	}
-	if got, _ := ds.GetEquipment(tank.ID); got.SignalKSource != "tanks.fuel.2" {
-		t.Errorf("the tank keeps its source, got %q", got.SignalKSource)
+	if got, _ := ds.GetEquipment(tank.ID); tileSource(got) != "tanks.fuel.2" {
+		t.Errorf("the tank keeps its source, got %q", tileSource(got))
 	}
 }
 
@@ -270,7 +270,7 @@ func TestTheVesselStaysDeployedAndOutOfBins(t *testing.T) {
 		t.Errorf("a zone is allowed: %v", err)
 	}
 
-	body := `{"name":"Vessel","profile_id":"generic.vessel","status":"stored"}`
+	body := `{"name":"Vessel","profile_id":"generic.vessel","status":"stored","sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/vessel", body, alarmVesselItemID)
 	_ = updateEquipmentHandler(c)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "deployed") {

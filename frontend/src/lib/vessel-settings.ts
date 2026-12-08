@@ -65,7 +65,7 @@ export const emptyVesselRoles: VesselRoles = {
   solar_items_to_watch: [],
 }
 
-/** The kinds of source an item can own; also the `source_kind` an item reports. */
+/** The kinds of source an item can own; also the group an item's `sources` are keyed by. */
 export type SourceKind = 'engine' | 'battery' | 'alternator' | 'solar' | 'tank' | 'generator' | 'charger' | 'inverter' | 'switch'
 
 export const SOURCE_KINDS: readonly SourceKind[] = ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator', 'charger', 'inverter', 'switch']

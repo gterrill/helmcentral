@@ -260,7 +260,7 @@ func TestDiscoveryHandlerOffersLoggedEngines(t *testing.T) {
 	t.Cleanup(func() { globalSignalKSnapshot, currentSourceRecord = prevSnapshot, prevLoad })
 	t.Setenv("SETTINGS_FILE", filepath.Join(t.TempDir(), "settings.yaml"))
 	store := vesselFixtureStore(t)
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Cummins QSB 6.7", SignalKSource: "propulsion.0"}); err != nil {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Cummins QSB 6.7", Sources: oneSource("propulsion.0")}); err != nil {
 		t.Fatal(err)
 	}
 

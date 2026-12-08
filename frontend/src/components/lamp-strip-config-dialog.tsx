@@ -24,6 +24,7 @@ import {
   type DashboardLayoutItem,
   type LampStripWidgetConfig,
 } from '@/lib/dashboard-widgets'
+import { tileSource } from '@/lib/equipment-sources'
 import { identifierInputProps } from '@/lib/identifier-input'
 import { LAMP_ICON_NAMES } from '@/lib/lamp-icons'
 import { LAMP_READINGS, suggestRibbonLamps } from '@/lib/ribbon-defaults'
@@ -65,15 +66,16 @@ export function LampStripConfigDialog({ widget, onCancel, onSave, onRemove }: La
   const { paths } = useSignalKPaths(widget !== null)
   const { saving, error: saveError, run } = useTileSave(widget?.id)
   const ctx = useEquipmentTileContext(widget !== null)
-  const mappedItems = ctx.items.filter((i) => i.signalk_source !== '')
+  const mappedItems = ctx.items.filter((i) => tileSource(i) !== null)
   // The readings a lamp for an item can watch: the signal a lamp of that kind
   // usually watches, plus whatever the boat reports under the item's source,
   // plus the one already chosen so the field never goes blank.
   const lampReadings = (itemId: string | undefined, current = ''): string[] => {
     const picked = mappedItems.find((i) => i.id === itemId)
     if (!picked) return []
-    const reported = liveReadings(picked.signalk_source, paths.map((p) => p.path))
-    const known = picked.source_kind ? (LAMP_READINGS[picked.source_kind] ?? []) : []
+    const held = tileSource(picked)
+    const reported = liveReadings(held?.source ?? '', paths.map((p) => p.path))
+    const known = held ? (LAMP_READINGS[held.group] ?? []) : []
     return [...new Set([...known, ...reported, ...(current ? [current] : [])])].sort()
   }
   const [config, setConfig] = useState<LampStripWidgetConfig>(() => defaultStripConfig(widget?.id ?? ''))
@@ -198,7 +200,8 @@ export function LampStripConfigDialog({ widget, onCancel, onSave, onRemove }: La
                         value={lamp.equipmentId}
                         onChange={(e) => {
                           const picked = mappedItems.find((i) => i.id === e.target.value)
-                          const reading = picked?.source_kind ? LAMP_READINGS[picked.source_kind]?.[0] : undefined
+                          const pickedGroup = picked ? tileSource(picked)?.group : undefined
+                          const reading = pickedGroup ? LAMP_READINGS[pickedGroup]?.[0] : undefined
                           setLamp(index, {
                             equipmentId: e.target.value,
                             ...(lamp.suffix ? {} : { suffix: reading ?? '' }),

@@ -64,11 +64,13 @@ type equipmentRequest struct {
 	BinID            *string `json:"bin_id"`
 	LocationDetail   string  `json:"location_detail"`
 	InstallDate      string  `json:"install_date"`
-	// SignalKSource is the one SignalK node the item owns; the bank figures
-	// apply to a battery item. validateEquipmentSource (the store) checks them.
-	SignalKSource string `json:"signalk_source"`
+	// Sources are the SignalK nodes the item owns, keyed by source group; the
+	// bank figures apply to a battery item. A nil map is a request that left
+	// the field out: a create reads it as none, an update refuses it.
+	// validateEquipmentSource (the store) checks them.
+	Sources map[string]string `json:"sources"`
 	// TakeSourceFrom, on an update only, is the id of the item that owns
-	// SignalKSource now and is to give it up: a swap, or a move when this item
+	// the source in Sources now and is to give it up: a swap, or a move when this item
 	// has no source of the same kind to hand back.
 	TakeSourceFrom string `json:"take_source_from"`
 	// TakeSourceMode is what the page told the operator would happen, "swap"
@@ -190,6 +192,11 @@ func validateEquipmentInput(req equipmentRequest, existingProfileID string) (equ
 		return equipmentItem{}, &inventoryValidationError{Field: "required_quantity", Message: "required_quantity cannot be negative"}
 	}
 
+	source, err := singleSource(req.Sources)
+	if err != nil {
+		return equipmentItem{}, &inventoryValidationError{Field: "sources", Message: err.Error()}
+	}
+
 	return equipmentItem{
 		Name:             name,
 		Category:         req.Category,
@@ -205,7 +212,7 @@ func validateEquipmentInput(req equipmentRequest, existingProfileID string) (equ
 		BinID:            trimStringPtr(req.BinID),
 		LocationDetail:   strings.TrimSpace(req.LocationDetail),
 		InstallDate:      installDate,
-		SignalKSource:    strings.TrimSpace(req.SignalKSource),
+		Sources:          oneSource(source),
 		CapacityAh:       req.CapacityAh,
 		Cells:            req.Cells,
 		WarnVoltage:      req.WarnVoltage,
@@ -445,6 +452,12 @@ func updateEquipmentHandler(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid body"})
 	}
 
+	// An update replaces the whole record, so a body with no sources would
+	// clear them without saying so: say which field is missing instead.
+	if req.Sources == nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"field": "sources", "message": `sources is required on an update; send {} to give the item none`})
+	}
+
 	existing, err := globalDocumentStore.GetEquipment(c.Param("id"))
 	if err != nil {
 		return writeDocumentError(c, err)
@@ -457,22 +470,23 @@ func updateEquipmentHandler(c echo.Context) error {
 
 	// The item that is the hot water heater's switch keeps a switch that takes
 	// commands, whichever way its source changes (ADR 0311).
-	changes := []itemSourceChange{{ID: existing.ID, OldSource: existing.SignalKSource, NewSource: item.SignalKSource}}
+	existingSource, newSource := tileSource(existing), tileSource(item)
+	changes := []itemSourceChange{{ID: existing.ID, OldSource: existingSource, NewSource: newSource}}
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
 		if owner, err := globalDocumentStore.GetEquipment(from); err == nil {
 			// A swap hands the owner this item's old source; a move leaves it none.
 			handedOver := ""
-			oldGroup, _, _ := parseSource(strings.TrimSpace(existing.SignalKSource))
-			newGroup, _, _ := parseSource(strings.TrimSpace(item.SignalKSource))
-			if strings.TrimSpace(existing.SignalKSource) != "" && oldGroup == newGroup {
-				handedOver = existing.SignalKSource
+			oldGroup, _, _ := parseSource(existingSource)
+			newGroup, _, _ := parseSource(newSource)
+			if existingSource != "" && oldGroup == newGroup {
+				handedOver = existingSource
 			}
-			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: owner.SignalKSource, NewSource: handedOver})
+			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: tileSource(owner), NewSource: handedOver})
 		}
 	}
 	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
 	if refusal := heaterItemSaveCheck(settingsPath, callerIsAdmin(c, settingsPath), changes); refusal != nil {
-		return c.JSON(refusal.Status, map[string]string{"field": "signalk_source", "message": refusal.Message})
+		return c.JSON(refusal.Status, map[string]string{"field": "sources", "message": refusal.Message})
 	}
 
 	var updated equipmentItem

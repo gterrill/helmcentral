@@ -227,7 +227,7 @@ func convertLegacyVessel(settingsPath string, store *documentStore) error {
 					return
 				}
 				created, err := createEquipmentTx(tx, now, equipmentItem{
-					Name: name, System: sourceSystem(group), Quantity: 1, SignalKSource: source,
+					Name: name, System: sourceSystem(group), Quantity: 1, Sources: oneSource(source),
 				})
 				if err != nil {
 					note("%s %q (%s): could not create an equipment item: %v", what, name, source, err)

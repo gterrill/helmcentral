@@ -28,7 +28,7 @@ func setUpDependants(t *testing.T) dependantsFixture {
 	f.engineID = newTileItem(t, "Port engine", "propulsion.port", "yanmar-4jh")
 	f.starboardID = newTileItem(t, "Starboard engine", "propulsion.starboard", "yanmar-4jh")
 	f.tankID = newTileItem(t, "Fuel port", "tanks.fuel.0", "")
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Lithium bank", SignalKSource: "electrical.batteries.512"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Lithium bank", Sources: oneSource("electrical.batteries.512")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestEquipmentDependantsListTheHouseBankRoleAndItsRules(t *testing.T) {
 func TestEquipmentDependantsStillListRoleRulesForAnUnmappedBank(t *testing.T) {
 	f := setUpDependants(t)
 	bank, _ := globalDocumentStore.GetEquipment(f.bankID)
-	bank.SignalKSource = ""
+	bank.Sources = oneSource("")
 	if _, err := globalDocumentStore.UpdateEquipment(f.bankID, bank); err != nil {
 		t.Fatal(err)
 	}
@@ -382,13 +382,13 @@ func TestEquipmentDependantsListRulesByItemIDAndNameOrphansBeforeADelete(t *test
 
 	// Once the tank has no source its rule watches nothing, and still names it.
 	tank, _ := globalDocumentStore.GetEquipment(f.tankID)
-	tank.SignalKSource = ""
+	tank.Sources = oneSource("")
 	// The rules are released on a group change, so a move is what leaves them: take the source away through another item.
 	spare, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Spare"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	spare.SignalKSource = "tanks.fuel.0"
+	spare.Sources = oneSource("tanks.fuel.0")
 	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(spare.ID, spare, f.tankID, "move"); err != nil {
 		t.Fatal(err)
 	}

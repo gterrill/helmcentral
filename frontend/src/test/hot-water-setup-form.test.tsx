@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HotWaterSetupForm } from '@/components/hot-water-setup-form'
 import { toSetupDraft, type HotWaterSetup, type HotWaterSetupDraft, type HotWaterSetupView } from '@/lib/hot-water'
 
-const kindItem = (kind: string) => (id: string, name: string, source: string) => ({ id, name, signalk_source: source, source_kind: kind })
+const kindItem = (kind: string) => (id: string, name: string, source: string) => ({ id, name, sources: source === '' ? {} : { [kind]: source } })
 const switchItem = kindItem('switch')
 const solarItem = kindItem('solar')
 
@@ -195,7 +195,7 @@ describe('Hot water setup form: the solar chargers', () => {
   })
 
   it('keeps a saved item that has no solar source listed by its name, so it can be unticked', () => {
-    equipment = [roof, { id: 'item-bare', name: 'Spare MPPT', signalk_source: '', source_kind: '' }]
+    equipment = [roof, { id: 'item-bare', name: 'Spare MPPT', sources: {} }]
     render(<Harness setup={{ ...base, solar_items_to_watch: ['item-bare'] }} />)
     const bare = screen.getByRole('checkbox', { name: 'Spare MPPT · no solar charger source' })
     expect(bare).toBeChecked()

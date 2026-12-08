@@ -469,7 +469,7 @@ func TestDocumentStore_CreateEquipmentRequiresName(t *testing.T) {
 // (old clients and bin quick-add still send one).
 func TestDocumentStore_CreateEquipmentDerivesCategoryFromHourMeter(t *testing.T) {
 	store := newTestDocumentStore(t)
-	with, err := store.CreateEquipment(equipmentItem{Name: "Genset", Category: "general", SignalKSource: "electrical.generator.0"})
+	with, err := store.CreateEquipment(equipmentItem{Name: "Genset", Category: "general", Sources: oneSource("electrical.generator.0")})
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
@@ -483,7 +483,7 @@ func TestDocumentStore_CreateEquipmentDerivesCategoryFromHourMeter(t *testing.T)
 	if without.Category != "general" {
 		t.Fatalf("no hour meter: expected general, got %q", without.Category)
 	}
-	blank, err := store.CreateEquipment(equipmentItem{Name: "Blank", Category: "mechanical", SignalKSource: "   "})
+	blank, err := store.CreateEquipment(equipmentItem{Name: "Blank", Category: "mechanical", Sources: oneSource("   ")})
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
@@ -509,7 +509,7 @@ func TestDocumentStore_UpdateEquipmentRederivesCategoryFromHourMeter(t *testing.
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
-	item.SignalKSource = "electrical.generator.0"
+	item.Sources = oneSource("electrical.generator.0")
 	item.Category = "general" // client says general; the meter wins
 	updated, err := store.UpdateEquipment(item.ID, item)
 	if err != nil {
@@ -518,7 +518,7 @@ func TestDocumentStore_UpdateEquipmentRederivesCategoryFromHourMeter(t *testing.
 	if updated.Category != "mechanical" {
 		t.Fatalf("meter added: expected mechanical, got %q", updated.Category)
 	}
-	updated.SignalKSource = ""
+	updated.Sources = oneSource("")
 	updated.Category = "mechanical"
 	cleared, err := store.UpdateEquipment(item.ID, updated)
 	if err != nil {
@@ -721,7 +721,7 @@ func TestDocumentStore_ListEquipmentFiltersByCategorySystemStatusZoneAndQuery(t 
 	}
 	generator, err := store.CreateEquipment(equipmentItem{
 		Name: "Generator", System: "electrical", Status: "deployed",
-		ZoneID: &zone.ID, Aliases: []string{"genset"}, SignalKSource: "electrical.generator.0",
+		ZoneID: &zone.ID, Aliases: []string{"genset"}, Sources: oneSource("electrical.generator.0"),
 	})
 	if err != nil {
 		t.Fatalf("CreateEquipment (generator): %v", err)

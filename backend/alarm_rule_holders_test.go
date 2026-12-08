@@ -77,7 +77,7 @@ func TestDeletingAnItemWithNoSourceDeletesItsRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	taker.SignalKSource = "tanks.fuel.2"
+	taker.Sources = oneSource("tanks.fuel.2")
 	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(taker.ID, taker, giver, "move"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestARePointWithinTheGroupKeepsTheRules(t *testing.T) {
 	tank := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 
 	item, _ := globalDocumentStore.GetEquipment(tank)
-	item.SignalKSource = "tanks.fuel.7"
+	item.Sources = oneSource("tanks.fuel.7")
 	if _, err := globalDocumentStore.UpdateEquipment(tank, item); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestAChangeOfGroupReleasesTheRulesToTheVessel(t *testing.T) {
 	tank := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 
 	item, _ := globalDocumentStore.GetEquipment(tank)
-	item.SignalKSource = "electrical.batteries.5"
+	item.Sources = oneSource("electrical.batteries.5")
 	if _, err := globalDocumentStore.UpdateEquipment(tank, item); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestClearingAnItemsSourceReleasesItsRules(t *testing.T) {
 	rule := vesselRuleOn(t, "tanks.fuel.2.currentLevel")
 	tank := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 	item, _ := globalDocumentStore.GetEquipment(tank)
-	item.SignalKSource = ""
+	item.Sources = oneSource("")
 	if _, err := globalDocumentStore.UpdateEquipment(tank, item); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestAnUpdateClaimsTheNewSourcesRules(t *testing.T) {
 	rule := vesselRuleOn(t, "tanks.fuel.7.currentLevel")
 	tank := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 	item, _ := globalDocumentStore.GetEquipment(tank)
-	item.SignalKSource = "tanks.fuel.7"
+	item.Sources = oneSource("tanks.fuel.7")
 	if _, err := globalDocumentStore.UpdateEquipment(tank, item); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestRulesOnPathsNoItemCanOwnStayWithTheVessel(t *testing.T) {
 	holdersTest(t)
 	depth := vesselRuleOn(t, "environment.depth.belowTransducer")
 	newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
-	engine, _ := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
+	engine, _ := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
 	if _, err := globalDocumentStore.DeleteEquipment(engine.ID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestASwitchStateRuleIsClaimedAndCurrentIsNot(t *testing.T) {
 	holdersTest(t)
 	state := vesselRuleOn(t, "electrical.switches.bank.1.3.state")
 	current := vesselRuleOn(t, "electrical.switches.bank.1.3.current")
-	sw, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Bilge pump", SignalKSource: "electrical.switches.bank.1.3"})
+	sw, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Bilge pump", Sources: oneSource("electrical.switches.bank.1.3")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestAVesselRuleOnAnItemsPathIsRefused(t *testing.T) {
 
 func TestARoleRuleFollowsTheItemTheRoleNames(t *testing.T) {
 	holdersTest(t)
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Lithium bank", SignalKSource: "electrical.batteries.512"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Lithium bank", Sources: oneSource("electrical.batteries.512")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestARoleRuleFollowsTheItemTheRoleNames(t *testing.T) {
 		t.Fatalf("got %q", got.Path)
 	}
 	// An item's claim never takes a role rule: it follows the role, not the item.
-	other, _ := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Other bank", SignalKSource: "electrical.batteries.3"})
+	other, _ := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Other bank", Sources: oneSource("electrical.batteries.3")})
 	if code, _ := postSettings(t, settingsPath, func(p *settingsPayload) { p.Roles = &vesselRoles{HouseBank: other.ID} }); code != 200 {
 		t.Fatal("roles save refused")
 	}
@@ -385,7 +385,7 @@ func TestAnEnabledRuleCannotBeRePointedAtAnUnchosenRole(t *testing.T) {
 func TestMateCanSwitchOffAnOldVesselRuleOnAnItemsPath(t *testing.T) {
 	env := alarmProposalEnv(t)
 	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
-	env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	env.equipment(t, equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	invalidateSourceItems()
 	seed := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: "tanks.fuel.2.currentLevel", Label: "Fuel low", Op: alarmOpBelow, Value: 0.2, DwellSeconds: 30, State: alarmStateWarn})
 	env.advance()

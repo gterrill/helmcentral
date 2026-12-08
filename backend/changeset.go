@@ -314,6 +314,20 @@ func normalizeFieldValue(f recordField, v any, ops []changeOp, i int) (any, erro
 			out = append(out, [2]float64{x, y})
 		}
 		return out, nil
+	case kindObject:
+		object, ok := v.(map[string]any)
+		if !ok {
+			if texts, isTexts := v.(map[string]string); isTexts {
+				return texts, nil
+			}
+			return nil, errors.New("must be an object")
+		}
+		for key, value := range object {
+			if _, isText := value.(string); !isText {
+				return nil, fmt.Errorf("must be an object of text, but %q is not text", key)
+			}
+		}
+		return object, nil
 	case kindObjectList:
 		list, ok := v.([]any)
 		if !ok {

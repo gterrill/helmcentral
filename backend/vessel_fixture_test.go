@@ -66,7 +66,7 @@ func saveVesselFixture(t *testing.T, settingsPath string, v vesselView) error {
 		if err != nil {
 			return err
 		}
-		item.SignalKSource, item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage = "", 0, 0, 0, 0
+		item.Sources, item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage = oneSource(""), 0, 0, 0, 0
 		if _, err := store.UpdateEquipment(it.ID, item); err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func saveVesselFixture(t *testing.T, settingsPath string, v vesselView) error {
 			if err != nil {
 				return "", err
 			}
-			item.SignalKSource = source
+			item.Sources = oneSource(source)
 			if name != "" {
 				item.Name = name
 			}
@@ -92,7 +92,7 @@ func saveVesselFixture(t *testing.T, settingsPath string, v vesselView) error {
 		}
 		if wantID != "" {
 			if item, err := store.GetEquipment(wantID); err == nil {
-				item.SignalKSource = source
+				item.Sources = oneSource(source)
 				if edit != nil {
 					edit(&item)
 				}
@@ -106,7 +106,7 @@ func saveVesselFixture(t *testing.T, settingsPath string, v vesselView) error {
 		if name == "" {
 			name = source
 		}
-		item := equipmentItem{Name: name, System: sourceSystem(sourceGroupOf(source)), Quantity: 1, SignalKSource: source}
+		item := equipmentItem{Name: name, System: sourceSystem(sourceGroupOf(source)), Quantity: 1, Sources: oneSource(source)}
 		if edit != nil {
 			edit(&item)
 		}

@@ -150,7 +150,7 @@ func validateTankOverrides(item *equipmentItem, group sourceGroup) error {
 	if item.TankWarnPercent == 0 && item.TankAlarmPercent == 0 {
 		return nil
 	}
-	_, instance, _ := parseSource(item.SignalKSource)
+	_, instance, _ := parseSource(sourceOf(*item, sourceTank))
 	kind := tankKindOfInstance(instance)
 	levels, _ := resolveTankLevels(kind, currentTankAlarmDefaults(), sourceItem{TankWarnPercent: item.TankWarnPercent, TankAlarmPercent: item.TankAlarmPercent})
 	return validateTankLevels(kind, levels)

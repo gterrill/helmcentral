@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { BLANK_DRAFT } from '@/hooks/use-inventory'
@@ -34,7 +34,7 @@ const discovery: VesselDiscoveryResponse = {
 
 describe('EquipmentSourceSection: Source select', () => {
   it('offers the logged engines, not the sources without RPM, and warns about the current choice', () => {
-    render(<EquipmentSourceSection id="c0" draft={{ ...BLANK_DRAFT, signalk_source: 'propulsion.0' }} setDraft={vi.fn()} discovery={discovery} canWrite />)
+    render(<EquipmentSourceSection id="c0" draft={{ ...BLANK_DRAFT, sources: { engine: 'propulsion.0' } }} setDraft={vi.fn()} discovery={discovery} canWrite />)
 
     const select = screen.getByLabelText('Source')
     expect(within(select).getByRole('option', { name: 'propulsion.port · not reporting now · last seen 16 Oct' })).not.toBeDisabled()
@@ -49,7 +49,7 @@ describe('EquipmentSourceSection: Source select', () => {
     render(
       <EquipmentSourceSection
         id="c0"
-        draft={{ ...BLANK_DRAFT, signalk_source: 'propulsion.port' }}
+        draft={{ ...BLANK_DRAFT, sources: { engine: 'propulsion.port' } }}
         setDraft={vi.fn()}
         discovery={{ ...discovery, tracking: { since: '2026-10-18T12:00:00Z', since_day: '18 Oct', note: YOUNG_NOTE, seeded: false, covers: false, error: '' } }}
         canWrite
@@ -64,7 +64,7 @@ describe('EquipmentSourceSection: Source select', () => {
     render(
       <EquipmentSourceSection
         id="c0"
-        draft={{ ...BLANK_DRAFT, signalk_source: 'propulsion.port' }}
+        draft={{ ...BLANK_DRAFT, sources: { engine: 'propulsion.port' } }}
         setDraft={vi.fn()}
         discovery={{ ...discovery, tracking: { since: null, since_day: '', note: "Helmcentral couldn't read its record of what the boat has reported (database is locked), so only sources reporting now are listed.", seeded: false, covers: false, error: 'database is locked' } }}
         canWrite
@@ -78,7 +78,7 @@ describe('EquipmentSourceSection: Source select', () => {
     render(
       <EquipmentSourceSection
         id="c0"
-        draft={{ ...BLANK_DRAFT, signalk_source: '' }}
+        draft={{ ...BLANK_DRAFT, sources: {} }}
         setDraft={vi.fn()}
         discovery={{ connected: false, groups: [], detectors: {}, tracking: { since: '2026-10-18T12:00:00Z', since_day: '18 Oct', note: YOUNG_NOTE, seeded: false, covers: false, error: '' } }}
         canWrite
@@ -88,6 +88,19 @@ describe('EquipmentSourceSection: Source select', () => {
     expect(screen.getByText(/no data from SignalK yet/)).toBeInTheDocument()
     expect(screen.queryByText(/Helmcentral has been watching/)).toBeNull()
     expect(screen.queryByText(/now or when Helmcentral last saw them/)).toBeNull()
+  })
+})
+
+describe('EquipmentSourceSection: a source no item can own', () => {
+  it('shows why in the section and leaves the draft alone, without throwing', () => {
+    const setDraft = vi.fn()
+    const odd: VesselDiscoveryResponse = { ...discovery, groups: [{ ...discovery.groups[0], rows: [row('navigation.speedOverGround', {})] }] }
+    render(<EquipmentSourceSection id="c0" draft={{ ...BLANK_DRAFT, sources: {} }} setDraft={setDraft} discovery={odd} canWrite />)
+
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'navigation.speedOverGround' } })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('navigation.speedOverGround is not a source an item can own')
+    expect(setDraft).not.toHaveBeenCalled()
   })
 })
 

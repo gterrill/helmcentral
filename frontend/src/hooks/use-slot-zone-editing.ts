@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { GaugeEquipmentMode } from '@/components/gauge-fields'
 import { saveEquipmentProfile } from '@/hooks/use-equipment-profiles'
 import type { GaugeWidgetConfig, GaugeZone } from '@/lib/dashboard-widgets'
+import { tileSource } from '@/lib/equipment-sources'
 import { liveReadings } from '@/lib/live-readings'
 import {
   effectiveScale,
@@ -84,7 +85,7 @@ export function useSlotZoneEditing(
   const reportedSuffixes = useMemo(() => {
     if (!item) return []
     const inProfile = new Set((profile?.gauges ?? []).map((g) => g.path_suffix))
-    return liveReadings(item.signalk_source, paths.map((p) => p.path)).filter((suffix) => !inProfile.has(suffix))
+    return liveReadings(tileSource(item)?.source ?? '', paths.map((p) => p.path)).filter((suffix) => !inProfile.has(suffix))
   }, [item, profile, paths])
 
   const notice = profile

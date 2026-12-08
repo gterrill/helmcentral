@@ -13,6 +13,7 @@ import {
   type HotWaterSetupField,
   type HotWaterSetupView,
 } from '@/lib/hot-water'
+import { itemSource } from '@/lib/equipment-sources'
 import { discoveryRows, notReportingText } from '@/lib/vessel-settings'
 import { selectTimeZone } from '@/lib/vessel-time'
 
@@ -51,9 +52,9 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // so SignalK is asked when the choice is saved, and its refusal shows here.
   const { items, loading: itemsLoading } = useEquipment({})
   const switchItems = items
-    .filter((item) => item.source_kind === 'switch')
+    .filter((item) => itemSource(item, 'switch') !== '')
     .sort((a, b) => a.name.localeCompare(b.name))
-  const owned = new Set(switchItems.map((item) => item.signalk_source))
+  const owned = new Set(switchItems.map((item) => itemSource(item, 'switch')))
   // Called empty only once the list has been read.
   const relayListRead = !pathsLoading && !pathsError
   const boatSwitches = livePaths
@@ -83,17 +84,18 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // has the item's source.
   const solarRows = discoveryRows(discovery, 'solar')
   const solarItems = items
-    .filter((item) => item.source_kind === 'solar')
+    .filter((item) => itemSource(item, 'solar') !== '')
     .sort((a, b) => a.name.localeCompare(b.name))
   const watched = draft.solar_items_to_watch
   const solarChoices = [
     ...solarItems.map((item) => {
-      const row = solarRows.find((r) => r.source === item.signalk_source)
+      const solarSource = itemSource(item, 'solar')
+      const row = solarRows.find((r) => r.source === solarSource)
       return {
         value: item.id,
         label: item.name,
         details: [
-          item.signalk_source,
+          solarSource,
           ...(row?.metrics.map((m) => m.text) ?? []),
           row !== undefined && !row.reporting ? notReportingText(row, timeZone) : '',
         ].filter((part) => part !== '').join(' · '),
@@ -130,7 +132,7 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
         >
           <option value="">Not set</option>
           {switchItems.map((item) => (
-            <option key={item.id} value={item.id}>{item.name} · {item.signalk_source}</option>
+            <option key={item.id} value={item.id}>{item.name} · {itemSource(item, 'switch')}</option>
           ))}
           {heaterMissing && <option value={draft.hot_water_heater}>{heaterMissingLabel}</option>}
           {boatSwitches.length > 0 && (

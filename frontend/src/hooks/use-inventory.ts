@@ -3,7 +3,6 @@ import { apiBaseUrl } from '@/config/api'
 import { ApiError, apiRequest, declareQuery, fetchQuery, getQueryData, invalidateQueries, setQueryData, useApiQuery } from '@/lib/api-query'
 import { invalidateJobsAndServices } from '@/hooks/use-open-jobs'
 import type { EquipmentDependants } from '@/lib/equipment-dependants'
-import type { SourceKind } from '@/lib/vessel-settings'
 import type { EquipmentKindId } from '@/lib/engine-profiles'
 
 // ADR 0123: the Inventory panel's data layer - the equipment registry and
@@ -149,8 +148,8 @@ export interface EquipmentItem {
   bin_code: string
   location_detail: string
   install_date: string
-  /** The one SignalK node this item owns, such as 'propulsion.port'; '' when it owns none. */
-  signalk_source: string
+  /** The SignalK nodes this item owns, keyed by source group: { engine: 'propulsion.port' }; {} when it owns none. Read it with itemSource and tileSource (lib/equipment-sources.ts). */
+  sources: Record<string, string>
   /** A battery item's bank figures; 0 means not entered (warn/high: use the profile's thresholds). */
   capacity_ah: number
   cells: number
@@ -161,8 +160,6 @@ export interface EquipmentItem {
   tank_alarm_percent: number
   /** Silences this tank's alarms; the tile still colours by its levels. */
   tank_alarms_off: boolean
-  /** Derived from signalk_source on every read: 'engine', 'battery', ... or ''. */
-  source_kind: SourceKind | ''
   /** The live hour meter derived from the source, such as 'propulsion.port.runTime'; '' when it has none. */
   hour_meter_source: string
   profile_id: string
@@ -209,8 +206,9 @@ export interface EquipmentInput {
   bin_id: string | null
   location_detail: string
   install_date: string
-  signalk_source: string
-  /** The id of the item that owns signalk_source and is to give it up (a swap or move); sent on an update only. */
+  /** Keyed by source group; an item holds one source for now. Sent whole on every save: an update without it is refused. */
+  sources: Record<string, string>
+  /** The id of the item that owns the source in sources and is to give it up (a swap or move); sent on an update only. */
   take_source_from?: string
   /** What the page told the operator would happen; the server refuses the save if it would do the other. */
   take_source_mode?: 'swap' | 'move'
@@ -248,7 +246,7 @@ export const BLANK_DRAFT: EquipmentInput = {
   bin_id: null,
   location_detail: '',
   install_date: '',
-  signalk_source: '',
+  sources: {},
   capacity_ah: 0,
   cells: 0,
   warn_voltage: 0,
@@ -477,7 +475,7 @@ export async function createEquipment(input: EquipmentInput): Promise<EquipmentI
 export async function createSwitchItem(name: string, source: string): Promise<EquipmentItem> {
   const data = await apiRequest<{ item: EquipmentItem }>(EQUIPMENT, {
     method: 'POST',
-    json: { name, system: 'electrical', signalk_source: source },
+    json: { name, system: 'electrical', sources: { switch: source } },
   })
   equipmentChanged()
   return data.item
@@ -532,7 +530,7 @@ export function toEquipmentInput(item: EquipmentItem): EquipmentInput {
     bin_id: item.bin_id,
     location_detail: item.location_detail,
     install_date: item.install_date,
-    signalk_source: item.signalk_source,
+    sources: { ...item.sources },
     capacity_ah: item.capacity_ah,
     cells: item.cells,
     warn_voltage: item.warn_voltage,

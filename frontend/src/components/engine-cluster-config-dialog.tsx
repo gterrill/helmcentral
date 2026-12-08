@@ -14,6 +14,7 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { GaugeFields, slotFromProfileGauge } from '@/components/gauge-fields'
 import { Input } from '@/components/ui/input'
 import { BREAKPOINTS, useMinWidth } from '@/lib/breakpoints'
+import { tileSource } from '@/lib/equipment-sources'
 import { identifierInputProps } from '@/lib/identifier-input'
 import { cn } from '@/lib/utils'
 import { EquipmentPicker } from '@/components/equipment-picker'
@@ -188,7 +189,7 @@ function mapAlternatorRows(
   rows: AlternatorRows, item: TileItem | undefined, ctx: EquipmentTileContext, livePaths: readonly string[] | null,
   choose: (have: string, expected: string, live: readonly string[], sends: (suffix: string) => boolean) => string | undefined,
 ): Record<ClusterAlternatorSlot, GaugeWidgetConfig> {
-  const live = item && livePaths ? liveReadings(item.signalk_source, livePaths) : []
+  const live = item && livePaths ? liveReadings(sourceOfItem(item), livePaths) : []
   const sends = (suffix: string) => item !== undefined && itemSends(item, ctx, live, suffix)
   return Object.fromEntries(CLUSTER_ALTERNATOR_SLOTS.map((key) => {
     const suffix = choose((rows[key]?.suffix ?? '').trim(), ALTERNATOR_SLOTS[key].suffix, live, sends)
@@ -234,6 +235,11 @@ export function defaultAlternatorId(
 ): string {
   const id = (side === 'stbd' ? roles?.starboard_alternator : roles?.port_alternator) ?? ''
   return id === ROLE_NONE ? '' : id
+}
+
+/** The item's one source, '' when it has none or there is no item. */
+function sourceOfItem(item: TileItem | undefined): string {
+  return item ? tileSource(item)?.source ?? '' : ''
 }
 
 /** Port or starboard from an engine's source, `propulsion.starboard` and so on; port when it says neither. */
@@ -333,7 +339,7 @@ export function clusterFromProfile(
   if (ring.max === undefined) ring.max = 3000
 
   const engine = findItem(ctx, current.equipmentId)
-  const side = sideOf(engine?.signalk_source)
+  const side = sideOf(sourceOfItem(engine))
 
   const footer: NonNullable<EngineClusterConfig['footer']> = {}
   if (current.footer?.alternatorId !== undefined) footer.alternatorId = current.footer.alternatorId
@@ -534,7 +540,7 @@ export function EngineClusterConfigDialog({ widget, onCancel, onSave }: EngineCl
     if (!config || (config.equipmentId ?? '') === '' || roles === null) return
     if (savedAlternator || operatorChose.current) return
     // An Engine side that was set wins. Otherwise the engine's own source says.
-    const side = config.side ?? sideOf(findItem(ctx, config.equipmentId)?.signalk_source)
+    const side = config.side ?? sideOf(sourceOfItem(findItem(ctx, config.equipmentId)))
     const wanted = defaultAlternatorId(side, roles)
     if (wanted === (config.footer?.alternatorId ?? '')) return
     setAlternator(wanted === '' ? undefined : wanted)
@@ -1290,7 +1296,7 @@ function useReadingChoices(
 ): ReadingChoices {
   const profile = item ? profileOf(ctx, item) : undefined
   const profileSuffixes = useMemo(() => (profile?.gauges ?? []).map((g) => g.path_suffix), [profile])
-  const source = item?.signalk_source ?? ''
+  const source = sourceOfItem(item)
   const live = useMemo(() => (pathsState === 'ready' ? liveReadings(source, paths) : []), [pathsState, source, paths])
   const options = useMemo(() => [...new Set([...profileSuffixes, ...live])].filter((v) => v !== ''), [profileSuffixes, live])
   const ready = item !== undefined && pathsState === 'ready'
@@ -1361,7 +1367,7 @@ function ForeignSlotForm({ idPrefix, slotKey, slot, ctx, paths, pathsState, onCh
   const spec = FOREIGN_SLOTS[slotKey]
   const item = findItem(ctx, slot.equipmentId)
   const { profile, live, options, known, sends } = useReadingChoices(item, ctx, paths, pathsState)
-  const source = item?.signalk_source ?? ''
+  const source = sourceOfItem(item)
   const suffix = (slot.suffix ?? '').trim()
 
   const set = (patch: Partial<GaugeWidgetConfig>) => {
@@ -1394,7 +1400,7 @@ function ForeignSlotForm({ idPrefix, slotKey, slot, ctx, paths, pathsState, onCh
     // A reading carries over only when the new item is known to send it.
     // Where that can't be known, it is left empty rather than assumed.
     const pickedProfile = picked ? profileOf(ctx, picked) : undefined
-    const pickedLive = picked && pathsState === 'ready' ? liveReadings(picked.signalk_source, paths) : []
+    const pickedLive = picked && pathsState === 'ready' ? liveReadings(sourceOfItem(picked), paths) : []
     const keep = suffix !== '' && picked !== undefined
       && (pickedLive.includes(suffix) || (pickedProfile?.gauges ?? []).some((g) => g.path_suffix === suffix))
     set({ equipmentId: picked ? id : undefined, ...(keep ? {} : { suffix: '' }) })
@@ -1435,7 +1441,7 @@ function ForeignSlotForm({ idPrefix, slotKey, slot, ctx, paths, pathsState, onCh
 /** What to tell the operator about the chosen alternator: it has no source, SignalK can't be read, or it sends nothing. */
 function AlternatorNote({ item, pathsState, live, ready }: { item: TileItem | undefined; pathsState: PathsState; live: readonly string[]; ready: boolean }) {
   if (!item) return null
-  if (item.signalk_source === '') {
+  if (tileSource(item) === null) {
     return <FieldDescription>{item.name} has no SignalK source, so it has no readings to pick from.</FieldDescription>
   }
   if (pathsState === 'error') {

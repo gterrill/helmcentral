@@ -1,10 +1,11 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
 
 import { FormRow, FormSection } from '@/components/patterns'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { sourceOwner } from '@/lib/equipment-source-take'
+import { sourcesOf, tileSource } from '@/lib/equipment-sources'
 import type { EquipmentInput } from '@/hooks/use-inventory'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
@@ -48,16 +49,29 @@ function rowLabel(row: DiscoveryRow, timeZone: string | undefined): string {
  * voltage overrides, which no instrument reports reliably.
  */
 export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrite }: EquipmentSourceSectionProps) {
-  const kind = sourceKindOf(draft.signalk_source)
-  const known = discovery.groups.some((g) => g.rows.some((r) => r.source === draft.signalk_source))
+  const draftSource = tileSource(draft)?.source ?? ''
+  const kind = sourceKindOf(draftSource)
+  const known = discovery.groups.some((g) => g.rows.some((r) => r.source === draftSource))
   const timeZone = useVesselStateSelector(selectTimeZone)
-  const warning = signatureWarning(discoveryRowFor(discovery, draft.signalk_source))
+  const warning = signatureWarning(discoveryRowFor(discovery, draftSource))
   const noData = !discovery.connected && discovery.groups.length === 0
 
+  const [pickError, setPickError] = useState('')
+
   const pick = (source: string) => {
+    // sourcesOf throws for a source no item can own; say so here, never inside
+    // the state updater, where it would blank the editor.
+    let sources: Record<string, string>
+    try {
+      sources = sourcesOf(source)
+    } catch (err) {
+      setPickError(err instanceof Error ? err.message : 'That source cannot be chosen')
+      return
+    }
+    setPickError('')
     const owner = sourceOwner(discovery, source)
     setDraft((prev) => {
-      const next = { ...prev, signalk_source: source }
+      const next = { ...prev, sources }
       // Choosing a source another item owns asks the server to take it from
       // that item when this one is saved.
       if (owner && owner.id !== id) next.take_source_from = owner.id
@@ -95,7 +109,7 @@ export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrit
           <select
             id="equipment-signalk-source"
             className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
-            value={draft.signalk_source}
+            value={draftSource}
             disabled={!canWrite}
             onChange={(e) => pick(e.target.value)}
           >
@@ -118,7 +132,7 @@ export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrit
               )
             })}
             {/* Discovery never lists a switch, so a switch item's own source is shown as it is. */}
-            {draft.signalk_source !== '' && !known && <option value={draft.signalk_source}>{kind === 'switch' ? draft.signalk_source : `${draft.signalk_source} · not reporting now`}</option>}
+            {draftSource !== '' && !known && <option value={draftSource}>{kind === 'switch' ? draftSource : `${draftSource} · not reporting now`}</option>}
           </select>
           {noData ? (
             <FieldDescription>Helmcentral has no data from SignalK yet, so there is nothing to pick from. Check the connection in Settings.</FieldDescription>
@@ -127,6 +141,7 @@ export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrit
               Only sources that report what this kind of item needs, now or when Helmcentral last saw them, can be chosen. A source belongs to one item: pick one that another item has to swap with it, or to move it here.
             </FieldDescription>
           )}
+          {pickError !== '' && <p role="alert" className="text-sm text-destructive">{pickError}</p>}
           {warning !== '' && <p role="alert" className="text-sm text-destructive">{warning}</p>}
           {!noData && trackingNote(discovery.tracking) !== '' && (
             <FieldDescription>{trackingNote(discovery.tracking)}</FieldDescription>

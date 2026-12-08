@@ -2,6 +2,7 @@ import type { EngineProfile } from '@/lib/engine-profiles'
 import type { TileItem } from '@/lib/equipment-tiles'
 import type { SourceKind } from '@/lib/vessel-settings'
 import { kindForSourceGroup } from '@/lib/equipment-kinds'
+import { tileSource } from '@/lib/equipment-sources'
 
 /**
  * Which inventory items could be a given kind of equipment, for the tile picker
@@ -54,7 +55,7 @@ function isInstalledEquipment(item: TileItem): boolean {
 export function candidateItems(kind: SourceKind, items: readonly TileItem[], profiles: readonly EngineProfile[]): TileItem[] {
   const profileKind = PROFILE_KINDS[kind]
   return items.filter((item) => {
-    if (item.signalk_source !== '' || !isInstalledEquipment(item)) return false
+    if (tileSource(item) !== null || !isInstalledEquipment(item)) return false
     if (item.kind === 'vessel') return false
     const rowKind = kindForSourceGroup(kind)
     if (item.kind !== undefined && item.kind !== '' && item.kind !== 'other') return rowKind !== null && item.kind === rowKind

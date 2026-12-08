@@ -30,7 +30,7 @@ const yanmar: EngineProfile = {
 }
 
 const item = (over: Partial<TileItem> = {}): TileItem => ({
-  id: 'eng-port', name: 'Port engine', signalk_source: 'propulsion.port', source_kind: 'engine', profile_id: 'yanmar-4jh', ...over,
+  id: 'eng-port', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: 'yanmar-4jh', ...over,
 })
 
 const ctx = (items: TileItem[], over: Partial<EquipmentTileContext> = {}): EquipmentTileContext => ({
@@ -49,7 +49,7 @@ const cluster: EngineClusterConfig = {
 }
 
 describe('resolveCluster', () => {
-  const tank = item({ id: 'tank-5', name: 'Port forward fuel', signalk_source: 'tanks.fuel.5', source_kind: 'tank', profile_id: '' })
+  const tank = item({ id: 'tank-5', name: 'Port forward fuel', sources: { tank: 'tanks.fuel.5' }, profile_id: '' })
 
   it('builds every path from the item source and the slot suffix', () => {
     const r = resolveCluster(cluster, ctx([item(), tank]))
@@ -77,7 +77,7 @@ describe('resolveCluster', () => {
   })
 
   it('moves to another source when the item is mapped elsewhere', () => {
-    const r = resolveCluster(cluster, ctx([item({ signalk_source: 'propulsion.0' }), tank]))
+    const r = resolveCluster(cluster, ctx([item({ sources: { engine: 'propulsion.0' } }), tank]))
     if (!r.ok) throw new Error('expected a resolved cluster')
     expect(r.config.ring.path).toBe('propulsion.0.revolutions')
   })
@@ -104,7 +104,7 @@ describe('resolveCluster', () => {
   })
 
   it('says Not mapped for an item with no source, with the item to link to', () => {
-    const r = resolveCluster(cluster, ctx([item({ signalk_source: '', source_kind: '' })]))
+    const r = resolveCluster(cluster, ctx([item({ sources: {} })]))
     expect(r.ok).toBe(false)
     expect(!r.ok && r.problem.kind).toBe('not-mapped')
     expect(!r.ok && 'item' in r.problem && r.problem.item.id).toBe('eng-port')
@@ -131,7 +131,7 @@ describe('resolveCluster', () => {
   })
 
   it('a status does not rescue a non-engine item (it has no engine id)', () => {
-    const sensor = item({ source_kind: '' })
+    const sensor = item({ sources: { alternator: 'propulsion.port' } })
     const r = resolveCluster(cluster, ctx([sensor, tank], { reporting: new Set() }), [], { id: 'port', state: 'off' })
     expect(!r.ok && r.problem.kind).toBe('not-reporting')
   })
@@ -236,7 +236,7 @@ describe('the scale and unit of an equipment slot', () => {
 })
 
 describe('fuel bar zones', () => {
-  const tank = item({ id: 'tank-5', name: 'Port forward fuel', signalk_source: 'tanks.fuel.5', source_kind: 'tank', profile_id: '' })
+  const tank = item({ id: 'tank-5', name: 'Port forward fuel', sources: { tank: 'tanks.fuel.5' }, profile_id: '' })
   const config = { ...cluster, fuel: { side: 'left' as const, bars: [{ tankId: 'tank-5', label: 'Fwd' }] } }
   const levels = [{
     id: 'fuel.5', label: 'Port forward fuel', category: 'fuel', kind: 'fuel' as const, level_percent: 50,
@@ -330,8 +330,8 @@ describe('resolveCluster: the arcs and footer of Engine Cluster v2', () => {
       zones: [{ direction: 'above', threshold: 150, state: 'warn' }],
     }],
   }
-  const alt = item({ id: 'alt-2', name: 'Port alternator', signalk_source: 'electrical.alternator.2', source_kind: 'alternator', profile_id: 'alt-prof' })
-  const batt = item({ id: 'batt', name: 'Port start battery', signalk_source: 'electrical.batteries.292', source_kind: 'battery', profile_id: '' })
+  const alt = item({ id: 'alt-2', name: 'Port alternator', sources: { alternator: 'electrical.alternator.2' }, profile_id: 'alt-prof' })
+  const batt = item({ id: 'batt', name: 'Port start battery', sources: { battery: 'electrical.batteries.292' }, profile_id: '' })
   const withFooter: EngineClusterConfig = {
     ...cluster,
     fuel: undefined,
@@ -376,7 +376,7 @@ describe('resolveCluster: the arcs and footer of Engine Cluster v2', () => {
         zones: [{ direction: 'below', threshold: 12, state: 'warn' }],
       }],
     }
-    const start = item({ id: 'batt', name: 'Start battery', signalk_source: 'electrical.batteries.292', source_kind: 'battery', profile_id: 'batt-12' })
+    const start = item({ id: 'batt', name: 'Start battery', sources: { battery: 'electrical.batteries.292' }, profile_id: 'batt-12' })
     const seeded: EngineClusterConfig = {
       ...cluster, fuel: undefined,
       footer: { battery: slot('voltage', { equipmentId: 'batt', min: 20, max: 30 }) },
@@ -395,7 +395,7 @@ describe('resolveCluster: the arcs and footer of Engine Cluster v2', () => {
   })
 
   it('a slot whose own item is not mapped reads as no data too', () => {
-    const r = resolveCluster(withFooter, ctx([item(), { ...batt, signalk_source: '' }, alt], { profiles: [yanmar, alternatorProfile] }))
+    const r = resolveCluster(withFooter, ctx([item(), { ...batt, sources: {} }, alt], { profiles: [yanmar, alternatorProfile] }))
     if (!r.ok) throw new Error('expected a resolved cluster')
     expect(r.config.footer?.battery?.path).toBe('')
   })
@@ -427,7 +427,7 @@ describe('resolveCluster: the arcs and footer of Engine Cluster v2', () => {
 
     it('reads no data when the alternator item is gone or not mapped', () => {
       expect(resolveWith({ alternatorId: 'deleted', ...rows })?.altAmps?.path).toBe('')
-      expect(resolveWith({ alternatorId: 'alt-2', ...rows }, [item(), { ...alt, signalk_source: '' }])?.altAmps?.path).toBe('')
+      expect(resolveWith({ alternatorId: 'alt-2', ...rows }, [item(), { ...alt, sources: {} }])?.altAmps?.path).toBe('')
     })
 
     it('takes zones from the alternator\'s profile', () => {

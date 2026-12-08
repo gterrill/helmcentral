@@ -2,6 +2,7 @@ import type { EngineStatus } from '@/hooks/use-gauge-values'
 import type { EquipmentItem } from '@/hooks/use-inventory'
 import type { TankLevel } from '@/hooks/use-tanks-state'
 import type { EngineProfile, EngineProfileGauge, EngineProfileZone } from '@/lib/engine-profiles'
+import { tileSource } from '@/lib/equipment-sources'
 import { convertBetweenUnits } from '@/lib/quantities'
 import { fuelBarZones } from '@/lib/tank-levels'
 import {
@@ -27,7 +28,7 @@ import {
  */
 
 /** The part of an equipment item a tile needs. */
-export type TileItem = Pick<EquipmentItem, 'id' | 'name' | 'signalk_source' | 'source_kind' | 'profile_id'> &
+export type TileItem = Pick<EquipmentItem, 'id' | 'name' | 'sources' | 'profile_id'> &
   Partial<Pick<EquipmentItem, 'kind' | 'system' | 'status' | 'quantity' | 'required_quantity' | 'part_number' | 'serial' | 'zone_name' | 'bin_code' | 'location_detail'>>
 
 export interface EquipmentTileContext {
@@ -73,7 +74,8 @@ function engineInstance(source: string): string {
  * An engine whose state the server knows is not silent while it is off.
  */
 export function engineIdOf(item: TileItem | undefined): string | null {
-  return item && item.source_kind === 'engine' && item.signalk_source !== '' ? engineInstance(item.signalk_source) : null
+  const held = item ? tileSource(item) : null
+  return held && held.group === 'engine' ? engineInstance(held.source) : null
 }
 
 /** `propulsion.<id>.*` -> id, or null: the engine a cluster's readings come from. */
@@ -84,8 +86,9 @@ export function propulsionId(path: string): string | null {
 
 /** The problem with an item, or null when its readings can be shown. */
 function itemProblem(ctx: EquipmentTileContext, item: TileItem, itemEngine: EngineStatus | undefined): TileProblem | null {
-  if (item.signalk_source === '') return { kind: 'not-mapped', item }
-  if (ctx.reporting !== null && !ctx.reporting.has(item.signalk_source)) {
+  const source = tileSource(item)?.source ?? ''
+  if (source === '') return { kind: 'not-mapped', item }
+  if (ctx.reporting !== null && !ctx.reporting.has(source)) {
     // Known only by a status for this item's own engine.
     const id = engineIdOf(item)
     const known = id !== null && itemEngine?.id === id
@@ -142,6 +145,7 @@ export function effectiveScale(
 export function resolveSlot(item: TileItem, profile: EngineProfile | undefined, slot: GaugeWidgetConfig): GaugeWidgetConfig {
   const suffix = (slot.suffix ?? '').trim()
   const { suffix: _suffix, zones: _zones, ...rest } = slot
+  const source = tileSource(item)?.source ?? ''
   void _suffix
   void _zones
   if (suffix === '') return { ...rest, path: '' }
@@ -150,13 +154,13 @@ export function resolveSlot(item: TileItem, profile: EngineProfile | undefined, 
   // of its own, with none on the profile to hold them, keeps them and its own
   // unit and scale.
   if (!gauge || ((slot.zones?.length ?? 0) > 0 && !gaugeHasZones(gauge))) {
-    return { ...rest, ...(slot.zones && slot.zones.length > 0 ? { zones: slot.zones } : {}), path: `${item.signalk_source}.${suffix}` }
+    return { ...rest, ...(slot.zones && slot.zones.length > 0 ? { zones: slot.zones } : {}), path: `${source}.${suffix}` }
   }
   const { min, max } = effectiveScale(slot.min, slot.max, gauge)
   const zones = profileBands(gauge, min, max)
   return {
     ...rest,
-    path: `${item.signalk_source}.${suffix}`,
+    path: `${source}.${suffix}`,
     quantity: gauge.quantity,
     unit: gauge.unit,
     min,
@@ -188,7 +192,7 @@ export function resolveCluster(
   // no data; it does not fall back to the tile's engine.
   const ownedSlot = (s: GaugeWidgetConfig, ownId: string): GaugeWidgetConfig => {
     const own = findItem(ctx, ownId)
-    if (!own || own.signalk_source === '') return { ...s, path: '', zones: undefined }
+    if (!own || tileSource(own) === null) return { ...s, path: '', zones: undefined }
     // Its scale is its own item's profile gauge's, the one the alarm raised from
     // the same zones uses, so a scale the slot once carried cannot bend a band.
     return resolveSlot(own, profileOf(ctx, own), { ...s, min: undefined, max: undefined })
@@ -212,7 +216,8 @@ export function resolveCluster(
     side: config.fuel.side,
     bars: config.fuel.bars.map((bar) => {
       const tank = findItem(ctx, bar.tankId)
-      const source = tank && tank.source_kind === 'tank' ? tank.signalk_source : ''
+      const held = tank ? tileSource(tank) : null
+      const source = held && held.group === 'tank' ? held.source : ''
       const label = bar.label ?? ''
       // The bar's colours are the tank's own levels (ADR 0214), the numbers its
       // alarms use. Until the tank has reported them the bar has no bands.
@@ -273,7 +278,8 @@ export function resolveLamps(config: LampStripWidgetConfig, ctx: EquipmentTileCo
       if (!lamp.equipmentId) return lamp
       const item = findItem(ctx, lamp.equipmentId)
       const suffix = (lamp.suffix ?? '').trim()
-      return { ...lamp, path: item && item.signalk_source !== '' && suffix !== '' ? `${item.signalk_source}.${suffix}` : '' }
+      const source = item ? tileSource(item)?.source ?? '' : ''
+      return { ...lamp, path: source !== '' && suffix !== '' ? `${source}.${suffix}` : '' }
     }),
   }
 }

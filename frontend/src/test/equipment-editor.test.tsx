@@ -81,7 +81,7 @@ function makeItem(overrides: Partial<EquipmentItem> = {}): EquipmentItem {
     bin_code: '',
     location_detail: '',
     install_date: '',
-    signalk_source: '', capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, source_kind: '', hour_meter_source: '',
+    sources: {}, capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, hour_meter_source: '',
     profile_id: '', kind: 'other',
     aliases: [],
     verified_aboard: false,
@@ -530,7 +530,7 @@ describe('EquipmentEditor', () => {
       await waitFor(() => {
         const put = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment/vessel') && (init as RequestInit | undefined)?.method === 'PUT')
         expect(put).toBeDefined()
-        expect(JSON.parse(String((put![1] as RequestInit).body))).toMatchObject({ name: 'Test Boat', profile_id: 'generic.vessel', signalk_source: '' })
+        expect(JSON.parse(String((put![1] as RequestInit).body))).toMatchObject({ name: 'Test Boat', profile_id: 'generic.vessel', sources: {} })
       })
     })
 
@@ -552,7 +552,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('shows the hour meter read-only, derived from the source', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.0', source_kind: 'generator', hour_meter_source: 'electrical.generator.0.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.0' }, hour_meter_source: 'electrical.generator.0.runtime' })
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
 
@@ -564,7 +564,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('says Not reporting for the hour meter when the source has none, on a saved and a new item', async () => {
-    currentItem = makeItem({ signalk_source: '' })
+    currentItem = makeItem({ sources: {} })
     const { unmount } = render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
     expect(screen.getByLabelText('Hour meter')).toHaveValue('Not reporting')
@@ -610,13 +610,13 @@ describe('EquipmentEditor', () => {
     })
 
     it('stages a swap when the item has a source of the same kind, and sends take_source_from on save', async () => {
-      currentItem = makeItem({ signalk_source: 'electrical.batteries.0', source_kind: 'battery' })
+      currentItem = makeItem({ sources: { battery: 'electrical.batteries.0' } })
       await pick('electrical.batteries.512')
 
       expect(screen.getByText('Swap sources with Lithium bank. Generator gets electrical.batteries.512, Lithium bank gets electrical.batteries.0.')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Swap sources' }))
-      await waitFor(() => expect(putBody()).toMatchObject({ signalk_source: 'electrical.batteries.512', take_source_from: 'eq-9', take_source_mode: 'swap' }))
+      await waitFor(() => expect(putBody()).toMatchObject({ sources: { battery: 'electrical.batteries.512' }, take_source_from: 'eq-9', take_source_mode: 'swap' }))
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Sources swapped'))
     })
 
@@ -626,12 +626,12 @@ describe('EquipmentEditor', () => {
 
       expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source.')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Move source' }))
-      await waitFor(() => expect(putBody()).toMatchObject({ signalk_source: 'electrical.batteries.512', take_source_from: 'eq-9', take_source_mode: 'move' }))
+      await waitFor(() => expect(putBody()).toMatchObject({ sources: { battery: 'electrical.batteries.512' }, take_source_from: 'eq-9', take_source_mode: 'move' }))
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Source moved'))
     })
 
     it('stages a move, not a swap, when the item\'s own source is another kind', async () => {
-      currentItem = makeItem({ signalk_source: 'electrical.generator.0', source_kind: 'generator', hour_meter_source: 'electrical.generator.0.runtime' })
+      currentItem = makeItem({ sources: { generator: 'electrical.generator.0' }, hour_meter_source: 'electrical.generator.0.runtime' })
       await pick('electrical.batteries.512')
 
       expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source.')).toBeInTheDocument()
@@ -706,7 +706,7 @@ describe('EquipmentEditor', () => {
     })
 
     it('asks to change the owner\'s source on a swap, and saves nothing when that is declined', async () => {
-      currentItem = makeItem({ signalk_source: 'electrical.batteries.0', source_kind: 'battery' })
+      currentItem = makeItem({ sources: { battery: 'electrical.batteries.0' } })
       dependantsBody = { ...NO_DEPENDANTS, item_id: 'eq-9', roles: [{ role: 'house_bank', label: 'House bank' }] }
       await pick('electrical.batteries.512')
       fireEvent.click(screen.getByRole('button', { name: 'Swap sources' }))
@@ -754,13 +754,14 @@ describe('EquipmentEditor', () => {
         String(url).endsWith('/api/inventory/equipment/eq-1') && (init as RequestInit | undefined)?.method === 'PUT')
       expect(call).toBeDefined()
       const body = JSON.parse(String((call?.[1] as RequestInit).body))
-      expect(body.signalk_source).toBe('electrical.generator.0')
+      expect(body.sources).toEqual({ generator: 'electrical.generator.0' })
+      expect(body).not.toHaveProperty('signalk_source')
       expect(body).not.toHaveProperty('hour_meter_path')
     })
   })
 
   it('keeps a saved source the boat has stopped reporting, marked not reporting', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.9', source_kind: 'generator', hour_meter_source: 'electrical.generator.9.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.9' }, hour_meter_source: 'electrical.generator.9.runtime' })
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
 
@@ -770,7 +771,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('asks for a bank only on a battery item, and clears the figures when the source moves off one', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.batteries.0', source_kind: 'battery', capacity_ah: 400, cells: 8 })
+    currentItem = makeItem({ sources: { battery: 'electrical.batteries.0' }, capacity_ah: 400, cells: 8 })
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
 
@@ -788,12 +789,12 @@ describe('EquipmentEditor', () => {
       const call = fetchMock.mock.calls.find(([url, init]) =>
         String(url).endsWith('/api/inventory/equipment/eq-1') && (init as RequestInit | undefined)?.method === 'PUT')
       const body = JSON.parse(String((call?.[1] as RequestInit).body))
-      expect(body).toMatchObject({ signalk_source: 'electrical.generator.0', capacity_ah: 0, cells: 0 })
+      expect(body).toMatchObject({ sources: { generator: 'electrical.generator.0' }, capacity_ah: 0, cells: 0 })
     })
   })
 
   it('does not send category on save (create or update)', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.0', source_kind: 'generator', hour_meter_source: 'electrical.generator.0.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.0' }, hour_meter_source: 'electrical.generator.0.runtime' })
     const { unmount } = render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Generator (aft)' } })
@@ -804,7 +805,7 @@ describe('EquipmentEditor', () => {
       expect(call).toBeDefined()
       const body = JSON.parse(String((call?.[1] as RequestInit).body))
       expect(body).not.toHaveProperty('category')
-      expect(body.signalk_source).toBe('electrical.generator.0')
+      expect(body.sources).toEqual({ generator: 'electrical.generator.0' })
     })
     unmount()
 
@@ -1214,7 +1215,7 @@ describe('EquipmentEditor', () => {
     })
 
     it('offers a one-click hint from what the item reports, and the click sets the generic', async () => {
-      currentItem = makeItem({ signalk_source: 'electrical.batteries.0', source_kind: 'battery' })
+      currentItem = makeItem({ sources: { battery: 'electrical.batteries.0' } })
       render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
       await waitForLoaded()
       const hint = await screen.findByRole('button', { name: /make it a battery/i })
@@ -1229,7 +1230,7 @@ describe('EquipmentEditor', () => {
     })
 
     it('gives no hint when the item reports nothing that maps to a kind', async () => {
-      currentItem = makeItem({ signalk_source: 'electrical.switches.4', source_kind: 'switch' })
+      currentItem = makeItem({ sources: { switch: 'electrical.switches.4' } })
       render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
       await waitForLoaded()
       await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Other'))
@@ -1595,7 +1596,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('confirms before clearing the source of an item that something uses, and saves only once confirmed', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.0', source_kind: 'generator', hour_meter_source: 'electrical.generator.0.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.0' }, hour_meter_source: 'electrical.generator.0.runtime' })
     dependantsBody = USED
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
@@ -1610,11 +1611,11 @@ describe('EquipmentEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear source' }))
     await waitFor(() => expect(putCall()).toBeDefined())
-    expect(JSON.parse(String((putCall()?.[1] as RequestInit).body)).signalk_source).toBe('')
+    expect(JSON.parse(String((putCall()?.[1] as RequestInit).body)).sources).toEqual({})
   })
 
   it('saves nothing when the operator backs out of clearing the source', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.0', source_kind: 'generator', hour_meter_source: 'electrical.generator.0.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.0' }, hour_meter_source: 'electrical.generator.0.runtime' })
     dependantsBody = USED
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
@@ -1631,7 +1632,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('confirms moving the source of an item that something uses', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.7', source_kind: 'generator', hour_meter_source: 'electrical.generator.7.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.7' }, hour_meter_source: 'electrical.generator.7.runtime' })
     dependantsBody = USED
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
@@ -1648,7 +1649,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('saves a source change without asking when nothing uses the item, and never asks for a first mapping', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.7', source_kind: 'generator', hour_meter_source: 'electrical.generator.7.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.7' }, hour_meter_source: 'electrical.generator.7.runtime' })
     const { unmount } = render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
     fireEvent.change(await screen.findByLabelText('Source'), { target: { value: '' } })
@@ -1672,7 +1673,7 @@ describe('EquipmentEditor', () => {
   })
 
   it('does not save a source change when what uses the item cannot be checked', async () => {
-    currentItem = makeItem({ signalk_source: 'electrical.generator.7', source_kind: 'generator', hour_meter_source: 'electrical.generator.7.runtime' })
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.7' }, hour_meter_source: 'electrical.generator.7.runtime' })
     const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<unknown>
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (
       String(url).endsWith('/dependants') ? { ok: false, status: 500, json: async () => ({ error: 'store down' }) } : base(url, init)

@@ -64,6 +64,7 @@ import { documentIsImage, documentTypeBadge, formatDocumentTime } from '@/lib/do
 import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
 import { fetchNote, saveNote } from '@/lib/note-api'
+import { tileSource } from '@/lib/equipment-sources'
 import { hourMeterSourceFor } from '@/lib/vessel-settings'
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
@@ -126,7 +127,7 @@ function draftFromItem(item: EquipmentItem): EquipmentInput {
     bin_id: item.bin_id,
     location_detail: item.location_detail,
     install_date: item.install_date,
-    signalk_source: item.signalk_source,
+    sources: { ...item.sources },
     capacity_ah: item.capacity_ah,
     cells: item.cells,
     warn_voltage: item.warn_voltage,
@@ -150,6 +151,11 @@ function sameStringArray(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
 }
 
+function sameSources(a: Record<string, string>, b: Record<string, string>): boolean {
+  const entriesA = Object.entries(a)
+  return entriesA.length === Object.keys(b).length && entriesA.every(([group, source]) => b[group] === source)
+}
+
 function sameDraft(a: EquipmentInput, b: EquipmentInput): boolean {
   return a.name === b.name
     && a.system === b.system
@@ -164,7 +170,7 @@ function sameDraft(a: EquipmentInput, b: EquipmentInput): boolean {
     && a.bin_id === b.bin_id
     && a.location_detail === b.location_detail
     && a.install_date === b.install_date
-    && a.signalk_source === b.signalk_source
+    && sameSources(a.sources, b.sources)
     && (a.take_source_from ?? '') === (b.take_source_from ?? '')
     && a.capacity_ah === b.capacity_ah
     && a.cells === b.cells
@@ -441,9 +447,11 @@ export function EquipmentEditor(
   const dirty = draftDirty || linksDirty
   // Picking a source another item owns is a swap or move, spelled out in the
   // Save bar and confirmed by saving.
+  const draftSource = tileSource(draft)?.source ?? ''
+  const savedSource = item ? tileSource(item)?.source ?? '' : ''
   const takePlan = useMemo(
-    () => sourceTakePlan(draft.take_source_from, draft.signalk_source, item?.signalk_source ?? '', discovery),
-    [draft.take_source_from, draft.signalk_source, item?.signalk_source, discovery],
+    () => sourceTakePlan(draft.take_source_from, draftSource, savedSource, discovery),
+    [draft.take_source_from, draftSource, savedSource, discovery],
   )
 
   // finding 8 (pre-release review): photos still waiting for Retry on the
@@ -538,7 +546,7 @@ export function EquipmentEditor(
   const isVessel = id === ALARM_VESSEL_ITEM_ID
   const kindLabel = (kind: string) => kinds.find((k) => k.kind === kind)?.label ?? kind
   const genericFor = (kind: string) => kinds.find((k) => k.kind === kind)?.generic_profile_id ?? ''
-  const hintKind = draftKind === 'other' ? kindForSourceGroup(item?.source_kind) : null
+  const hintKind = draftKind === 'other' ? kindForSourceGroup(item ? tileSource(item)?.group : undefined) : null
 
   const handleProfileChange = (profileId: string) => {
     const seq = (profilePreviewSeq.current += 1)
@@ -798,12 +806,12 @@ export function EquipmentEditor(
       // Unmapping or moving the source of an item that something uses is
       // confirmed first, with what uses it. An item that nothing uses, or one
       // being mapped for the first time, asks nothing.
-      if (id !== null && item && item.signalk_source.trim() !== '' && draft.signalk_source.trim() !== item.signalk_source.trim()) {
+      if (id !== null && item && savedSource.trim() !== '' && draftSource.trim() !== savedSource.trim()) {
         const dependants = await fetchEquipmentDependants(id)
         if (hasDependants(dependants)) {
           await new Promise<void>((resolve, reject) => {
             sourceDecision.current = { resolve, reject }
-            setSourceChange({ dependants, clearing: draft.signalk_source.trim() === '', itemName: item.name })
+            setSourceChange({ dependants, clearing: draftSource.trim() === '', itemName: item.name })
           })
         }
       }
@@ -1441,7 +1449,7 @@ export function EquipmentEditor(
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="equipment-hour-meter">Hour meter</FieldLabel>
-              <Input id="equipment-hour-meter" readOnly value={hourMeterSourceFor(draft.signalk_source) || 'Not reporting'} />
+              <Input id="equipment-hour-meter" readOnly value={hourMeterSourceFor(draftSource) || 'Not reporting'} />
               <FieldDescription>
                 Read from the item's SignalK source: an engine or a generator has one. Rules counted in hours need it.
               </FieldDescription>
@@ -1452,7 +1460,7 @@ export function EquipmentEditor(
             <MaintenanceEquipmentBlock
               equipmentId={id}
               scheduleKey={item?.profile_id ?? ''}
-              hourMeterSource={hourMeterSourceFor(draft.signalk_source)}
+              hourMeterSource={hourMeterSourceFor(draftSource)}
               canWrite={canWrite}
             />
           )}
