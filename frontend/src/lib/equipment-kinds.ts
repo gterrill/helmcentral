@@ -17,7 +17,7 @@ export function isGenericProfileId(id: string): boolean {
 
 /**
  * The kind an item reporting from a source group is, or null when the group
- * says nothing (a switch). Mirrors nothing on the server, which never fills a
+ * says nothing (a switch, an AC meter or a temperature sensor). Mirrors nothing on the server, which never fills a
  * kind in from the source: the editor offers it as a hint, and Create item
  * sends the matching generic profile.
  */

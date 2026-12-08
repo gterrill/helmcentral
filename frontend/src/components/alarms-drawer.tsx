@@ -1,3 +1,4 @@
+import { isExtraGroup } from '@/lib/equipment-sources'
 import { SOURCE_KIND_NOUNS, type SourceKind } from '@/lib/vessel-settings'
 import { BellRing, Pencil, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
@@ -728,9 +729,12 @@ interface WatchedTarget {
   problem?: string
 }
 
-/** "an AC meter", "a tank source": what an item that lost a source no longer has. */
+/** "an AC meter", "a temperature sensor", "a tank source": what an item that lost a source no longer has. */
 function lostSourceWords(group: string | undefined): string {
-  if (group === 'ac') return 'an AC meter'
+  if (group !== undefined && isExtraGroup(group)) {
+    const extra = SOURCE_KIND_NOUNS[group as SourceKind]
+    return `${/^[AEIOU]/.test(extra) ? 'an' : 'a'} ${extra}`
+  }
   const noun = SOURCE_KIND_NOUNS[group as SourceKind]
   return noun ? `a ${noun} source` : 'that source'
 }

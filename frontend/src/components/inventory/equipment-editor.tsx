@@ -64,8 +64,8 @@ import { documentIsImage, documentTypeBadge, formatDocumentTime } from '@/lib/do
 import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
 import { fetchNote, saveNote } from '@/lib/note-api'
-import { tileSource } from '@/lib/equipment-sources'
-import { hourMeterSourceFor, type SourceKind } from '@/lib/vessel-settings'
+import { isExtraGroup, tileSource } from '@/lib/equipment-sources'
+import { SOURCE_KIND_NOUNS, hourMeterSourceFor, type SourceKind } from '@/lib/vessel-settings'
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
 import { sourceTakeLabel, sourceTakeMessage, sourceTakePlan, sourceTakeToast } from '@/lib/equipment-source-take'
@@ -284,6 +284,9 @@ export function EquipmentEditor(
   // uses the item: the list of what is asked for at save, like the profile
   // change above, and answered through the same kind of promise.
   const [sourceChange, setSourceChange] = useState<{ dependants: EquipmentDependants; clearing: boolean; itemName: string; group: SourceKind } | null>(null)
+  // What the confirmation calls the source being cleared or changed: the AC meter,
+  // the temperature sensor, or just "source" for an item's own.
+  const sourceChangeNoun = sourceChange && isExtraGroup(sourceChange.group) ? SOURCE_KIND_NOUNS[sourceChange.group] : 'source'
   const sourceDecision = useRef<{ resolve: () => void; reject: (err: Error) => void } | null>(null)
   const profilePreviewSeq = useRef(0)
   const profilePreviewPending = useRef(false)
@@ -812,7 +815,7 @@ export function EquipmentEditor(
       if (id !== null && item) {
         for (const [group, savedSource] of Object.entries(item.sources)) {
           // The own source changing kind (a battery to a tank) is a change of source, not a clear.
-          const draftSource = group === 'ac' ? (draft.sources.ac ?? '') : (tileSource(draft)?.source ?? '')
+          const draftSource = isExtraGroup(group) ? (draft.sources[group] ?? '') : (tileSource(draft)?.source ?? '')
           if (savedSource.trim() === '' || draftSource.trim() === savedSource.trim()) continue
           const dependants = await fetchEquipmentDependants(id, group)
           if (hasDependants(dependants)) {
@@ -1545,15 +1548,15 @@ export function EquipmentEditor(
       <ConfirmDelete
         open={sourceChange !== null}
         onOpenChange={(isOpen) => { if (!isOpen) decideSourceChange(false) }}
-        title={sourceChange?.clearing ? `Clear the ${sourceChange.group === 'ac' ? 'AC meter' : 'source'} of "${sourceChange.itemName}"?` : `Change the ${sourceChange?.group === 'ac' ? 'AC meter' : 'source'} of "${sourceChange?.itemName}"?`}
-        description={sourceChange?.group === 'ac'
+        title={sourceChange?.clearing ? `Clear the ${sourceChangeNoun} of "${sourceChange.itemName}"?` : `Change the ${sourceChangeNoun} of "${sourceChange?.itemName}"?`}
+        description={sourceChange && isExtraGroup(sourceChange.group)
           ? (sourceChange.clearing
-            ? 'This item will stop reading from that AC meter. Everything that uses it is affected.'
-            : 'This item will read from a different AC meter. Everything that uses it is affected.')
+            ? `This item will stop reading from that ${sourceChangeNoun}. Everything that uses it is affected.`
+            : `This item will read from a different ${sourceChangeNoun}. Everything that uses it is affected.`)
           : (sourceChange?.clearing
             ? 'This item will stop reading from the boat. Everything that uses it is affected.'
             : 'This item will read from a different source. Everything that uses it is affected.')}
-        confirmLabel={sourceChange?.group === 'ac' ? (sourceChange.clearing ? 'Clear AC meter' : 'Change AC meter') : (sourceChange?.clearing ? 'Clear source' : 'Change source')}
+        confirmLabel={sourceChange?.clearing ? `Clear ${sourceChangeNoun}` : `Change ${sourceChangeNoun}`}
         onConfirm={() => decideSourceChange(true)}
       >
         {sourceChange && (

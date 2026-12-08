@@ -31,16 +31,16 @@ type equipmentRef struct {
 	Source    string
 	Group     sourceGroup
 	ProfileID string
-	// ACSource is the AC meter the item holds beside its own source, "" when it
-	// has none (ADR 0314).
-	ACSource string
+	// Extras are the sources the item holds beside its own, by group (an AC meter,
+	// a temperature sensor): see extraSourceGroups (ADR 0314).
+	Extras map[string]string
 }
 
 // sourceIn is the item's source in group, "" when it holds none there.
 func (r equipmentRef) sourceIn(group string) string {
 	switch {
-	case group == string(sourceAC):
-		return r.ACSource
+	case isExtraGroup(sourceGroup(group)):
+		return r.Extras[group]
 	case r.Source != "" && group == string(r.Group):
 		return r.Source
 	}
@@ -57,14 +57,17 @@ func (r equipmentRef) onlyGroup() string {
 	return ""
 }
 
-// heldGroups lists the source groups the item holds, its own first.
+// heldGroups lists the source groups the item holds, its own first and then the
+// extra groups in the order of extraSourceGroups.
 func (r equipmentRef) heldGroups() []string {
 	var groups []string
 	if r.Source != "" {
 		groups = append(groups, string(r.Group))
 	}
-	if r.ACSource != "" {
-		groups = append(groups, string(sourceAC))
+	for _, g := range extraSourceGroups {
+		if r.Extras[string(g)] != "" {
+			groups = append(groups, string(g))
+		}
 	}
 	return groups
 }
@@ -104,7 +107,7 @@ func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 // equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
 // store lock for, such as a transaction.
 func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
-	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, ` + equipmentACSourceExpr + `, e.profile_id FROM equipment e`)
+	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.profile_id FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}
@@ -112,7 +115,13 @@ func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
 	var refs []equipmentRef
 	for rows.Next() {
 		var ref equipmentRef
-		if err := rows.Scan(&ref.ID, &ref.Name, &ref.Source, &ref.ACSource, &ref.ProfileID); err != nil {
+		extras := make([]string, len(extraSourceGroups))
+		dest := []any{&ref.ID, &ref.Name, &ref.Source}
+		for i := range extras {
+			dest = append(dest, &extras[i])
+		}
+		dest = append(dest, &ref.ProfileID)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("list equipment refs: %w", err)
 		}
 		ref.Name = strings.TrimSpace(ref.Name)
@@ -122,7 +131,14 @@ func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
 		} else {
 			ref.Source = ""
 		}
-		ref.ACSource = strings.TrimSpace(ref.ACSource)
+		for i, g := range extraSourceGroups {
+			if source := strings.TrimSpace(extras[i]); source != "" {
+				if ref.Extras == nil {
+					ref.Extras = map[string]string{}
+				}
+				ref.Extras[string(g)] = source
+			}
+		}
 		refs = append(refs, ref)
 	}
 	if err := rows.Err(); err != nil {

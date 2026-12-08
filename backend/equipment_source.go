@@ -9,7 +9,7 @@ import (
 )
 
 // equipment_source.go is the write-side rule for an item's SignalK source
-// (ADR 0187): the source is one of the eight shapes in vessel_sources.go, no
+// (ADR 0187): the source is one of the shapes in vessel_sources.go, no
 // two items own the same one, and the bank figures sit only on a battery.
 
 var (
@@ -36,20 +36,28 @@ func (e *equipmentSourceTakenError) Error() string {
 	return fmt.Sprintf("%s is already on %q. To give it to another item, pick it on that item's Source list.", e.Source, e.ItemName)
 }
 
-// equipmentSourceExpr is an item's own source, the one outside the AC meter
-// group, as a column of a query that has the equipment table aliased e: its
-// equipment_sources row, or ” when it has none. The AC meter is
-// equipmentACSourceExpr.
-const equipmentSourceExpr = `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = e.id AND s.source_group <> 'ac'), '')`
+// equipmentSourceExpr is an item's own source, the one outside every extra
+// group (extraSourceGroups), as a column of a query that has the equipment
+// table aliased e: its equipment_sources row, or ” when it has none. An extra
+// group's source is in equipmentExtraSourceExprs.
+var equipmentSourceExpr = `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = e.id AND s.source_group NOT IN (` + extraGroupsSQL() + `)), '')`
 
-// equipmentACSourceExpr is the item's AC meter in the same way.
-const equipmentACSourceExpr = `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = e.id AND s.source_group = 'ac'), '')`
+// equipmentExtraSourceExprs is one column per extra group, in the order of
+// extraSourceGroups, for the same query: the item's AC meter, then its
+// temperature sensor, ” where it holds none.
+var equipmentExtraSourceExprs = func() string {
+	cols := make([]string, len(extraSourceGroups))
+	for i, g := range extraSourceGroups {
+		cols[i] = equipmentSourceInGroupOf("e.id", g)
+	}
+	return strings.Join(cols, `, `)
+}()
 
 // equipmentSourceOf is equipmentSourceExpr for the item whose id is the SQL
 // expression idExpr, as a whole SELECT list with no FROM, such as
 // equipmentSourceOf("?").
 func equipmentSourceOf(idExpr string) string {
-	return `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = ` + idExpr + ` AND s.source_group <> 'ac'), '')`
+	return `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = ` + idExpr + ` AND s.source_group NOT IN (` + extraGroupsSQL() + `)), '')`
 }
 
 // equipmentSourceInGroupOf is the item's source in one group, "" when none.
@@ -73,12 +81,14 @@ func oneSource(source string) map[string]string {
 	return map[string]string{string(group): source}
 }
 
-// sourcesMap is the sources map of an item that holds its own source and an AC
-// meter; either may be blank.
-func sourcesMap(own, ac string) map[string]string {
+// sourcesMap is the sources map of an item that holds its own source and any
+// number of extra sources (an AC meter, a temperature sensor); each may be blank.
+func sourcesMap(own string, extras ...string) map[string]string {
 	out := oneSource(own)
-	for group, source := range oneSource(ac) {
-		out[group] = source
+	for _, extra := range extras {
+		for group, source := range oneSource(extra) {
+			out[group] = source
+		}
 	}
 	return out
 }
@@ -88,13 +98,13 @@ func sourceOf(item equipmentItem, group sourceGroup) string {
 	return item.Sources[string(group)]
 }
 
-// tileSource is the item's own source: the one outside the AC meter group, for
+// tileSource is the item's own source: the one outside every extra group, for
 // the readers that have no group to ask for (tiles, lamps and the like). PR 8
 // (ADR 0314) replaces it: a tile then names the reading it shows, and the
 // reading names its source.
 func tileSource(item equipmentItem) string {
 	for group, source := range item.Sources {
-		if group != string(sourceAC) {
+		if !isExtraGroup(sourceGroup(group)) {
 			return source
 		}
 	}
@@ -107,12 +117,14 @@ func acSource(item equipmentItem) string {
 }
 
 // errEquipmentSourcesMany is the refusal of a source beyond the limit: one
-// source of its own plus an AC meter, until PR 8 lets an item hold more.
-const errEquipmentSourcesMany = "an item holds one source plus an AC meter for now"
+// source of its own plus an AC meter and a temperature sensor, until PR 8 lets
+// an item hold more.
+const errEquipmentSourcesMany = "an item holds one source plus an AC meter and a temperature sensor for now"
 
 // checkSources checks a sources map and returns it normalised. Each key must be
 // the group parseSource gives its value, and an item holds at most one source
-// outside the AC meter group. One source per group is the map itself.
+// outside the extra groups. One source per group is the map itself, so an extra
+// group needs no count of its own.
 func checkSources(sources map[string]string) (map[string]string, error) {
 	out := make(map[string]string, len(sources))
 	own := 0
@@ -128,7 +140,7 @@ func checkSources(sources map[string]string) (map[string]string, error) {
 		if strings.TrimSpace(key) != string(group) {
 			return nil, fmt.Errorf("%s is a %s source, not %q: key it by its group", source, group, key)
 		}
-		if group != sourceAC {
+		if !isExtraGroup(group) {
 			own++
 		}
 		out[string(group)] = source

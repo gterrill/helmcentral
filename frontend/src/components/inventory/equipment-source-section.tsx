@@ -6,7 +6,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { sourceOwner } from '@/lib/equipment-source-take'
-import { acSource, addableGroups, tileSource, withGroupSource } from '@/lib/equipment-sources'
+import { EXTRA_GROUPS, addableGroups, isExtraGroup, itemSource, tileSource, withGroupSource } from '@/lib/equipment-sources'
 import type { EquipmentInput } from '@/hooks/use-inventory'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
@@ -41,17 +41,31 @@ function rowLabel(row: DiscoveryRow, timeZone: string | undefined): string {
   return reading === '' ? row.source : `${row.source} · ${reading}`
 }
 
-/** An item holds one source of its own and one AC meter: the two slots a take can fill. */
-function slotOf(group: SourceKind | null): 'own' | 'ac' {
-  return group === 'ac' ? 'ac' : 'own'
+/** An item holds one source of its own and one in each extra group: the slots a take can fill. */
+type Slot = 'own' | SourceKind
+
+function slotOf(group: SourceKind | null): Slot {
+  return group !== null && isExtraGroup(group) ? group : 'own'
+}
+
+/** What an extra group's row is called: "AC meter", "Temperature sensor". */
+function extraLabel(group: SourceKind): string {
+  const noun = SOURCE_KIND_NOUNS[group]
+  return noun.startsWith('AC ') ? noun : noun.charAt(0).toUpperCase() + noun.slice(1)
+}
+
+/** What a row says about its extra group beneath it. */
+const EXTRA_DESCRIPTIONS: Partial<Record<SourceKind, string>> = {
+  ac: "The meter on this item's AC output. On the generator it is where the Generator tile's power comes from.",
+  temperature: "A temperature sensor on a GX input, such as the one in the hot water tank. It does not change what the item's own source is.",
 }
 
 /**
  * The home of an equipment item's SignalK sources: what the boat reports that
  * this item is. An item holds one source of its own (an engine, a battery, a
  * tank, a generator and so on, or none for other gear) and may hold one AC meter
- * beside it; the generator's real power is read from the generator item's AC
- * meter. One row per source, each a list of what the boat is reporting now plus
+ * and one temperature sensor beside it; the generator's real power is read from
+ * the generator item's AC meter. One row per source, each a list of what the boat is reporting now plus
  * whatever this item already owns, so a source cannot be typed in. A source
  * another item owns is listed with its reading and its owner; choosing it stages
  * a swap or move, which the editor confirms in its Save bar. One swap or move is
@@ -62,14 +76,13 @@ function slotOf(group: SourceKind | null): 'own' | 'ac' {
  */
 export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft, discovery, canWrite }: EquipmentSourceSectionProps) {
   const draftSource = tileSource(draft)?.source ?? ''
-  const draftAC = acSource(draft)
   const kind = sourceKindOf(draftSource)
   const timeZone = useVesselStateSelector(selectTimeZone)
   const noData = !discovery.connected && discovery.groups.length === 0
   // The row of a source of one's own shows while the item holds one, and as the
   // empty first row of an item that holds nothing at all.
   const showOwnRow = draftSource !== '' || Object.keys(draft.sources).length === 0
-  const addable = addableGroups(draft.sources).filter((g) => !(showOwnRow && g !== 'ac'))
+  const addable = addableGroups(draft.sources).filter((g) => !(showOwnRow && !isExtraGroup(g)))
 
   const [pickError, setPickError] = useState('')
   const [adding, setAdding] = useState<SourceKind | null>(null)
@@ -95,7 +108,7 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
         .filter((owner) => owner !== null && owner.id !== id)
       if (owners.length > 0 && owners[0]) next.take_source_from = owners[0].id
       else delete next.take_source_from
-      const own = Object.entries(sources).find(([g]) => g !== 'ac')?.[1] ?? ''
+      const own = Object.entries(sources).find(([g]) => !isExtraGroup(g))?.[1] ?? ''
       // Bank figures belong to a battery; the server refuses them anywhere else.
       if (sourceKindOf(own) !== 'battery') {
         next.capacity_ah = 0
@@ -114,9 +127,10 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
   }
 
   /** Sets one source of the draft. An own source replaces the item's other own source; None removes it. */
-  const pick = (slot: 'own' | 'ac', source: string) => {
+  const pick = (slot: Slot, source: string) => {
     if (source === '') {
-      const rest = Object.fromEntries(Object.entries(draft.sources).filter(([g]) => (slot === 'ac' ? g !== 'ac' : g === 'ac')))
+      // Removing a slot leaves every other: the own source or one extra group.
+      const rest = Object.fromEntries(Object.entries(draft.sources).filter(([g]) => slotOf(g as SourceKind) !== slot))
       apply(rest)
       return
     }
@@ -159,7 +173,7 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
   return (
     <FormSection
       title="SignalK sources"
-      description="What the boat reports that this item is: an engine, a battery, a tank and so on, plus an AC meter on a generator. Other gear leaves it empty. Tiles showing this item follow its sources, and its name is what tiles, alarms and Mate call it."
+      description="What the boat reports that this item is: an engine, a battery, a tank and so on, plus an AC meter on a generator or a temperature sensor on a heater. Other gear leaves it empty. Tiles showing this item follow its sources, and its name is what tiles, alarms and Mate call it."
     >
       <FieldGroup>
         {showOwnRow && (
@@ -173,7 +187,7 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
               onChange={(e) => pick('own', e.target.value)}
             >
               <option value="">None</option>
-              {DISCOVERY_KINDS.filter((k) => k !== 'ac').map((k) => {
+              {DISCOVERY_KINDS.filter((k) => !isExtraGroup(k)).map((k) => {
                 const group = discovery.groups.find((g) => g.kind === k)
                 if (!group || group.rows.length === 0) return null
                 return <optgroup key={k} label={SOURCE_KIND_LABELS[k]}>{rowOptions(k)}</optgroup>
@@ -194,30 +208,31 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
           </Field>
         )}
 
-        {draftAC !== '' && (
-          <Field>
-            <FieldLabel htmlFor="equipment-ac-source">AC meter</FieldLabel>
-            <select
-              id="equipment-ac-source"
-              className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
-              value={draftAC}
-              disabled={!canWrite}
-              onChange={(e) => pick('ac', e.target.value)}
-            >
-              <option value="">None</option>
-              {rowOptions('ac')}
-              {!discovery.groups.some((g) => g.rows.some((r) => r.source === draftAC)) && <option value={draftAC}>{`${draftAC} · not reporting now`}</option>}
-            </select>
-            <FieldDescription>
-              The meter on this item&apos;s AC output. On the generator it is where the Generator tile&apos;s power comes from.
-            </FieldDescription>
-            {warnings(draftAC)}
-          </Field>
-        )}
+        {EXTRA_GROUPS.filter((group) => itemSource(draft, group) !== '').map((group) => {
+          const held = itemSource(draft, group)
+          return (
+            <Field key={group}>
+              <FieldLabel htmlFor={`equipment-${group}-source`}>{extraLabel(group)}</FieldLabel>
+              <select
+                id={`equipment-${group}-source`}
+                className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
+                value={held}
+                disabled={!canWrite}
+                onChange={(e) => pick(group, e.target.value)}
+              >
+                <option value="">None</option>
+                {rowOptions(group)}
+                {!discovery.groups.some((g) => g.rows.some((r) => r.source === held)) && <option value={held}>{`${held} · not reporting now`}</option>}
+              </select>
+              <FieldDescription>{EXTRA_DESCRIPTIONS[group]}</FieldDescription>
+              {warnings(held)}
+            </Field>
+          )
+        })}
 
         {adding !== null && (
           <Field>
-            <FieldLabel htmlFor="equipment-add-source">{adding === 'ac' ? 'AC meter' : `Source (${SOURCE_KIND_NOUNS[adding]})`}</FieldLabel>
+            <FieldLabel htmlFor="equipment-add-source">{isExtraGroup(adding) ? extraLabel(adding) : `Source (${SOURCE_KIND_NOUNS[adding]})`}</FieldLabel>
             <div className="flex min-w-0 items-center gap-2">
               <select
                 id="equipment-add-source"
@@ -244,9 +259,9 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
               onChange={(e) => { if (e.target.value !== '') setAdding(e.target.value as SourceKind) }}
             >
               <option value="">Add a source…</option>
-              {addable.map((g) => <option key={g} value={g}>{g === 'ac' ? 'AC meter' : SOURCE_KIND_NOUNS[g]}</option>)}
+              {addable.map((g) => <option key={g} value={g}>{isExtraGroup(g) ? extraLabel(g) : SOURCE_KIND_NOUNS[g]}</option>)}
             </select>
-            <FieldDescription>An item holds one source of its own and one AC meter.</FieldDescription>
+            <FieldDescription>An item holds one source of its own, an AC meter and a temperature sensor.</FieldDescription>
           </Field>
         )}
 

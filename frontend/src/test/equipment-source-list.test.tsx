@@ -29,6 +29,10 @@ const discovery: VesselDiscoveryResponse = {
       row('electrical.ac.2', { item: { id: 'spare', name: 'Spare meter' } }),
     ] },
     { kind: 'battery', mappable: true, signature_label: 'voltage', rows: [row('electrical.batteries.1', { item: { id: 'bank', name: 'Bank', figures: 'bank' } })] },
+    { kind: 'temperature', mappable: true, signature_label: 'temperature', rows: [
+      row('environment.venus.24', { metrics: [{ label: 'Temperature', text: '27.0 °C' }] }),
+      row('environment.venus.25', { item: { id: 'cabin', name: 'Cabin sensor' } }),
+    ] },
   ],
 }
 
@@ -69,15 +73,20 @@ describe('the Sources list', () => {
 
   it('Add a source offers only what the server would allow', () => {
     const { unmount } = render(<Harness initial={{ generator: 'electrical.generator.0' }} />)
-    // One own source: only the AC meter can be added.
+    // One own source: the AC meter and the temperature sensor can be added.
     const add = screen.getByLabelText('Add a source')
-    expect(within(add).getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a source…', 'AC meter'])
+    expect(within(add).getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a source…', 'AC meter', 'Temperature sensor'])
     unmount()
 
-    // Both held: nothing is left to add, so the control is not offered.
-    const both = render(<Harness initial={{ generator: 'electrical.generator.0', ac: 'electrical.ac.0' }} />)
+    // Own source and meter held: only the sensor is left.
+    const meter = render(<Harness initial={{ generator: 'electrical.generator.0', ac: 'electrical.ac.0' }} />)
+    expect(within(screen.getByLabelText('Add a source')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a source…', 'Temperature sensor'])
+    meter.unmount()
+
+    // All three held: nothing is left to add, so the control is not offered.
+    const all = render(<Harness initial={{ generator: 'electrical.generator.0', ac: 'electrical.ac.0', temperature: 'environment.venus.24' }} />)
     expect(screen.queryByLabelText('Add a source')).toBeNull()
-    both.unmount()
+    all.unmount()
 
     // Only a meter: a source of its own can still be added, and the meter cannot.
     render(<Harness initial={{ ac: 'electrical.ac.0' }} />)
@@ -126,15 +135,70 @@ describe('the Sources list', () => {
   })
 })
 
+describe('the Sources list with a temperature sensor', () => {
+  const heater = { switch: 'electrical.switches.gx.relay2', temperature: 'environment.venus.24' }
+
+  it('shows a switch row and a sensor row', () => {
+    render(<Harness initial={heater} id="heater" />)
+
+    expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('electrical.switches.gx.relay2')
+    expect((screen.getByLabelText('Temperature sensor') as HTMLSelectElement).value).toBe('environment.venus.24')
+    expect(screen.queryByLabelText('AC meter')).toBeNull()
+    // The own row lists no sensors: a sensor is not an own source.
+    expect(within(screen.getByLabelText('Source')).queryByRole('option', { name: /environment\.venus/ })).toBeNull()
+  })
+
+  it('removes the sensor with None and leaves the switch', () => {
+    render(<Harness initial={heater} id="heater" />)
+
+    fireEvent.change(screen.getByLabelText('Temperature sensor'), { target: { value: '' } })
+
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"switch":"electrical.switches.gx.relay2"}')
+    expect(screen.queryByLabelText('Temperature sensor')).toBeNull()
+  })
+
+  it('adds a temperature sensor beside the item\'s own source', () => {
+    render(<Harness initial={{ switch: 'electrical.switches.gx.relay2' }} id="heater" />)
+
+    fireEvent.change(screen.getByLabelText('Add a source'), { target: { value: 'temperature' } })
+    fireEvent.change(screen.getByLabelText('Temperature sensor'), { target: { value: 'environment.venus.24' } })
+
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"switch":"electrical.switches.gx.relay2","temperature":"environment.venus.24"}')
+  })
+
+  it('stages a move of an owned sensor, one take per save, and a new item cannot take it', () => {
+    const { unmount } = render(<Harness initial={{ switch: 'electrical.switches.gx.relay2' }} id="heater" />)
+    fireEvent.change(screen.getByLabelText('Add a source'), { target: { value: 'temperature' } })
+    fireEvent.change(screen.getByLabelText('Temperature sensor'), { target: { value: 'environment.venus.25' } })
+    expect(screen.getByTestId('take')).toHaveTextContent('cabin')
+    unmount()
+
+    render(<Harness initial={{}} saved={{}} id={null} />)
+    fireEvent.change(screen.getByLabelText('Add a source'), { target: { value: 'temperature' } })
+    expect(within(screen.getByLabelText('Temperature sensor')).getByRole('option', { name: 'environment.venus.25 · on Cabin sensor' })).toBeDisabled()
+  })
+
+  it('names the sensor in a staged take', () => {
+    const move = sourceTakePlan('cabin', { switch: 'electrical.switches.gx.relay2', temperature: 'environment.venus.25' }, { switch: 'electrical.switches.gx.relay2' }, discovery)
+    expect(move).toMatchObject({ mode: 'move', group: 'temperature', ownerName: 'Cabin sensor' })
+    expect(sourceTakeMessage(move!, 'Hot water heater')).toBe('Move environment.venus.25 from Cabin sensor. Cabin sensor will have no temperature sensor.')
+    expect(sourceTakeLabel(move!)).toBe('Move temperature sensor')
+
+    const swap = sourceTakePlan('cabin', { temperature: 'environment.venus.25' }, { temperature: 'environment.venus.24' }, discovery)
+    expect(sourceTakeMessage(swap!, 'Hot water heater')).toBe('Swap temperature sensors with Cabin sensor. Hot water heater gets environment.venus.25, Cabin sensor gets environment.venus.24.')
+    expect(sourceTakeLabel(swap!)).toBe('Swap temperature sensors')
+  })
+})
+
 describe('equipment-sources helpers', () => {
   it('an item holds one source of its own plus an AC meter', () => {
     expect(addableGroups({})).toContain('ac')
     // Discovery never lists a switch, so Add a source would have nothing to offer for it.
     expect(addableGroups({})).not.toContain('switch')
     expect(addableGroups({ ac: 'a' })).not.toContain('switch')
-    expect(addableGroups({ generator: 'g' })).toEqual(['ac'])
+    expect(addableGroups({ generator: 'g' })).toEqual(['ac', 'temperature'])
     expect(addableGroups({ ac: 'a' })).not.toContain('ac')
-    expect(addableGroups({ generator: 'g', ac: 'a' })).toEqual([])
+    expect(addableGroups({ generator: 'g', ac: 'a', temperature: 't' })).toEqual([])
   })
 
   it('tileSource is the item\'s own source, never the AC meter', () => {

@@ -470,7 +470,8 @@ func updateEquipmentHandler(c echo.Context) error {
 
 	// The item that is the hot water heater's switch keeps a switch that takes
 	// commands, whichever way its source changes (ADR 0311). Only a take in the
-	// item's own source group moves a switch; an AC meter never does.
+	// item's own source group moves a switch; an extra source (an AC meter, a
+	// temperature sensor) never does.
 	existingSource, newSource := tileSource(existing), tileSource(item)
 	changes := []itemSourceChange{{ID: existing.ID, OldSource: existingSource, NewSource: newSource}}
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {

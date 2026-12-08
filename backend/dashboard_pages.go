@@ -1757,7 +1757,7 @@ func validateGaugeGroupWidget(w dashboardLayoutItem) string {
 		if w.GaugeGroup.EquipmentID != "" {
 			return "gauge group names an equipment item but no equipment kind: " + w.ID
 		}
-	} else if !validSourceGroup(kind) || kind == sourceSwitch || kind == sourceAC {
+	} else if !validSourceGroup(kind) || kind == sourceSwitch || isExtraGroup(kind) {
 		return "unknown gauge group equipment kind: " + w.GaugeGroup.EquipmentKind
 	}
 	if len(w.GaugeGroup.EquipmentID) > equipmentIDMaxLen {

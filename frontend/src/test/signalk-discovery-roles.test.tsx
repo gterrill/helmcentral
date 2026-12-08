@@ -279,6 +279,54 @@ describe('Settings -> SignalK: Discovery', () => {
     })
   })
 
+  it('offers a temperature sensor Assign only, to heater and Other items that hold none, and says what to do when there is none', async () => {
+    discoveryBody = {
+      ...discoveryBody,
+      groups: [
+        { kind: 'temperature', mappable: true, signature_label: 'temperature', rows: [row('environment.venus.24', '24', [{ label: 'Temperature', text: '27.0 °C' }])] },
+      ],
+    }
+    equipmentItems = [
+      item({ id: 'heater', name: 'Hot water heater', system: 'electrical', kind: 'heater', sources: { switch: 'electrical.switches.gx.relay2' } }),
+      item({ id: 'sensed', name: 'Old heater', system: 'electrical', kind: 'heater', sources: { temperature: 'environment.venus.9' } }),
+      item({ id: 'cabin', name: 'Cabin', kind: 'other' }),
+      item({ id: 'bank-1', name: 'Lithium bank', system: 'electrical', kind: 'battery', sources: { battery: 'electrical.batteries.512' } }),
+    ]
+    render(<SignalKDiscoverySection />)
+
+    await screen.findByText('environment.venus.24')
+    expect(screen.getByRole('heading', { name: 'Temperature sensors' })).toBeInTheDocument()
+    const sensor = screen.getByText('environment.venus.24').closest('div.grid') as HTMLElement
+    expect(within(sensor).getByText('Temperature 27.0 °C')).toBeInTheDocument()
+    expect(within(sensor).queryByRole('button', { name: 'Create item' })).toBeNull()
+    fireEvent.click(within(sensor).getByRole('button', { name: 'Assign to item' }))
+    const picker = within(sensor).getByLabelText('Item for environment.venus.24')
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose an item…', 'Cabin', 'Hot water heater'])
+    fireEvent.change(picker, { target: { value: 'heater' } })
+    fireEvent.click(within(sensor).getByRole('button', { name: 'Assign' }))
+
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment/heater') && (init as RequestInit | undefined)?.method === 'PUT')
+      expect(put).toBeDefined()
+      expect(JSON.parse(String((put![1] as RequestInit).body)).sources).toEqual({ switch: 'electrical.switches.gx.relay2', temperature: 'environment.venus.24' })
+    })
+  })
+
+  it('tells the operator to make the heater item first when no item can take a sensor', async () => {
+    discoveryBody = {
+      ...discoveryBody,
+      groups: [
+        { kind: 'temperature', mappable: true, signature_label: 'temperature', rows: [row('environment.venus.24', '24', [])] },
+      ],
+    }
+    equipmentItems = [item({ id: 'bank-1', name: 'Lithium bank', system: 'electrical', kind: 'battery', sources: { battery: 'electrical.batteries.512' } })]
+    render(<SignalKDiscoverySection />)
+
+    await screen.findByText('environment.venus.24')
+    expect(screen.getByText(/No item can take it yet: a temperature sensor goes to a heater or Other item that has none. Make the heater item first/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Assign to item' })).toBeDisabled()
+  })
+
   it('says Not reporting for a source an item still owns that the boat has stopped reporting', async () => {
     render(<SignalKDiscoverySection />)
 

@@ -100,9 +100,10 @@ func newGearSources(disc discoveryResponse, in newGearInput) []newGearSource {
 			continue
 		}
 		group, _, ok := parseSource(source)
-		if !ok || group == sourceAC {
-			// An AC meter is only ever assigned to an item that exists: there is
-			// no Create item for it, so it is not new gear.
+		if !ok || isExtraGroup(group) {
+			// An extra source (an AC meter, a temperature sensor) is only ever
+			// assigned to an item that exists: there is no Create item for it, so
+			// it is not new gear.
 			continue
 		}
 		leaf := strings.TrimPrefix(path, source+".")

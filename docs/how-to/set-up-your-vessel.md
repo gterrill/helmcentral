@@ -98,8 +98,8 @@ can offer it. Choose **Ignore** for that one.
 
 1. Open **Settings → SignalK**. Once Helmcentral is connected, **Discovery**
    lists what the boat reports, grouped by kind: engines, batteries,
-   alternators, solar controllers, tanks, generators, chargers, inverters and AC
-   meters. Each row shows its live readings so you can tell one from another, for
+   alternators, solar controllers, tanks, generators, chargers, inverters, AC
+   meters and temperature sensors. Each row shows its live readings so you can tell one from another, for
    example "RPM 1800 rpm · Coolant 77 °C" for an engine.
 2. On a row with no item yet, choose **Assign to item** and pick one of your
    existing items that doesn't own a source yet. Or choose **Create item**,
@@ -110,6 +110,13 @@ can offer it. Choose **Ignore** for that one.
    because a meter belongs to a piece of equipment that already exists. The list
    holds your generator items and items of kind Other that have no AC meter yet.
    An item keeps its own source when you assign it a meter.
+5. A temperature sensor row, a GX input that reports a temperature, works the
+   same way. It offers **Assign to item** only, to your heater items and items
+   of kind Other that have no sensor yet. If you haven't made the heater item
+   yet, the row says to make it first, and then you come back and assign the
+   sensor to it. An item keeps its own source when you assign it a sensor, so
+   the heater keeps its switch. A GX input that reports only humidity or
+   pressure isn't listed.
 
 You don't have to visit Discovery first for the Roles. Each dropdown under
 **Roles** lists your items for that kind. After them comes a **From the boat**
@@ -127,13 +134,15 @@ stopped reporting stays in the list and says **Not reporting now**.
 You can also set a source from the item itself: open the item in Inventory and
 use **Source** under **SignalK sources**. The list is the same one Discovery and
 Roles use, so there is nothing to type. An item holds one source of its own plus
-one AC meter. **Add a source** puts an AC meter on an item, and it only offers
-what the item can still hold. Choose **None** on the meter's row to take it off.
+one AC meter and one temperature sensor. **Add a source** puts either one on an
+item, and it only offers what the item can still hold. Choose **None** on the
+meter's or the sensor's row to take it off.
 
 ## Swap two items' sources, or move one
 
 If you find two tanks the wrong way round, you can put them right in one save.
-On the item's **Source** list, or its **AC meter** list, a source that another
+On the item's **Source** list, its **AC meter** list or its **Temperature
+sensor** list, a source that another
 item has is still there. It
 shows its live reading and the item that has it, for example
 "tanks.fuel.5 · 62% · on Fuel port".
@@ -155,6 +164,12 @@ An AC meter works the same way, one meter at a time. If the item already has an
 AC meter, it says "Swap AC meters with Shore meter." and the button reads **Swap
 AC meters**. If it has none, it says "Move electrical.ac.1 from Shore meter.
 Shore meter will have no AC meter." and the button reads **Move AC meter**.
+A temperature sensor works the same way. If the item already has a sensor, it
+says "Swap temperature sensors with Cabin sensor." and the button reads **Swap
+temperature sensors**. If it has none, it says "Move environment.venus.24 from
+Cabin sensor. Cabin sensor will have no temperature sensor." and the button
+reads **Move temperature sensor**. Taking a sensor away from the heater item
+doesn't touch its switch or its place as the hot water heater.
 Helmcentral does one swap or move per save, so a second source another item has
 stays greyed out until you save the first.
 

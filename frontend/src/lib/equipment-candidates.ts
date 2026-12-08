@@ -2,7 +2,7 @@ import type { EngineProfile } from '@/lib/engine-profiles'
 import type { TileItem } from '@/lib/equipment-tiles'
 import type { SourceKind } from '@/lib/vessel-settings'
 import { kindForSourceGroup } from '@/lib/equipment-kinds'
-import { acSource, tileSource } from '@/lib/equipment-sources'
+import { isExtraGroup, itemSource, tileSource } from '@/lib/equipment-sources'
 
 /**
  * Which inventory items could be a given kind of equipment, for the tile picker
@@ -25,9 +25,10 @@ import { acSource, tileSource } from '@/lib/equipment-sources'
  * numbers, and anything Stored is in a locker rather than installed. An item
  * that already owns a source is not a candidate.
  *
- * An AC meter is the exception: it is assigned to an item that holds its own
- * source or none, so the rule is the item's kind (a generator, or Other) and
- * that it has no AC meter yet. Other kinds are never offered one.
+ * An AC meter and a temperature sensor are the exception: each is assigned to
+ * an item that holds its own source or none, so the rule is the item's kind (a
+ * generator or Other for a meter, a heater or Other for a sensor) and that it
+ * has none of that group yet. Other kinds are never offered one.
  */
 const SYSTEMS: Record<SourceKind, readonly string[]> = {
   engine: ['propulsion'],
@@ -37,6 +38,7 @@ const SYSTEMS: Record<SourceKind, readonly string[]> = {
   charger: ['electrical'],
   inverter: ['electrical'],
   ac: ['electrical'],
+  temperature: ['electrical'],
   generator: ['electrical'],
   tank: ['fuel', 'water'],
   switch: ['electrical'],
@@ -57,16 +59,19 @@ function isInstalledEquipment(item: TileItem): boolean {
   return (item.quantity ?? 1) <= 1
 }
 
-/** An item that may hold an AC meter: a generator or Other, with none yet. */
-function isACMeterHolder(item: TileItem): boolean {
-  if (acSource(item) !== '') return false
-  return item.kind === undefined || item.kind === '' || item.kind === 'generator' || item.kind === 'other'
+/** The kinds of item that may hold a source of an extra group, besides Other. */
+const EXTRA_HOLDER_KINDS: Record<string, string> = { ac: 'generator', temperature: 'heater' }
+
+/** An item that may hold a source of an extra group: the group's own kind or Other, with none there yet. */
+function isExtraHolder(item: TileItem, group: SourceKind): boolean {
+  if (itemSource(item, group) !== '') return false
+  return item.kind === undefined || item.kind === '' || item.kind === EXTRA_HOLDER_KINDS[group] || item.kind === 'other'
 }
 
 export function candidateItems(kind: SourceKind, items: readonly TileItem[], profiles: readonly EngineProfile[]): TileItem[] {
   const profileKind = PROFILE_KINDS[kind]
   return items.filter((item) => {
-    if (kind === 'ac') return isInstalledEquipment(item) && isACMeterHolder(item)
+    if (isExtraGroup(kind)) return isInstalledEquipment(item) && isExtraHolder(item, kind)
     if (tileSource(item) !== null || !isInstalledEquipment(item)) return false
     if (item.kind === 'vessel') return false
     const rowKind = kindForSourceGroup(kind)

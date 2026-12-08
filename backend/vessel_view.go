@@ -294,12 +294,16 @@ func loadVesselView(settingsPath string) (vesselView, error) {
 func resolveVesselView(roles vesselRoles, items []sourceItem) vesselView {
 	var v vesselView
 	// byID holds each item's own source and acByID its AC meter, so an item
-	// that holds both is found by either.
+	// that holds both is found by either. A temperature sensor is neither: it
+	// reads no role.
 	byID := map[string]sourceItem{}
 	acByID := map[string]sourceItem{}
 	for _, it := range items {
 		if it.Group == sourceAC {
 			acByID[it.ID] = it
+			continue
+		}
+		if isExtraGroup(it.Group) {
 			continue
 		}
 		byID[it.ID] = it

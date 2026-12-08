@@ -155,8 +155,8 @@ func checkAlarmRuleTarget(q sqlQueryer, rule *alarmRule, prev *alarmRule) error 
 		if ref.Source != "" {
 			bySource[ref.Source] = ref
 		}
-		if ref.ACSource != "" {
-			bySource[ref.ACSource] = ref
+		for _, source := range ref.Extras {
+			bySource[source] = ref
 		}
 	}
 	unchanged := prev != nil && prev.ItemID == rule.ItemID && prev.Role == rule.Role && prev.Reading == rule.Reading && prev.SourceGroup == rule.SourceGroup
@@ -368,8 +368,9 @@ type alarmHolder struct {
 	Name        string `json:"name"`
 	SourceGroup string `json:"source_group,omitempty"`
 	Source      string `json:"source,omitempty"`
-	// GroupLabel is how the source is worded beside the item's name ("AC meter"),
-	// set on the AC meter entry of an item that holds it beside its own source.
+	// GroupLabel is how the source is worded beside the item's name ("AC meter",
+	// "Temperature sensor"), set on the entry of an extra source of an item that
+	// holds it beside another source.
 	GroupLabel string `json:"group_label,omitempty"`
 }
 
@@ -398,10 +399,11 @@ func alarmRuleHoldersHandler(c echo.Context) error {
 		held := ref.heldGroups()
 		for _, group := range held {
 			h := alarmHolder{ID: ref.ID, Name: ref.Name, SourceGroup: group, Source: ref.sourceIn(group)}
-			// The item's own source reads as the item's name; its AC meter is the
-			// one that needs telling apart.
-			if len(held) > 1 && group == string(sourceAC) {
-				h.GroupLabel = sourceKindNouns[sourceAC]
+			// The item's own source reads as the item's name; an extra source (its
+			// AC meter, its temperature sensor) is the one that needs telling apart.
+			if len(held) > 1 && isExtraGroup(sourceGroup(group)) {
+				noun := sourceKindNouns[sourceGroup(group)]
+				h.GroupLabel = strings.ToUpper(noun[:1]) + noun[1:]
 			}
 			items = append(items, h)
 		}
@@ -444,8 +446,13 @@ func alarmRuleNeedsItem(r alarmRule, refs []equipmentRef) bool {
 		return false
 	}
 	for _, ref := range refs {
-		if ref.Source == source || ref.ACSource == source {
+		if ref.Source == source {
 			return true
+		}
+		for _, extra := range ref.Extras {
+			if extra == source {
+				return true
+			}
 		}
 	}
 	return false
