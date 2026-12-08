@@ -551,6 +551,7 @@ func TestListEquipmentHandler_FiltersByQueryParams(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+	resp.Items = itemsWithoutVessel(resp.Items)
 	if len(resp.Items) != 1 || resp.Items[0].Name != "Spare impeller" {
 		t.Fatalf("expected only the impeller, got %+v", resp.Items)
 	}
@@ -1003,8 +1004,12 @@ func TestListEquipmentHandler_EveryFieldIsUnconditional(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(payload.Items) != 1 {
-		t.Fatalf("expected one item, got %d", len(payload.Items))
+	// The other row is the seeded Vessel.
+	if len(payload.Items) != 2 {
+		t.Fatalf("expected the item and the Vessel, got %d", len(payload.Items))
+	}
+	if payload.Items[0]["id"] == alarmVesselItemID {
+		payload.Items = payload.Items[1:]
 	}
 	for _, key := range []string{
 		"id", "name", "category", "system", "manufacturer", "model", "serial",

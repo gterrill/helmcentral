@@ -139,6 +139,7 @@ func TestInventory_EquipmentCreateUpdateAndRefusals(t *testing.T) {
 	env := newProposalEnv(t)
 	p := env.applyOK(t, `{"operations":[{"type":"equipment","action":"create","fields":{"name":"Liferaft","system":"safety","quantity":1,"aliases":["raft"]}}]}`)
 	items, _ := env.docs.ListEquipment(equipmentFilter{})
+	items = itemsWithoutVessel(items)
 	if len(items) != 1 || items[0].Name != "Liferaft" || items[0].System != "safety" || len(items[0].Aliases) != 1 {
 		t.Fatalf("got %+v (%s)", items, p.Result)
 	}

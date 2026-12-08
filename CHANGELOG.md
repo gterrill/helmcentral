@@ -41,6 +41,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   are deleted. The list of what depends on the equipment names them before you
   confirm.
 
+### Added
+
+- **The Vessel now appears in Inventory as an item of its own.** It stands for
+  the boat itself and holds every reading no other item owns, such as depth and
+  wind. Open it to rename it to your boat's name, then attach hull documents and
+  maintenance to it like any other item. It can't be deleted, and it owns no
+  SignalK source.
+
 ### Changed
 
 - **Equipment has a kind, and each kind has a built-in generic profile.** The

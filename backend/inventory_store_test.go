@@ -737,6 +737,7 @@ func TestDocumentStore_ListEquipmentFiltersByCategorySystemStatusZoneAndQuery(t 
 	if err != nil {
 		t.Fatalf("ListEquipment (category): %v", err)
 	}
+	byCategory = itemsWithoutVessel(byCategory)
 	if len(byCategory) != 1 || byCategory[0].ID != impeller.ID {
 		t.Fatalf("expected only the impeller by category, got %+v", byCategory)
 	}
@@ -1461,6 +1462,7 @@ func TestDocumentStore_ListEquipmentCarriesPhotoIDsForEveryItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListEquipment: %v", err)
 	}
+	items = itemsWithoutVessel(items)
 	if len(items) != 1 || len(items[0].PhotoIDs) != 1 || items[0].PhotoIDs[0] != photo.ID {
 		t.Fatalf("expected photo_ids carried through ListEquipment, got %+v", items)
 	}
@@ -1721,6 +1723,7 @@ func TestDocumentStore_ListEquipmentLeavesExclusivePhotoIDsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListEquipment: %v", err)
 	}
+	items = itemsWithoutVessel(items)
 	if len(items) != 1 || items[0].ExclusivePhotoIDs == nil || len(items[0].ExclusivePhotoIDs) != 0 {
 		t.Fatalf("expected exclusive_photo_ids left an empty (non-nil) slice by ListEquipment, got %+v", items)
 	}

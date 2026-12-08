@@ -270,3 +270,30 @@ settled four points on the way:
 
 The vessel kind exists as a generic so 3b can use it, and the store refuses it
 on any ordinary item, whoever asks: the REST handlers, Mate and import.
+
+## Built in PR 3b
+
+The Vessel is a real row. The documents store seeds the id `vessel`, named
+"Vessel", on `generic.vessel` with no source, when it opens. The seed is an
+`INSERT OR IGNORE`, so a rename survives a restart and a row removed by hand
+comes back. It is a seed, not a conversion: nothing moves onto it.
+
+- **The store enforces what the Vessel is.** `deleteEquipmentTx` refuses to
+  delete it. `validateEquipmentSource` and `takeEquipmentSourceTx` refuse a
+  source on it, and as the giver or taker of a swap or move. `updateEquipmentTx`
+  refuses any profile but `generic.vessel` on it. The vessel profile stays
+  refused on every other item, so the one exception is the pair of id and
+  profile. REST, Mate and import meet the same checks.
+- **Everything else is allowed.** The operator renames it and gives it notes,
+  documents and maintenance like any item.
+- **The holders endpoint reads its name from the row.** The made-up
+  `{"id":"vessel","name":"Vessel"}` is gone, so a rename shows in the alarm
+  rule Watches picker. A missing row is a server error, not a default name.
+- **Readers that skip it by construction.** The Vessel has no source, so the
+  source-based readers (roles, the tile pickers, the vessel view, discovery)
+  never see it. Roles validation refuses its id for every role and for
+  `solar_items_to_watch`. The editor hides Delete, the source section and Make
+  and model, and shows Kind fixed.
+- **Mate's `vessel_particulars` record is a different record type.** It uses the
+  same id string, but a Mate change names its type as well as its id, so the two
+  never meet.

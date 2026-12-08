@@ -62,7 +62,7 @@ func equipmentRecordType() *recordType {
 	return &recordType{
 		Name:    recordTypeEquipment,
 		Label:   "equipment item",
-		Summary: "An item in the equipment registry: gear aboard or a spare, with where it lives. Setting bin_id alone files it in that bin's location; setting zone_id alone to a different location takes it out of its old bin.",
+		Summary: "An item in the equipment registry: gear aboard or a spare, with where it lives. Setting bin_id alone files it in that bin's location; setting zone_id alone to a different location takes it out of its old bin. The item with id vessel is the boat itself: it can be renamed and given notes, documents and maintenance, but it can't be deleted, has no SignalK source and keeps its generic.vessel profile.",
 		Actions: []string{changeCreate, changeUpdate, changeDelete},
 		Filters: map[string]string{"query": "name, maker, model or alias contains this", "system": "one system", "status": "deployed or stored", "zone_id": "in this location", "bin_id": "in this bin"},
 		Fields: []recordField{
@@ -80,7 +80,7 @@ func equipmentRecordType() *recordType {
 			{Name: "location_detail", Kind: kindString, Writable: true, Description: "free text about where, e.g. \"port side, behind the panel\""},
 			{Name: "install_date", Kind: kindDate, Writable: true, Description: "YYYY-MM-DD or blank"},
 			{Name: "profile_id", Kind: kindString, Writable: true, Description: "the equipment profile it follows: a make-and-model profile, or the kind's generic profile (generic.engine, generic.battery, generic.heater, generic.tank and so on; an empty value means Other)"},
-			{Name: "kind", Kind: kindString, Description: "what sort of thing it is, taken from its profile: engine, alternator, generator, battery, heater, tank, solar_charger, charger, inverter, circuit or other; empty when its profile cannot be read. Change it by setting profile_id to the kind's generic profile"},
+			{Name: "kind", Kind: kindString, Description: "what sort of thing it is, taken from its profile: engine, alternator, generator, battery, heater, tank, solar_charger, charger, inverter, circuit, vessel (the boat itself, never given to another item) or other; empty when its profile cannot be read. Change it by setting profile_id to the kind's generic profile"},
 			{Name: "aliases", Kind: kindStringList, Writable: true, Description: "other names it goes by"},
 			{Name: "verified_aboard", Kind: kindBoolean, Writable: true, Description: "whether the operator has checked it is on the boat"},
 			{Name: "notes", Kind: kindString, Writable: true},
@@ -103,7 +103,7 @@ func equipmentRecordType() *recordType {
 		Update: updateEquipmentRecord,
 		Delete: func(env changeEnv, b recordSnapshot) error {
 			_, err := deleteEquipmentTx(env.tx, b.ID, false)
-			return err
+			return mapInventoryErrorOnly(err)
 		},
 		Effects:  equipmentDeleteEffects,
 		Describe: describeEquipment,
@@ -228,6 +228,16 @@ func mapInventoryError(err error) error {
 		return fieldErr("signalk_source", "%s", err)
 	case errors.Is(err, errEquipmentProfileReserved):
 		return fieldErr("profile_id", "a vessel profile is reserved for the Vessel and cannot be given to an item")
+	case errors.Is(err, errVesselProfileFixed):
+		return fieldErr("profile_id", "%s", err)
+	case errors.Is(err, errVesselStatusFixed):
+		return fieldErr("status", "%s", err)
+	case errors.Is(err, errVesselNoBin):
+		return fieldErr("bin_id", "%s", err)
+	case errors.Is(err, errVesselNoSource):
+		return fieldErr("signalk_source", "%s", err)
+	case errors.Is(err, errEquipmentIsVessel):
+		return fieldErr("id", "%s", err)
 	}
 	var inUse *inventoryInUseError
 	if errors.As(err, &inUse) {

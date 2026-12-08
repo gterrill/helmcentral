@@ -70,6 +70,29 @@ beforeEach(() => {
 })
 
 describe('EquipmentIndex', () => {
+  it("offers no Delete on the Vessel's row, but still on every other row", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).includes('/api/inventory/zones')) return Promise.resolve({ ok: true, json: async () => ({ zones }) })
+      if (String(url).includes('/api/inventory/equipment')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ items: [makeItem({ id: 'vessel', name: 'Vessel', system: 'other', kind: 'vessel', profile_id: 'generic.vessel' }), makeItem({})] }),
+        })
+      }
+      return Promise.resolve({ ok: false, json: async () => ({}) })
+    })
+    render(<Harness onOpenItem={vi.fn()} onNewItem={vi.fn()} />)
+    await screen.findByText('Generator')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Vessel' }))
+    expect(await screen.findByRole('menuitem', { name: 'Open' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Generator' }))
+    expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
+  })
+
   it('groups items by system in enum order, not alphabetically', async () => {
     fetchMock.mockImplementation((url: string) => {
       if (String(url).includes('/api/inventory/zones')) return Promise.resolve({ ok: true, json: async () => ({ zones }) })

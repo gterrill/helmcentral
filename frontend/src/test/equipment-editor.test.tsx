@@ -493,6 +493,56 @@ describe('EquipmentEditor', () => {
 
   // category is derived on the server from the SignalK source, so the editor
   // has no such choice: the source decides whether there is an hour meter.
+  // ADR 0314, PR 3b: the Vessel is an item of its own. It is renamed and given
+  // documents and maintenance like any item, but never deleted, never given a
+  // source and always on its one profile.
+  describe('the Vessel item', () => {
+    async function renderVessel() {
+      currentItem = makeItem({
+        id: 'vessel', name: 'Vessel', manufacturer: '', model: '', system: 'other', kind: 'vessel', profile_id: 'generic.vessel',
+      })
+      render(<EquipmentEditor id="vessel" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Vessel'))
+    }
+
+    it('has no Delete, no SignalK source section, no Make and model, and a Kind that cannot change', async () => {
+      await renderVessel()
+      expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
+      expect(screen.queryByText('SignalK source')).not.toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Make and model' })).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Make and model')).not.toBeInTheDocument()
+      // Kind is plain text, not a select with no matching option.
+      expect(screen.queryByRole('combobox', { name: 'Kind' })).not.toBeInTheDocument()
+      expect(screen.getByTestId('equipment-kind-fixed')).toHaveTextContent('Vessel')
+    })
+
+    it('has no Status choice and no Bin choice, so it stays deployed and out of every bin', async () => {
+      await renderVessel()
+      expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Bin' })).not.toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Zone' })).toBeInTheDocument()
+    })
+
+    it('lets the name be renamed and sends the profile unchanged', async () => {
+      await renderVessel()
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test Boat' } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+      await waitFor(() => {
+        const put = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment/vessel') && (init as RequestInit | undefined)?.method === 'PUT')
+        expect(put).toBeDefined()
+        expect(JSON.parse(String((put![1] as RequestInit).body))).toMatchObject({ name: 'Test Boat', profile_id: 'generic.vessel', signalk_source: '' })
+      })
+    })
+
+    it('still shows Delete, the source and Make and model on an ordinary item', async () => {
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument()
+      expect(screen.getByText('SignalK source')).toBeInTheDocument()
+      expect(screen.getByLabelText('Make and model')).toBeInTheDocument()
+    })
+  })
+
   it('has no Serviced by / Category choice', async () => {
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()

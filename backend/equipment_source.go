@@ -41,6 +41,9 @@ func (e *equipmentSourceTakenError) Error() string {
 // item keeps its own source across a save.
 func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) error {
 	item.SignalKSource = strings.TrimSpace(item.SignalKSource)
+	if selfID == alarmVesselItemID && item.SignalKSource != "" {
+		return errVesselNoSource
+	}
 	if err := validateSource(item.SignalKSource); err != nil {
 		return fmt.Errorf("%w: %s", errEquipmentSourceInvalid, err.Error())
 	}
@@ -127,6 +130,9 @@ func takeEquipmentSourceTx(tx *sql.Tx, now time.Time, id string, item equipmentI
 	}
 	if fromID == id {
 		return equipmentItem{}, fmt.Errorf("%w: an item cannot take a source from itself", errEquipmentSourceInvalid)
+	}
+	if id == alarmVesselItemID || fromID == alarmVesselItemID {
+		return equipmentItem{}, errVesselNoSource
 	}
 	source := strings.TrimSpace(item.SignalKSource)
 	if source == "" {

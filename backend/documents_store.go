@@ -323,6 +323,11 @@ func createDocumentsSchema(db *sql.DB) error {
 		return err
 	}
 
+	// The Vessel is an equipment item of its own (ADR 0314).
+	if err := seedVesselRow(db); err != nil {
+		return err
+	}
+
 	if err := createPlansSchema(db); err != nil {
 		return err
 	}

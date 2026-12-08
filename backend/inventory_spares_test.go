@@ -215,7 +215,7 @@ func TestEquipmentSpares_RebuildKeepsRowsAndEveryReference(t *testing.T) {
 		}
 		want := 1
 		if table == "equipment" {
-			want = 2
+			want = 3 // e1, e2 and the seeded Vessel
 		}
 		if n != want {
 			t.Errorf("%s: %d rows after the rebuild, want %d", table, n, want)

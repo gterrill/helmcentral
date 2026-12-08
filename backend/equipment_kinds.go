@@ -157,13 +157,43 @@ func fillItemKinds(q sqlQueryer, items []equipmentItem) error {
 	return nil
 }
 
-var errEquipmentProfileReserved = errors.New("a vessel profile is reserved for the Vessel and cannot be given to an item")
+var (
+	errEquipmentProfileReserved = errors.New("a vessel profile is reserved for the Vessel and cannot be given to an item")
+	// errEquipmentIsVessel is a delete asked of the Vessel, which is never
+	// removed.
+	errEquipmentIsVessel = errors.New("The Vessel can't be deleted")
+	// errVesselStatusFixed is a status other than deployed asked of the Vessel:
+	// stored would drop its maintenance out of Jobs.
+	errVesselStatusFixed = errors.New("The Vessel stays deployed; it can't be marked stored")
+	// errVesselNoBin is a bin asked of the Vessel, which is the boat and fits in none.
+	errVesselNoBin = errors.New("The Vessel can't be filed in a bin")
+	// errVesselProfileFixed is a profile change asked of the Vessel.
+	errVesselProfileFixed = errors.New("The Vessel's profile can't be changed")
+	// errVesselNoSource is a source given to, or taken from, the Vessel.
+	errVesselNoSource = errors.New("The Vessel owns no SignalK source")
+)
+
+// seedVesselRow inserts the Vessel item if it is missing. It is a seed, not a
+// conversion: INSERT OR IGNORE leaves an existing row, rename and all, alone,
+// and a row deleted by hand comes back. The profile need not exist yet:
+// profile_id is not a foreign key.
+func seedVesselRow(db *sql.DB) error {
+	now := time.Now().UTC().Unix()
+	if _, err := db.Exec(`INSERT OR IGNORE INTO equipment
+		(id, name, category, system, status, profile_id, created_at, updated_at)
+		VALUES (?, 'Vessel', 'general', 'other', 'deployed', ?, ?, ?)`,
+		alarmVesselItemID, genericProfileID(profileKindVessel), now, now); err != nil {
+		return fmt.Errorf("seed the Vessel item: %w", err)
+	}
+	return nil
+}
 
 // refuseReservedProfileTx refuses a profile of the reserved vessel kind on an
-// item. It lives in the store so REST, Mate and import all meet it. A profile
-// that does not exist is not this check's business: the handlers validate the
-// id, and a stored link to a deleted profile must stay editable.
-func refuseReservedProfileTx(tx *sql.Tx, profileID string) error {
+// item, except generic.vessel on the Vessel itself (itemID "vessel"; "" on
+// create). It lives in the store so REST, Mate and import all meet it. A
+// profile that does not exist is not this check's business: the handlers
+// validate the id, and a stored link to a deleted profile must stay editable.
+func refuseReservedProfileTx(tx *sql.Tx, itemID, profileID string) error {
 	if profileID == "" {
 		return nil
 	}
@@ -175,7 +205,7 @@ func refuseReservedProfileTx(tx *sql.Tx, profileID string) error {
 	if err != nil {
 		return fmt.Errorf("check profile kind: %w", err)
 	}
-	if kind == profileKindVessel {
+	if kind == profileKindVessel && !(itemID == alarmVesselItemID && profileID == genericProfileID(profileKindVessel)) {
 		return errEquipmentProfileReserved
 	}
 	return nil
