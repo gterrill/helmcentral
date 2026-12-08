@@ -131,7 +131,7 @@ func TestRecordHandHourReading_Validation(t *testing.T) {
 // gone quiet, so the API refuses one on an item that has a source.
 func TestRecordHandHourReading_RefusedOnItemWithMeterSource(t *testing.T) {
 	withTestDocumentStore(t)
-	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Main engine", Category: "mechanical", System: "propulsion", SignalKSource: "propulsion.main"})
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Main engine", Category: "mechanical", System: "propulsion", Sources: oneSource("propulsion.main")})
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestSetLastDoneHours_CountsAsAHandReadingOnlyWithoutAMeter(t *testing.T) {
 		t.Fatalf("Set last done hours are a hand reading dated that day, got %+v", view)
 	}
 
-	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Main engine", Category: "mechanical", System: "propulsion", SignalKSource: "propulsion.main"})
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Main engine", Category: "mechanical", System: "propulsion", Sources: oneSource("propulsion.main")})
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestSetLastDoneHours_ASecondSetOnTheSameDayReplacesTheFirst(t *testing.T) {
 func TestRuleView_ItemWithMeterNeverFallsBackToHandHours(t *testing.T) {
 	withTestDocumentStore(t)
 	withGlobalSnapshot(t, snapshotWithSelfValues(map[string]any{}))
-	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Main engine", Category: "mechanical", System: "propulsion", SignalKSource: "propulsion.main"})
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Main engine", Category: "mechanical", System: "propulsion", Sources: oneSource("propulsion.main")})
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}

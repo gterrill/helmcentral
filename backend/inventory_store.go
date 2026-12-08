@@ -223,18 +223,19 @@ type equipmentItem struct {
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 
-	// SignalKSource is the one SignalK node this item owns (ADR 0187), for
-	// example propulsion.port or electrical.batteries.1; "" when it owns none.
-	// At most one item owns a given source. CapacityAh, Cells, WarnVoltage and
+	// Sources are the SignalK nodes this item owns (ADR 0187, 0314), keyed by
+	// source group: {"engine": "propulsion.port"}, or {} when it owns none,
+	// never null. For now an item holds one source (PR 4c lifts that), and at
+	// most one item owns a given source. CapacityAh, Cells, WarnVoltage and
 	// HighVoltage describe a battery bank and are meaningful only on an item
 	// whose source is a battery: capacity and cell count are not something
 	// SignalK reliably publishes, and the two voltages override the linked
 	// profile's per-cell thresholds (zero means "use the profile's numbers").
-	SignalKSource string  `json:"signalk_source"`
-	CapacityAh    float64 `json:"capacity_ah"`
-	Cells         int     `json:"cells"`
-	WarnVoltage   float64 `json:"warn_voltage"`
-	HighVoltage   float64 `json:"high_voltage"`
+	Sources     map[string]string `json:"sources"`
+	CapacityAh  float64           `json:"capacity_ah"`
+	Cells       int               `json:"cells"`
+	WarnVoltage float64           `json:"warn_voltage"`
+	HighVoltage float64           `json:"high_voltage"`
 
 	// TankWarnPercent and TankAlarmPercent are a tank's own alarm levels as a
 	// percentage of full, and TankAlarmsOff silences its alarms while the Tanks
@@ -244,10 +245,8 @@ type equipmentItem struct {
 	TankAlarmPercent float64 `json:"tank_alarm_percent"`
 	TankAlarmsOff    bool    `json:"tank_alarms_off"`
 
-	// SourceKind and HourMeterSource are derived from SignalKSource on every
-	// read and ignored on a write: the kind is the source's group (engine,
-	// battery, ...), and the hour meter is the source's own runtime counter.
-	SourceKind      string `json:"source_kind"`
+	// HourMeterSource is derived from the item's source on every read and
+	// ignored on a write: the source's own runtime counter.
 	HourMeterSource string `json:"hour_meter_source"`
 
 	// Joined, read-only. Always the zero value on a value CreateEquipment/
@@ -829,7 +828,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	var it equipmentItem
 	var zoneID, binID, zoneName, binCode sql.NullString
 	var required sql.NullInt64
-	var aliasesJSON string
+	var aliasesJSON, source string
 	var verified, tankAlarmsOff int
 	var createdAt, updatedAt int64
 
@@ -837,7 +836,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		&it.ID, &it.Name, &it.Category, &it.System, &it.Manufacturer, &it.Model, &it.Serial, &it.PartNumber, &it.Quantity, &required, &it.Status,
 		&zoneID, &binID, &it.LocationDetail, &it.InstallDate, &it.ProfileID, &aliasesJSON,
 		&verified, &it.Notes, &createdAt, &updatedAt,
-		&it.SignalKSource, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
+		&source, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
 		&it.TankWarnPercent, &it.TankAlarmPercent, &tankAlarmsOff,
 		&zoneName, &binCode, &it.LinkCount,
 	); err != nil {
@@ -871,10 +870,8 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		aliases = []string{}
 	}
 	it.Aliases = aliases
-	if group, _, ok := parseSource(it.SignalKSource); ok {
-		it.SourceKind = string(group)
-		it.HourMeterSource = sourceHourMeterPath(it.SignalKSource)
-	}
+	it.Sources = oneSource(source)
+	it.HourMeterSource = sourceHourMeterPath(source)
 
 	return it, nil
 }
@@ -1127,7 +1124,7 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	if err := refuseReservedProfileTx(tx, "", item.ProfileID); err != nil {
 		return equipmentItem{}, err
 	}
-	item.Category = deriveEquipmentCategory(item.SignalKSource)
+	item.Category = deriveEquipmentCategory(tileSource(item))
 
 	resolvedZoneID, err := validateEquipmentLocation(tx, item.ZoneID, item.BinID)
 	if err != nil {
@@ -1156,12 +1153,12 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("create equipment: %w", err)
 	}
-	if err := setEquipmentSourceTx(tx, id, item.SignalKSource); err != nil {
+	if err := setEquipmentSourceTx(tx, id, tileSource(item)); err != nil {
 		return equipmentItem{}, err
 	}
 	// A new item claims the Vessel's rules on its source (ADR 0314).
-	if item.SignalKSource != "" {
-		if err := claimVesselRulesTx(tx, now, id, item.SignalKSource); err != nil {
+	if source := tileSource(item); source != "" {
+		if err := claimVesselRulesTx(tx, now, id, source); err != nil {
 			return equipmentItem{}, err
 		}
 	}
@@ -1234,7 +1231,7 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 			return equipmentItem{}, errVesselNoBin
 		}
 	}
-	item.Category = deriveEquipmentCategory(item.SignalKSource)
+	item.Category = deriveEquipmentCategory(tileSource(item))
 	var oldSource string
 	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), id).Scan(&oldSource); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: read source: %w", err)
@@ -1267,21 +1264,21 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: %w", err)
 	}
-	if err := setEquipmentSourceTx(tx, id, item.SignalKSource); err != nil {
+	if err := setEquipmentSourceTx(tx, id, tileSource(item)); err != nil {
 		return equipmentItem{}, err
 	}
 	// Rules follow the item to another source in the same group; a different
 	// group hands them back to the Vessel. Either way the item claims the
 	// Vessel's rules on the source it now holds (ADR 0314).
 	oldGroup, _, _ := parseSource(oldSource)
-	newGroup, _, _ := parseSource(item.SignalKSource)
+	newGroup, _, _ := parseSource(tileSource(item))
 	if oldSource != "" && oldGroup != newGroup {
 		if err := releaseItemRulesTx(tx, now, id, oldSource, false); err != nil {
 			return equipmentItem{}, err
 		}
 	}
-	if item.SignalKSource != "" {
-		if err := claimVesselRulesTx(tx, now, id, item.SignalKSource); err != nil {
+	if source := tileSource(item); source != "" {
+		if err := claimVesselRulesTx(tx, now, id, source); err != nil {
 			return equipmentItem{}, err
 		}
 	}

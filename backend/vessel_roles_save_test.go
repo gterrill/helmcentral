@@ -37,7 +37,7 @@ func TestReseedAfterAnEngineItemIsMappedSeedsTheFrozenRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.SignalKSource = "propulsion.port"
+	engine.Sources = oneSource("propulsion.port")
 	if _, err := store.UpdateEquipment(engine.ID, engine); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestChangingTheHouseBankMovesRulesThatFollowIt(t *testing.T) {
 	withTempAlarmRules(t)
 	store := vesselFixtureStore(t)
 	mk := func(name, source string) string {
-		item, err := store.CreateEquipment(equipmentItem{Name: name, SignalKSource: source})
+		item, err := store.CreateEquipment(equipmentItem{Name: name, Sources: oneSource(source)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,7 +256,7 @@ func TestChangingTheHouseBankMovesRulesThatFollowIt(t *testing.T) {
 
 	// Remapping the bank item itself moves the rule too.
 	bank, _ := store.GetEquipment(bankB)
-	bank.SignalKSource = "electrical.batteries.9"
+	bank.Sources = oneSource("electrical.batteries.9")
 	if _, err := store.UpdateEquipment(bankB, bank); err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestUpdateSettings_UnchangedStaleRoleDoesNotBlockOtherSaves(t *testing.T) {
 	t.Setenv("SETTINGS_FILE", settingsPath)
 	withTempAlarmRules(t)
 	store := vesselFixtureStore(t)
-	bank, err := store.CreateEquipment(equipmentItem{Name: "Lithium bank", SignalKSource: "electrical.batteries.512"})
+	bank, err := store.CreateEquipment(equipmentItem{Name: "Lithium bank", Sources: oneSource("electrical.batteries.512")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestUpdateSettings_UnchangedStaleRoleDoesNotBlockOtherSaves(t *testing.T) {
 		t.Fatalf("got %d %v", code, body)
 	}
 
-	bank.SignalKSource = ""
+	bank.Sources = oneSource("")
 	if _, err := store.UpdateEquipment(bank.ID, bank); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestUpdateSettings_UnchangedStaleRoleDoesNotBlockOtherSaves(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("an unchanged stale role must not block another save, got %d %v", code, body)
 	}
-	other, err := store.CreateEquipment(equipmentItem{Name: "Engine", SignalKSource: "propulsion.port"})
+	other, err := store.CreateEquipment(equipmentItem{Name: "Engine", Sources: oneSource("propulsion.port")})
 	if err != nil {
 		t.Fatal(err)
 	}

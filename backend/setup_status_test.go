@@ -237,11 +237,11 @@ func TestGetSetupStatusHandlerReadsRolesWithNone(t *testing.T) {
 	settingsPath := writeTestSettings(t, "127.0.0.1", 3000)
 	t.Setenv("SETTINGS_FILE", settingsPath)
 	store := vesselFixtureStore(t)
-	eng, err := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
+	eng, err := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	bank, err := store.CreateEquipment(equipmentItem{Name: "House bank", SignalKSource: "electrical.batteries.512"})
+	bank, err := store.CreateEquipment(equipmentItem{Name: "House bank", Sources: oneSource("electrical.batteries.512")})
 	if err != nil {
 		t.Fatal(err)
 	}

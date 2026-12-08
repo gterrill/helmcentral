@@ -47,6 +47,67 @@ func equipmentSourceOf(idExpr string) string {
 	return `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = ` + idExpr + `), '')`
 }
 
+// oneSource is the sources map of an item that holds source: {} for none,
+// otherwise one entry keyed by the source's group. A source that does not
+// parse is keyed "", which validateEquipmentSource refuses, so a bad value
+// reaches the operator as the refusal it is.
+func oneSource(source string) map[string]string {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return map[string]string{}
+	}
+	group, _, ok := parseSource(source)
+	if !ok {
+		return map[string]string{"": source}
+	}
+	return map[string]string{string(group): source}
+}
+
+// sourceOf is item's source in group, or "" when it holds none there.
+func sourceOf(item equipmentItem, group sourceGroup) string {
+	return item.Sources[string(group)]
+}
+
+// tileSource is the item's one source, for the readers that have no group to
+// ask for (tiles, lamps and the like). PR 8 (ADR 0314) replaces it: a tile
+// then names the reading it shows, and the reading names its source.
+func tileSource(item equipmentItem) string {
+	for _, source := range item.Sources {
+		return source
+	}
+	return ""
+}
+
+// errEquipmentSourcesMany is the refusal of a second source. PR 4c relaxes it.
+const errEquipmentSourcesMany = "an item holds one source until AC meters arrive"
+
+// singleSource checks a sources map and returns the one source it holds, or
+// "" for an empty map. Each key must be the group parseSource gives its value.
+func singleSource(sources map[string]string) (string, error) {
+	switch len(sources) {
+	case 0:
+		return "", nil
+	case 1:
+	default:
+		return "", errors.New(errEquipmentSourcesMany)
+	}
+	for key, raw := range sources {
+		source := strings.TrimSpace(raw)
+		if source == "" {
+			return "", fmt.Errorf("the %q source is blank; leave the group out to give the item none", key)
+		}
+		if err := validateSource(source); err != nil {
+			return "", err
+		}
+		group, _, _ := parseSource(source)
+		if strings.TrimSpace(key) != string(group) {
+			return "", fmt.Errorf("%s is a %s source, not %q: key it by its group", source, group, key)
+		}
+		return source, nil
+	}
+	return "", nil
+}
+
 // setEquipmentSourceTx replaces id's source row: none when source is empty.
 // The caller has validated source; one that does not parse is a bug, not input.
 func setEquipmentSourceTx(tx *sql.Tx, id, source string) error {
@@ -70,36 +131,37 @@ func setEquipmentSourceTx(tx *sql.Tx, id, source string) error {
 // and checks them. selfID is the item being updated ("" on create), so an
 // item keeps its own source across a save.
 func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) error {
-	item.SignalKSource = strings.TrimSpace(item.SignalKSource)
-	if selfID == alarmVesselItemID && item.SignalKSource != "" {
+	if selfID == alarmVesselItemID && len(item.Sources) > 0 {
 		return errVesselNoSource
 	}
-	if err := validateSource(item.SignalKSource); err != nil {
+	source, err := singleSource(item.Sources)
+	if err != nil {
 		return fmt.Errorf("%w: %s", errEquipmentSourceInvalid, err.Error())
 	}
+	item.Sources = oneSource(source)
 	if item.CapacityAh < 0 || item.Cells < 0 || item.WarnVoltage < 0 || item.HighVoltage < 0 {
 		return fmt.Errorf("%w: capacity, cell count and voltages cannot be negative", errEquipmentSourceInvalid)
 	}
-	group, _, _ := parseSource(item.SignalKSource)
+	group, _, _ := parseSource(source)
 	if group != sourceBattery && (item.CapacityAh != 0 || item.Cells != 0 || item.WarnVoltage != 0 || item.HighVoltage != 0) {
 		return fmt.Errorf("%w: capacity, cell count and voltages belong to a battery item, and this one is not mapped to a battery", errEquipmentSourceInvalid)
 	}
 	if err := validateTankOverrides(item, group); err != nil {
 		return fmt.Errorf("%w: %s", errEquipmentSourceInvalid, err.Error())
 	}
-	if item.SignalKSource == "" {
+	if source == "" {
 		return nil
 	}
 	if group == sourceSwitch {
-		if err := checkSwitchOverlap(q, selfID, item.SignalKSource); err != nil {
+		if err := checkSwitchOverlap(q, selfID, source); err != nil {
 			return err
 		}
 	}
 	var otherID, otherName string
-	err := q.QueryRow(`SELECT e.id, e.name FROM equipment_sources s JOIN equipment e ON e.id = s.item_id WHERE s.source = ? AND s.item_id <> ?`, item.SignalKSource, selfID).Scan(&otherID, &otherName)
+	err = q.QueryRow(`SELECT e.id, e.name FROM equipment_sources s JOIN equipment e ON e.id = s.item_id WHERE s.source = ? AND s.item_id <> ?`, source, selfID).Scan(&otherID, &otherName)
 	switch {
 	case err == nil:
-		return &equipmentSourceTakenError{Source: item.SignalKSource, ItemID: otherID, ItemName: otherName}
+		return &equipmentSourceTakenError{Source: source, ItemID: otherID, ItemName: otherName}
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
 	default:
@@ -164,7 +226,10 @@ func takeEquipmentSourceTx(tx *sql.Tx, now time.Time, id string, item equipmentI
 	if id == alarmVesselItemID || fromID == alarmVesselItemID {
 		return equipmentItem{}, errVesselNoSource
 	}
-	source := strings.TrimSpace(item.SignalKSource)
+	source, err := singleSource(item.Sources)
+	if err != nil {
+		return equipmentItem{}, fmt.Errorf("%w: %s", errEquipmentSourceInvalid, err.Error())
+	}
 	if source == "" {
 		return equipmentItem{}, fmt.Errorf("%w: choose the source to take", errEquipmentSourceInvalid)
 	}

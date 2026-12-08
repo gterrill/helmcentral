@@ -57,15 +57,15 @@ func TestSourceHourMeterIsDerivedFromTheSource(t *testing.T) {
 func TestEquipmentSourceIsStoredDerivedAndUnique(t *testing.T) {
 	store := newTestDocumentStore(t)
 
-	engine, err := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: " propulsion.port "})
+	engine, err := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource(" propulsion.port ")})
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
-	if engine.SignalKSource != "propulsion.port" || engine.SourceKind != "engine" || engine.HourMeterSource != "propulsion.port.runTime" || engine.Category != "mechanical" {
+	if tileSource(engine) != "propulsion.port" || engine.HourMeterSource != "propulsion.port.runTime" || engine.Category != "mechanical" {
 		t.Fatalf("an engine item: %+v", engine)
 	}
 
-	_, err = store.CreateEquipment(equipmentItem{Name: "Second port engine", SignalKSource: "propulsion.port"})
+	_, err = store.CreateEquipment(equipmentItem{Name: "Second port engine", Sources: oneSource("propulsion.port")})
 	var taken *equipmentSourceTakenError
 	if !errors.As(err, &taken) || taken.ItemName != "Port engine" || taken.ItemID != engine.ID {
 		t.Fatalf("a source belongs to one item, got %v", err)
@@ -78,11 +78,11 @@ func TestEquipmentSourceIsStoredDerivedAndUnique(t *testing.T) {
 	}
 
 	// Unassigning frees the source for another item.
-	engine.SignalKSource = ""
+	engine.Sources = oneSource("")
 	if _, err := store.UpdateEquipment(engine.ID, engine); err != nil {
 		t.Fatalf("unassign: %v", err)
 	}
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Second port engine", SignalKSource: "propulsion.port"}); err != nil {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Second port engine", Sources: oneSource("propulsion.port")}); err != nil {
 		t.Fatalf("a freed source can be assigned again: %v", err)
 	}
 }
@@ -90,7 +90,7 @@ func TestEquipmentSourceIsStoredDerivedAndUnique(t *testing.T) {
 func TestEquipmentSourceMustBeOneTheBoatCanReport(t *testing.T) {
 	store := newTestDocumentStore(t)
 	for _, source := range []string{"propulsion.port.runTime", "navigation.position", "free text", "electrical.ac.5"} {
-		_, err := store.CreateEquipment(equipmentItem{Name: "X", SignalKSource: source})
+		_, err := store.CreateEquipment(equipmentItem{Name: "X", Sources: oneSource(source)})
 		if !errors.Is(err, errEquipmentSourceInvalid) {
 			t.Errorf("%q: expected the source to be refused, got %v", source, err)
 		}
@@ -99,20 +99,20 @@ func TestEquipmentSourceMustBeOneTheBoatCanReport(t *testing.T) {
 
 func TestBankFiguresBelongToABatteryItem(t *testing.T) {
 	store := newTestDocumentStore(t)
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Engine", SignalKSource: "propulsion.port", CapacityAh: 100}); !errors.Is(err, errEquipmentSourceInvalid) {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Engine", Sources: oneSource("propulsion.port"), CapacityAh: 100}); !errors.Is(err, errEquipmentSourceInvalid) {
 		t.Fatalf("capacity on an engine should be refused, got %v", err)
 	}
 	if _, err := store.CreateEquipment(equipmentItem{Name: "Unmapped", Cells: 8}); !errors.Is(err, errEquipmentSourceInvalid) {
 		t.Fatalf("cells on an item with no source should be refused, got %v", err)
 	}
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Bank", SignalKSource: "electrical.batteries.1", CapacityAh: -5}); !errors.Is(err, errEquipmentSourceInvalid) {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Bank", Sources: oneSource("electrical.batteries.1"), CapacityAh: -5}); !errors.Is(err, errEquipmentSourceInvalid) {
 		t.Fatalf("a negative capacity should be refused, got %v", err)
 	}
-	bank, err := store.CreateEquipment(equipmentItem{Name: "Bank", SignalKSource: "electrical.batteries.1", CapacityAh: 1440, Cells: 8, WarnVoltage: 28.4})
+	bank, err := store.CreateEquipment(equipmentItem{Name: "Bank", Sources: oneSource("electrical.batteries.1"), CapacityAh: 1440, Cells: 8, WarnVoltage: 28.4})
 	if err != nil {
 		t.Fatalf("a battery item carries its bank figures: %v", err)
 	}
-	if bank.CapacityAh != 1440 || bank.Cells != 8 || bank.WarnVoltage != 28.4 || bank.SourceKind != "battery" {
+	if bank.CapacityAh != 1440 || bank.Cells != 8 || bank.WarnVoltage != 28.4 {
 		t.Fatalf("bank: %+v", bank)
 	}
 }
@@ -128,10 +128,10 @@ func TestViewReadsNamesAndBankFiguresFromItems(t *testing.T) {
 		}
 		return created.ID
 	}
-	bank := mk(equipmentItem{Name: "Lithium bank", SignalKSource: "electrical.batteries.512", CapacityAh: 1440, Cells: 8, HighVoltage: 28.9})
-	mk(equipmentItem{Name: "Port array", SignalKSource: "electrical.solar.289"})
-	mk(equipmentItem{Name: "PORT FWD", SignalKSource: "tanks.fuel.5"})
-	engine := mk(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
+	bank := mk(equipmentItem{Name: "Lithium bank", Sources: oneSource("electrical.batteries.512"), CapacityAh: 1440, Cells: 8, HighVoltage: 28.9})
+	mk(equipmentItem{Name: "Port array", Sources: oneSource("electrical.solar.289")})
+	mk(equipmentItem{Name: "PORT FWD", Sources: oneSource("tanks.fuel.5")})
+	engine := mk(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
 
 	items, err := store.SourceItems()
 	if err != nil {
@@ -170,11 +170,11 @@ func TestTanksAreNamedByTheirItems(t *testing.T) {
 func twoTanks(t *testing.T) (*documentStore, equipmentItem, equipmentItem) {
 	t.Helper()
 	store := newTestDocumentStore(t)
-	a, err := store.CreateEquipment(equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	a, err := store.CreateEquipment(equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	if err != nil {
 		t.Fatalf("create a: %v", err)
 	}
-	b, err := store.CreateEquipment(equipmentItem{Name: "Fuel port", SignalKSource: "tanks.fuel.5"})
+	b, err := store.CreateEquipment(equipmentItem{Name: "Fuel port", Sources: oneSource("tanks.fuel.5")})
 	if err != nil {
 		t.Fatalf("create b: %v", err)
 	}
@@ -183,20 +183,20 @@ func twoTanks(t *testing.T) (*documentStore, equipmentItem, equipmentItem) {
 
 func TestTakingASourceFromAnotherItemSwapsWhenTheKindsMatch(t *testing.T) {
 	store, a, b := twoTanks(t)
-	a.SignalKSource = "tanks.fuel.5"
+	a.Sources = oneSource("tanks.fuel.5")
 	updated, err := store.UpdateEquipmentTakingSource(a.ID, a, b.ID, "swap")
 	if err != nil {
 		t.Fatalf("swap: %v", err)
 	}
-	if updated.SignalKSource != "tanks.fuel.5" {
+	if tileSource(updated) != "tanks.fuel.5" {
 		t.Fatalf("a: %+v", updated)
 	}
 	got, err := store.GetEquipment(b.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SignalKSource != "tanks.fuel.2" {
-		t.Fatalf("b should hold a's old source, got %q", got.SignalKSource)
+	if tileSource(got) != "tanks.fuel.2" {
+		t.Fatalf("b should hold a's old source, got %q", tileSource(got))
 	}
 }
 
@@ -206,44 +206,44 @@ func TestTakingASourceMovesItWhenTheTakerHasNoSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.SignalKSource = "tanks.fuel.5"
+	c.Sources = oneSource("tanks.fuel.5")
 	if _, err := store.UpdateEquipmentTakingSource(c.ID, c, b.ID, "move"); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	got, _ := store.GetEquipment(b.ID)
-	if got.SignalKSource != "" {
-		t.Fatalf("b should have none, got %q", got.SignalKSource)
+	if tileSource(got) != "" {
+		t.Fatalf("b should have none, got %q", tileSource(got))
 	}
 }
 
 func TestTakingASourceMovesItWhenTheOldSourceIsADifferentKind(t *testing.T) {
 	store := newTestDocumentStore(t)
-	engine, _ := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
-	tank, _ := store.CreateEquipment(equipmentItem{Name: "Fuel port", SignalKSource: "tanks.fuel.5"})
-	engine.SignalKSource = "tanks.fuel.5"
+	engine, _ := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
+	tank, _ := store.CreateEquipment(equipmentItem{Name: "Fuel port", Sources: oneSource("tanks.fuel.5")})
+	engine.Sources = oneSource("tanks.fuel.5")
 	if _, err := store.UpdateEquipmentTakingSource(engine.ID, engine, tank.ID, "move"); err != nil {
 		t.Fatalf("take: %v", err)
 	}
 	got, _ := store.GetEquipment(tank.ID)
-	if got.SignalKSource != "" {
-		t.Fatalf("an engine source must not land on a tank, got %q", got.SignalKSource)
+	if tileSource(got) != "" {
+		t.Fatalf("an engine source must not land on a tank, got %q", tileSource(got))
 	}
 }
 
 func TestTakingASourceRefusesAStaleOwner(t *testing.T) {
 	store, a, b := twoTanks(t)
-	b.SignalKSource = ""
+	b.Sources = oneSource("")
 	if _, err := store.UpdateEquipment(b.ID, b); err != nil {
 		t.Fatal(err)
 	}
-	a.SignalKSource = "tanks.fuel.5"
+	a.Sources = oneSource("tanks.fuel.5")
 	_, err := store.UpdateEquipmentTakingSource(a.ID, a, b.ID, "swap")
 	if !errors.Is(err, errEquipmentSourceMoved) {
 		t.Fatalf("expected the source-moved error, got %v", err)
 	}
 	got, _ := store.GetEquipment(a.ID)
-	if got.SignalKSource != "tanks.fuel.2" {
-		t.Fatalf("nothing should have changed, a has %q", got.SignalKSource)
+	if tileSource(got) != "tanks.fuel.2" {
+		t.Fatalf("nothing should have changed, a has %q", tileSource(got))
 	}
 }
 
@@ -257,7 +257,7 @@ func TestTakingASourceFromYourselfIsRefused(t *testing.T) {
 
 func TestAnOrdinaryUpdateStillRefusesATakenSource(t *testing.T) {
 	store, a, _ := twoTanks(t)
-	a.SignalKSource = "tanks.fuel.5"
+	a.Sources = oneSource("tanks.fuel.5")
 	_, err := store.UpdateEquipment(a.ID, a)
 	if !isEquipmentSourceTaken(err) {
 		t.Fatalf("expected taken, got %v", err)
@@ -272,7 +272,7 @@ func TestSwappingSourcesMovesTheTankAlarmRules(t *testing.T) {
 	tankTest(t)
 	a := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
-	body := `{"name":"Fuel starboard","signalk_source":"tanks.fuel.5","take_source_from":"` + b + `","take_source_mode":"swap"}`
+	body := `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.5"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestAStaleTakeIsAConflictOverHTTP(t *testing.T) {
 	tankTest(t)
 	a := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
-	body := `{"name":"Fuel starboard","signalk_source":"tanks.fuel.9","take_source_from":"` + b + `","take_source_mode":"swap"}`
+	body := `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.9"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -305,9 +305,9 @@ func TestAStaleTakeIsAConflictOverHTTP(t *testing.T) {
 
 func TestASwapKeepsEachItemsOwnFigures(t *testing.T) {
 	store := newTestDocumentStore(t)
-	a, _ := store.CreateEquipment(equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2", TankWarnPercent: 25, TankAlarmPercent: 12})
-	b, _ := store.CreateEquipment(equipmentItem{Name: "Fuel port", SignalKSource: "tanks.fuel.5", TankWarnPercent: 30, TankAlarmsOff: true})
-	a.SignalKSource = "tanks.fuel.5"
+	a, _ := store.CreateEquipment(equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2"), TankWarnPercent: 25, TankAlarmPercent: 12})
+	b, _ := store.CreateEquipment(equipmentItem{Name: "Fuel port", Sources: oneSource("tanks.fuel.5"), TankWarnPercent: 30, TankAlarmsOff: true})
+	a.Sources = oneSource("tanks.fuel.5")
 	if _, err := store.UpdateEquipmentTakingSource(a.ID, a, b.ID, "swap"); err != nil {
 		t.Fatal(err)
 	}
@@ -320,33 +320,33 @@ func TestASwapKeepsEachItemsOwnFigures(t *testing.T) {
 
 func TestAMoveClearsTheOwnersFigures(t *testing.T) {
 	store := newTestDocumentStore(t)
-	b, _ := store.CreateEquipment(equipmentItem{Name: "Fuel port", SignalKSource: "tanks.fuel.5", TankWarnPercent: 30, TankAlarmsOff: true})
+	b, _ := store.CreateEquipment(equipmentItem{Name: "Fuel port", Sources: oneSource("tanks.fuel.5"), TankWarnPercent: 30, TankAlarmsOff: true})
 	c, _ := store.CreateEquipment(equipmentItem{Name: "Spare tank"})
-	c.SignalKSource = "tanks.fuel.5"
+	c.Sources = oneSource("tanks.fuel.5")
 	if _, err := store.UpdateEquipmentTakingSource(c.ID, c, b.ID, "move"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := store.GetEquipment(b.ID)
-	if got.SignalKSource != "" || got.TankWarnPercent != 0 || got.TankAlarmsOff {
+	if tileSource(got) != "" || got.TankWarnPercent != 0 || got.TankAlarmsOff {
 		t.Fatalf("owner after a move: %+v", got)
 	}
 }
 
 func TestATakeWhoseModeDiffersFromTheServersIsRefused(t *testing.T) {
 	store, a, b := twoTanks(t)
-	a.SignalKSource = "tanks.fuel.5"
+	a.Sources = oneSource("tanks.fuel.5")
 	// The kinds match, so the server computes a swap; the client said move.
 	_, err := store.UpdateEquipmentTakingSource(a.ID, a, b.ID, "move")
 	if !errors.Is(err, errEquipmentSourceChanged) {
 		t.Fatalf("expected the source-changed error, got %v", err)
 	}
 	got, _ := store.GetEquipment(a.ID)
-	if got.SignalKSource != "tanks.fuel.2" {
-		t.Fatalf("nothing should have changed, a has %q", got.SignalKSource)
+	if tileSource(got) != "tanks.fuel.2" {
+		t.Fatalf("nothing should have changed, a has %q", tileSource(got))
 	}
 	// And the other way round.
-	engine, _ := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
-	engine.SignalKSource = "tanks.fuel.5"
+	engine, _ := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
+	engine.Sources = oneSource("tanks.fuel.5")
 	if _, err := store.UpdateEquipmentTakingSource(engine.ID, engine, b.ID, "swap"); !errors.Is(err, errEquipmentSourceChanged) {
 		t.Fatalf("a client swap the server would make a move: %v", err)
 	}
@@ -427,7 +427,7 @@ func TestSwappingSourcesKeepsEachStoredRuleOnItsTank(t *testing.T) {
 	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
 	ruleA, ruleB := tankRule(t, a), tankRule(t, b)
 
-	body := `{"name":"Fuel starboard","signalk_source":"tanks.fuel.5","take_source_from":"` + b + `","take_source_mode":"swap"}`
+	body := `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.5"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -451,7 +451,7 @@ func TestAMoveLeavesTheGiversRulesWatchingNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	taker.SignalKSource = "tanks.fuel.5"
+	taker.Sources = oneSource("tanks.fuel.5")
 	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(taker.ID, taker, giver, "move"); err != nil {
 		t.Fatal(err)
 	}

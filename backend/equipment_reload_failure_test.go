@@ -78,7 +78,7 @@ func TestEquipmentHandlersReturnTheSavedItemWhenTheReloadFails(t *testing.T) {
 	}
 	breakAlarmReload(t)
 
-	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, `{"name":"Pump 2","category":"general"}`, item.ID)
+	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, `{"name":"Pump 2","category":"general","sources":{}}`, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
 	}

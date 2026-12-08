@@ -85,7 +85,7 @@ func equipmentRecordType() *recordType {
 			{Name: "verified_aboard", Kind: kindBoolean, Writable: true, Description: "whether the operator has checked it is on the boat"},
 			{Name: "notes", Kind: kindString, Writable: true},
 			{Name: "category", Kind: kindString, Description: "mechanical when it has an hour meter, otherwise general"},
-			{Name: "signalk_source", Kind: kindString, Description: "the SignalK source this item owns, such as propulsion.port; set in Settings, not by Mate"},
+			{Name: "sources", Kind: kindObject, Description: "the SignalK sources this item owns, keyed by source group, such as {\"engine\": \"propulsion.port\"}; {} when it owns none. Set in Settings, not by Mate"},
 			{Name: "capacity_ah", Kind: kindNumber, Description: "a battery item's bank capacity in amp-hours; set on the item page, not by Mate"},
 			{Name: "cells", Kind: kindInteger, Description: "a battery item's cell count"},
 			{Name: "warn_voltage", Kind: kindNumber, Description: "a battery item's warn voltage override"},
@@ -149,7 +149,7 @@ func equipmentSnapshot(it equipmentItem) recordSnapshot {
 			"location_detail": it.LocationDetail, "install_date": it.InstallDate,
 			"profile_id": it.ProfileID, "kind": it.Kind, "aliases": aliases, "verified_aboard": it.VerifiedAboard, "notes": it.Notes,
 			"category": it.Category, "zone_name": it.ZoneName, "bin_code": it.BinCode,
-			"signalk_source": it.SignalKSource, "capacity_ah": it.CapacityAh, "cells": it.Cells,
+			"sources": it.Sources, "capacity_ah": it.CapacityAh, "cells": it.Cells,
 			"warn_voltage": it.WarnVoltage, "high_voltage": it.HighVoltage, "tank_warn_percent": it.TankWarnPercent, "tank_alarm_percent": it.TankAlarmPercent, "tank_alarms_off": it.TankAlarmsOff,
 			"hour_meter_source": it.HourMeterSource,
 		},
@@ -225,7 +225,7 @@ func mapInventoryError(err error) error {
 	case errors.Is(err, errEquipmentQuantityInvalid):
 		return fieldErr("quantity", "quantity cannot be negative")
 	case errors.Is(err, errEquipmentSourceInvalid), isEquipmentSourceTaken(err):
-		return fieldErr("signalk_source", "%s", err)
+		return fieldErr("sources", "%s", err)
 	case errors.Is(err, errEquipmentProfileReserved):
 		return fieldErr("profile_id", "a vessel profile is reserved for the Vessel and cannot be given to an item")
 	case errors.Is(err, errVesselProfileFixed):
@@ -235,7 +235,7 @@ func mapInventoryError(err error) error {
 	case errors.Is(err, errVesselNoBin):
 		return fieldErr("bin_id", "%s", err)
 	case errors.Is(err, errVesselNoSource):
-		return fieldErr("signalk_source", "%s", err)
+		return fieldErr("sources", "%s", err)
 	case errors.Is(err, errEquipmentIsVessel):
 		return fieldErr("id", "%s", err)
 	}
@@ -314,7 +314,7 @@ func equipmentDeleteEffects(q sqlQueryer, before recordSnapshot) ([]string, erro
 	if alarms > 0 {
 		// Deleting the item gives its alarms back to the vessel when it has a
 		// source to name them by, and removes them when it has none.
-		if strings.TrimSpace(stringOf(before.Fields["signalk_source"])) != "" {
+		if snapshotHoldsSource(before.Fields["sources"]) {
 			out = append(out, fmt.Sprintf("returns its %s to the vessel", plural(alarms, "alarm", "alarms")))
 		} else {
 			out = append(out, fmt.Sprintf("removes its %s", plural(alarms, "alarm", "alarms")))
@@ -785,4 +785,16 @@ func getDeckRecord(q sqlQueryer, id string) (recordSnapshot, error) {
 		return recordSnapshot{}, err
 	}
 	return deckSnapshot(d), nil
+}
+
+// snapshotHoldsSource reports whether a snapshot's sources value names one,
+// whether it was built here (map[string]string) or read back from JSON.
+func snapshotHoldsSource(v any) bool {
+	switch sources := v.(type) {
+	case map[string]string:
+		return len(sources) > 0
+	case map[string]any:
+		return len(sources) > 0
+	}
+	return false
 }

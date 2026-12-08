@@ -7,9 +7,9 @@ import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 
 const ctx: EquipmentTileContext = {
   items: [
-    { id: 'eng-port', name: 'Port engine', signalk_source: 'propulsion.port', source_kind: 'engine', profile_id: '' },
-    { id: 'tank-5', name: 'Port forward fuel', signalk_source: 'tanks.fuel.5', source_kind: 'tank', profile_id: '' },
-    { id: 'tank-4', name: 'Port aft fuel', signalk_source: 'tanks.fuel.4', source_kind: 'tank', profile_id: '' },
+    { id: 'eng-port', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: '' },
+    { id: 'tank-5', name: 'Port forward fuel', sources: { tank: 'tanks.fuel.5' }, profile_id: '' },
+    { id: 'tank-4', name: 'Port aft fuel', sources: { tank: 'tanks.fuel.4' }, profile_id: '' },
   ],
   profiles: [],
   reporting: null,

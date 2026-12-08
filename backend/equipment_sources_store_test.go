@@ -27,7 +27,7 @@ func sourceRowCount(t *testing.T, store *documentStore, where string, args ...an
 
 func TestEquipmentSourcesTableRefusesASecondRowForTheSameItemAndGroup(t *testing.T) {
 	store := newTestDocumentStore(t)
-	item, err := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
+	item, err := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +37,10 @@ func TestEquipmentSourcesTableRefusesASecondRowForTheSameItemAndGroup(t *testing
 
 func TestTheSameSourceOnASecondItemNamesTheOwner(t *testing.T) {
 	store := newTestDocumentStore(t)
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"}); err != nil {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := store.CreateEquipment(equipmentItem{Name: "Other", SignalKSource: "propulsion.port"})
+	_, err := store.CreateEquipment(equipmentItem{Name: "Other", Sources: oneSource("propulsion.port")})
 	var taken *equipmentSourceTakenError
 	if !errors.As(err, &taken) || taken.ItemName != "Port engine" {
 		t.Fatalf("want a taken error naming Port engine, got %v", err)
@@ -60,7 +60,7 @@ func TestTheVesselOwnsNoSourceRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vessel.SignalKSource = "tanks.fuel.2"
+	vessel.Sources = oneSource("tanks.fuel.2")
 	if _, err := store.UpdateEquipment(alarmVesselItemID, vessel); !errors.Is(err, errVesselNoSource) {
 		t.Fatalf("want errVesselNoSource, got %v", err)
 	}
@@ -140,7 +140,7 @@ func TestTheOneOffCopyMovesEachSourceIntoTheTable(t *testing.T) {
 		t.Fatalf("the old column should be left as it was, %d kept (%v)", kept, err)
 	}
 	item, err := store.GetEquipment("id-Port engine")
-	if err != nil || item.SignalKSource != "propulsion.port" || item.SourceKind != "engine" {
+	if err != nil || tileSource(item) != "propulsion.port" {
 		t.Fatalf("the item should read its copied source: %+v %v", item, err)
 	}
 }
@@ -155,7 +155,7 @@ func TestAClearedSourceStaysClearAfterReopening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item.SignalKSource = ""
+	item.Sources = oneSource("")
 	if _, err := store.UpdateEquipment(item.ID, item); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAClearedSourceStaysClearAfterReopening(t *testing.T) {
 			t.Fatalf("reopen %d: %v", i, err)
 		}
 		got, err := store.GetEquipment("id-Port engine")
-		if err != nil || got.SignalKSource != "" {
+		if err != nil || tileSource(got) != "" {
 			t.Fatalf("reopen %d: the source came back: %+v %v", i, got, err)
 		}
 		if n := sourceRowCount(t, store, ``); n != 0 {
@@ -216,26 +216,26 @@ func TestReopeningTwiceKeepsTheCopiedRows(t *testing.T) {
 
 func TestASwapAndAMoveNeverTripUniqueSource(t *testing.T) {
 	store := newTestDocumentStore(t)
-	a, err := store.CreateEquipment(equipmentItem{Name: "Fuel port", SignalKSource: "tanks.fuel.1"})
+	a, err := store.CreateEquipment(equipmentItem{Name: "Fuel port", Sources: oneSource("tanks.fuel.1")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := store.CreateEquipment(equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	b, err := store.CreateEquipment(equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Swap: a takes b's source, b gets a's.
-	a.SignalKSource = "tanks.fuel.2"
+	a.Sources = oneSource("tanks.fuel.2")
 	if _, err := store.UpdateEquipmentTakingSource(a.ID, a, b.ID, "swap"); err != nil {
 		t.Fatalf("swap: %v", err)
 	}
 	gotA, _ := store.GetEquipment(a.ID)
 	gotB, _ := store.GetEquipment(b.ID)
-	if gotA.SignalKSource != "tanks.fuel.2" || gotB.SignalKSource != "tanks.fuel.1" {
-		t.Fatalf("after swap: %q %q", gotA.SignalKSource, gotB.SignalKSource)
+	if tileSource(gotA) != "tanks.fuel.2" || tileSource(gotB) != "tanks.fuel.1" {
+		t.Fatalf("after swap: %q %q", tileSource(gotA), tileSource(gotB))
 	}
 	// Move: b takes a's source and a is left with none.
-	gotB.SignalKSource = "tanks.fuel.2"
+	gotB.Sources = oneSource("tanks.fuel.2")
 	if _, err := store.UpdateEquipmentTakingSource(b.ID, gotB, a.ID, "swap"); err != nil {
 		t.Fatalf("swap back: %v", err)
 	}
@@ -243,24 +243,24 @@ func TestASwapAndAMoveNeverTripUniqueSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.SignalKSource = "tanks.fuel.2"
+	c.Sources = oneSource("tanks.fuel.2")
 	if _, err := store.UpdateEquipmentTakingSource(c.ID, c, b.ID, "move"); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	gotB, _ = store.GetEquipment(b.ID)
 	gotC, _ := store.GetEquipment(c.ID)
-	if gotB.SignalKSource != "" || gotC.SignalKSource != "tanks.fuel.2" {
-		t.Fatalf("after move: %q %q", gotB.SignalKSource, gotC.SignalKSource)
+	if tileSource(gotB) != "" || tileSource(gotC) != "tanks.fuel.2" {
+		t.Fatalf("after move: %q %q", tileSource(gotB), tileSource(gotC))
 	}
 }
 
 func TestHourMeterAndCategoryReadTheTable(t *testing.T) {
 	store := newTestDocumentStore(t)
-	engine, err := store.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"})
+	engine, err := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tank, err := store.CreateEquipment(equipmentItem{Name: "Fuel", SignalKSource: "tanks.fuel.1"})
+	tank, err := store.CreateEquipment(equipmentItem{Name: "Fuel", Sources: oneSource("tanks.fuel.1")})
 	if err != nil {
 		t.Fatal(err)
 	}

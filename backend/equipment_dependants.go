@@ -85,7 +85,7 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 	if err != nil {
 		return out, err
 	}
-	source := strings.TrimSpace(item.SignalKSource)
+	source := strings.TrimSpace(tileSource(item))
 	group, _, _ := parseSource(source)
 
 	out.Tiles = collectDependantTiles(id, item.Name)

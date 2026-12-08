@@ -339,3 +339,33 @@ hand, so a plain "start empty" would lose a mapping that cannot be rebuilt. A
 stored value that does not parse, two items holding one source, or a source on
 the Vessel stops startup with an error naming the items. Nothing is skipped.
 The log carries one line with the number copied, and only when it copied any.
+
+## Built in PR 4b
+
+The equipment API now carries `sources`, an object keyed by source group, in
+place of `signalk_source` and `source_kind`. An item still holds at most one
+source, so an operator sees nothing change.
+
+- **The shape.** An item reads `{"sources": {"battery": "electrical.batteries.512"}}`,
+  or `{}` when it holds none, never null. A POST or PUT takes the same object.
+  `hour_meter_source` stays, derived from the source as before.
+- **A PUT must say what the item holds.** A body with no `sources` key is a 400
+  naming the field, so a client that still sends `signalk_source` cannot clear
+  an item's source without knowing. A POST may leave it out, meaning none. The
+  old field is not read.
+- **Each key is the group of its value.** `parseSource` decides the group; a
+  key that disagrees, or a value that is no source, is a 400 on `sources`. A
+  second entry is refused with "an item holds one source until AC meters
+  arrive", which 4c lifts.
+- **The store keeps one row per item.** `take_source_from` and `take_source_mode`
+  are unchanged, and a swap or move reads the one source out of the map.
+- **Mate** shows `sources` on the equipment snapshot and still cannot set it. An
+  update that leaves it out carries the current value through, as every other
+  field does, and a refused source is a field error on `sources`.
+- **Readers ask by group.** `sourceOf(item, group)` returns an item's source in a
+  group. `tileSource(item)` returns the one source for the readers that have no
+  group to ask for, such as tiles and lamps; PR 8 replaces it. The backend
+  readers that work from the vessel's list of sources already hold one
+  `(item, group)` row each, so they needed no change. On the frontend,
+  `itemSource` and `tileSource` in `lib/equipment-sources.ts` do the same, and
+  `sourcesOf` builds the object a save sends.

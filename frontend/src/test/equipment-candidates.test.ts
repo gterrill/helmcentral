@@ -5,7 +5,7 @@ import type { TileItem } from '@/lib/equipment-tiles'
 import type { EngineProfile } from '@/lib/engine-profiles'
 
 const item = (over: Partial<TileItem> & { id: string; name: string }): TileItem => ({
-  signalk_source: '', source_kind: '', profile_id: '', system: 'other', status: 'deployed', quantity: 1,
+  sources: {}, profile_id: '', system: 'other', status: 'deployed', quantity: 1,
   required_quantity: null, part_number: '', ...over,
 })
 
@@ -24,7 +24,7 @@ describe('candidateItems', () => {
     item({ id: 'bank', name: 'House bank', system: 'electrical' }),
     item({ id: 'tank', name: 'Day tank', system: 'fuel' }),
     item({ id: 'h2o', name: 'Header tank', system: 'water' }),
-    item({ id: 'mapped', name: 'Mapped engine', system: 'propulsion', signalk_source: 'propulsion.port', source_kind: 'engine' }),
+    item({ id: 'mapped', name: 'Mapped engine', system: 'propulsion', sources: { engine: 'propulsion.port' } }),
   ]
   const ids = (kind: Parameters<typeof candidateItems>[0]) => candidateItems(kind, inventory, profiles).map((i) => i.id)
 

@@ -183,7 +183,7 @@ func TestHotWaterSetupBadSwitchWritesNoTimings(t *testing.T) {
 
 func TestHotWaterSetupRefusesWhatRolesRefused(t *testing.T) {
 	s := newHWSetupRig(t)
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "House bank", SignalKSource: "electrical.batteries.1"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "House bank", Sources: oneSource("electrical.batteries.1")})
 	if err != nil {
 		t.Fatal(err)
 	}

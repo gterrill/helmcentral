@@ -323,7 +323,7 @@ func TestCreateEquipmentHandler_IgnoresClientCategoryAndDerivesIt(t *testing.T) 
 	for _, tc := range []struct{ body, want string }{
 		{`{"name":"X","category":"bogus"}`, "general"},
 		{`{"name":"X"}`, "general"},
-		{`{"name":"X","category":"general","signalk_source":"propulsion.main"}`, "mechanical"},
+		{`{"name":"X","category":"general","sources":{"engine":"propulsion.main"}}`, "mechanical"},
 	} {
 		c, rec := newDocumentEchoContext(http.MethodPost, "/api/inventory/equipment", tc.body, "")
 		if err := createEquipmentHandler(c); err != nil {
@@ -466,7 +466,7 @@ func TestCreateEquipmentHandler_BadInstallDateReturns400(t *testing.T) {
 func TestCreateEquipmentHandler_UnknownSourceReturns400(t *testing.T) {
 	withTestDocumentStore(t)
 
-	body := `{"name":"Generator","signalk_source":"electrical generator runtime"}`
+	body := `{"name":"Generator","sources":{"engine":"electrical generator runtime"}}`
 	c, rec := newDocumentEchoContext(http.MethodPost, "/api/inventory/equipment", body, "")
 	if err := createEquipmentHandler(c); err != nil {
 		t.Fatalf("createEquipmentHandler returned error: %v", err)
@@ -483,11 +483,11 @@ func TestCreateEquipmentHandler_UnknownSourceReturns400(t *testing.T) {
 // names the item holding it.
 func TestCreateEquipmentHandler_SourceAlreadyOwnedReturns409(t *testing.T) {
 	withTestDocumentStore(t)
-	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.port"}); err != nil {
+	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")}); err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Another engine","signalk_source":"propulsion.port"}`
+	body := `{"name":"Another engine","sources":{"engine":"propulsion.port"}}`
 	c, rec := newDocumentEchoContext(http.MethodPost, "/api/inventory/equipment", body, "")
 	if err := createEquipmentHandler(c); err != nil {
 		t.Fatalf("createEquipmentHandler returned error: %v", err)
@@ -531,7 +531,7 @@ func TestCreateEquipmentHandler_LocationMismatchReturns400(t *testing.T) {
 func TestListEquipmentHandler_FiltersByQueryParams(t *testing.T) {
 	withTestDocumentStore(t)
 
-	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Generator", System: "electrical", SignalKSource: "electrical.generator.0"}); err != nil {
+	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Generator", System: "electrical", Sources: oneSource("electrical.generator.0")}); err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Spare impeller", Category: "general", System: "propulsion"}); err != nil {
@@ -620,7 +620,7 @@ func TestUpdateEquipmentHandler_ReplacesFields(t *testing.T) {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Generator (Onan)","category":"mechanical","manufacturer":"Onan","status":"stored"}`
+	body := `{"name":"Generator (Onan)","category":"mechanical","manufacturer":"Onan","status":"stored","sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -660,7 +660,7 @@ func TestUpdateEquipmentHandler_UnchangedProfileIDSurvivesProfileDeletion(t *tes
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Generator","category":"mechanical","profile_id":"now-deleted-profile"}`
+	body := `{"name":"Generator","category":"mechanical","profile_id":"now-deleted-profile","sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -682,7 +682,7 @@ func TestUpdateEquipmentHandler_ChangedProfileIDStillValidated(t *testing.T) {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Generator","category":"mechanical","profile_id":"a-different-unknown-profile"}`
+	body := `{"name":"Generator","category":"mechanical","profile_id":"a-different-unknown-profile","sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -739,7 +739,7 @@ func TestUpdateEquipmentHandlerSeedsFullBankRuleWhenProfileIDLinksHouseBank(t *t
 
 	// A PUT replaces the whole record, so the page sends the source and the
 	// bank figures back with the profile.
-	body := `{"name":"House bank","category":"mechanical","profile_id":"test-battery-wiring","signalk_source":"electrical.batteries.0","capacity_ah":400,"cells":8}`
+	body := `{"name":"House bank","category":"mechanical","profile_id":"test-battery-wiring","sources":{"battery":"electrical.batteries.0"},"capacity_ah":400,"cells":8}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -775,7 +775,7 @@ func TestUpdateEquipmentHandlerDoesNotReseedForUnrelatedEquipment(t *testing.T) 
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Spare impeller","category":"general","profile_id":"test-battery-wiring"}`
+	body := `{"name":"Spare impeller","category":"general","profile_id":"test-battery-wiring","sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -1014,8 +1014,8 @@ func TestListEquipmentHandler_EveryFieldIsUnconditional(t *testing.T) {
 	for _, key := range []string{
 		"id", "name", "category", "system", "manufacturer", "model", "serial",
 		"quantity", "status", "zone_id", "bin_id", "location_detail",
-		"install_date", "signalk_source", "capacity_ah", "cells", "warn_voltage", "high_voltage",
-		"source_kind", "hour_meter_source", "profile_id", "aliases",
+		"install_date", "sources", "capacity_ah", "cells", "warn_voltage", "high_voltage",
+		"hour_meter_source", "profile_id", "aliases",
 		"verified_aboard", "notes", "created_at", "updated_at",
 		"zone_name", "bin_code", "link_count", "photo_ids",
 	} {
@@ -2125,7 +2125,7 @@ func TestDeleteEquipmentHandler_ReloadsTheAlarmRuleCache(t *testing.T) {
 	withTestDocumentStore(t)
 	withTempAlarmRules(t)
 	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
-	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Fuel starboard", Sources: oneSource("tanks.fuel.2")})
 	if err != nil {
 		t.Fatal(err)
 	}

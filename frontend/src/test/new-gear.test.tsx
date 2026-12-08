@@ -179,7 +179,7 @@ describe('New on the boat answers', () => {
     fireEvent.change(name, { target: { value: 'Cabin fan' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add item' }))
     await waitFor(() => expect(sent('POST', '/api/inventory/equipment')).toHaveLength(1))
-    expect(sent('POST', '/api/inventory/equipment')[0].body).toEqual({ name: 'Cabin fan', system: 'electrical', signalk_source: relay.path })
+    expect(sent('POST', '/api/inventory/equipment')[0].body).toEqual({ name: 'Cabin fan', system: 'electrical', sources: { switch: relay.path } })
   })
 
   it('offers Ignore and an item link for a source that is not a switch', async () => {

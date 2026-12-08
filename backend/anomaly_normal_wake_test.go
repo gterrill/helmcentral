@@ -187,7 +187,7 @@ func TestDeletingAnEnginesEquipmentItemWakesTheTrainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port.SignalKSource = "propulsion.port"
+	port.Sources = oneSource("propulsion.port")
 	if _, err := store.UpdateEquipment(port.ID, port); err != nil {
 		t.Fatal(err)
 	}
@@ -267,11 +267,11 @@ func TestSavingRolesWakesTheTrainer(t *testing.T) {
 func TestDeletingAChargingItemWakesTheTrainerAfterItsRoleIsCleared(t *testing.T) {
 	store := vesselFixtureStore(t)
 	withTempAlarmRules(t)
-	bank, err := store.CreateEquipment(equipmentItem{Name: "House bank", System: "electrical", SignalKSource: "electrical.batteries.1"})
+	bank, err := store.CreateEquipment(equipmentItem{Name: "House bank", System: "electrical", Sources: oneSource("electrical.batteries.1")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	alt, err := store.CreateEquipment(equipmentItem{Name: "Port alternator", System: "electrical", SignalKSource: "electrical.alternator.p"})
+	alt, err := store.CreateEquipment(equipmentItem{Name: "Port alternator", System: "electrical", Sources: oneSource("electrical.alternator.p")})
 	if err != nil {
 		t.Fatal(err)
 	}

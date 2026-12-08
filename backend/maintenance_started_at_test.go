@@ -224,7 +224,7 @@ func TestMaintenanceLog_OnlyAnEntryThatHasOrHadAStartWakesTheTrainer(t *testing.
 func mustCreateEngineItem(t *testing.T, name, instance string) equipmentItem {
 	t.Helper()
 	item := mustCreateHandlerTestEquipment(t, name)
-	item.SignalKSource = "propulsion." + instance
+	item.Sources = oneSource("propulsion." + instance)
 	updated, err := globalDocumentStore.UpdateEquipment(item.ID, item)
 	if err != nil {
 		t.Fatalf("UpdateEquipment: %v", err)

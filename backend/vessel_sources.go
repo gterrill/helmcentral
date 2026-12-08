@@ -196,12 +196,13 @@ type sourceItem struct {
 }
 
 func newSourceItem(it equipmentItem) (sourceItem, bool) {
-	group, instance, ok := parseSource(strings.TrimSpace(it.SignalKSource))
+	source := strings.TrimSpace(tileSource(it))
+	group, instance, ok := parseSource(source)
 	if !ok {
 		return sourceItem{}, false
 	}
 	return sourceItem{
-		ID: it.ID, Name: strings.TrimSpace(it.Name), Source: it.SignalKSource,
+		ID: it.ID, Name: strings.TrimSpace(it.Name), Source: source,
 		Group: group, Instance: instance, ProfileID: it.ProfileID,
 		CapacityAh: it.CapacityAh, Cells: it.Cells,
 		WarnVoltage: it.WarnVoltage, HighVoltage: it.HighVoltage,

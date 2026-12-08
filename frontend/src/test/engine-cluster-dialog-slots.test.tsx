@@ -9,9 +9,9 @@ import { setViewportWidth } from './viewport'
 
 const ctx: EquipmentTileContext = {
   items: [
-    { id: 'eng-port', name: 'Port engine', signalk_source: 'propulsion.port', source_kind: 'engine', profile_id: '' },
-    { id: 'batt', name: 'Port start battery', signalk_source: 'electrical.batteries.292', source_kind: 'battery', profile_id: '' },
-    { id: 'batt-quiet', name: 'Quiet battery', signalk_source: 'electrical.batteries.777', source_kind: 'battery', profile_id: '' },
+    { id: 'eng-port', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: '' },
+    { id: 'batt', name: 'Port start battery', sources: { battery: 'electrical.batteries.292' }, profile_id: '' },
+    { id: 'batt-quiet', name: 'Quiet battery', sources: { battery: 'electrical.batteries.777' }, profile_id: '' },
   ],
   profiles: [],
   reporting: null,

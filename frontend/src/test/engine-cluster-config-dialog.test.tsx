@@ -58,7 +58,7 @@ async function loadProfile(): Promise<EngineProfile> {
 }
 
 const item = (id: string, name: string, source: string, kind: SourceKind, profile = '') =>
-  ({ id, name, signalk_source: source, source_kind: kind, profile_id: profile })
+  ({ id, name, sources: source === '' ? {} : { [kind]: source }, profile_id: profile })
 
 async function setup(side: 'port' | 'starboard', roles: unknown = { port_alternator: 'alt-2', starboard_alternator: 'alt-12' }) {
   const engineProfile = await loadProfile()
@@ -69,7 +69,7 @@ async function setup(side: 'port' | 'starboard', roles: unknown = { port_alterna
       item('alt-12', 'Starboard alternator', 'electrical.alternator.12', 'alternator'),
       item('batt', 'Port start battery', 'electrical.batteries.292', 'battery'),
       item('batt-quiet', 'Quiet battery', 'electrical.batteries.777', 'battery'),
-      item('batt-nosrc', 'Unmapped battery', '', 'battery'),
+      { ...item('batt-nosrc', 'Unmapped battery', '', 'battery'), system: 'electrical' as const },
       item('alt-quiet', 'Quiet alternator', 'electrical.alternator.99', 'alternator'),
       item('exh', 'Exhaust node 0', 'propulsion.0', 'engine'),
     ],
@@ -414,7 +414,9 @@ describe('the one alternator picker', () => {
 
   test('an alternator with no source says so', async () => {
     await setup('port', null)
-    editable().items.push(item('alt-nosrc', 'Unmapped alternator', '', 'alternator'))
+    // Unmapped, so it is offered under "Not mapped yet" as an electrical item.
+    const unmapped = { ...item('alt-nosrc', 'Unmapped alternator', '', 'alternator'), system: 'electrical' as const }
+    editable().items.push(unmapped)
     open()
     pickAlternator('alt-nosrc')
     expect(screen.getByText(/Unmapped alternator has no SignalK source/i)).toBeInTheDocument()
@@ -683,7 +685,7 @@ const blankAmps: GaugeWidgetConfig = { path: '', label: 'Alt', display: 'numeric
 
 describe('switching the alternator, as a function', () => {
   const profileGauge = { path_suffix: 'limitAmps', label: 'Limit', display: 'numeric', quantity: 'current', unit: 'A', decimals: 1, min: 0, max: 300, zones: [] }
-  const alt = (id: string, source: string, profile_id = '') => ({ id, name: id, signalk_source: source, source_kind: 'alternator' as const, profile_id })
+  const alt = (id: string, source: string, profile_id = '') => ({ id, name: id, sources: { alternator: source }, profile_id })
   const ctx = (): EquipmentTileContext => ({
     items: [alt('a', 'electrical.alternator.1', 'p'), alt('b', 'electrical.alternator.2')],
     profiles: [{ id: 'p', name: 'P', kind: 'alternator', gauges: [profileGauge] } as unknown as EngineProfile],

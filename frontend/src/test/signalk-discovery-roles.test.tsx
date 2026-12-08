@@ -19,7 +19,7 @@ function item(overrides: Record<string, unknown>) {
   return {
     id: 'eq', name: 'Item', category: 'general', system: 'other', manufacturer: '', model: '', serial: '', quantity: 1, part_number: '',
     required_quantity: null, status: 'deployed', zone_id: null, bin_id: null, zone_name: '', bin_code: '', location_detail: '', install_date: '',
-    signalk_source: '', capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, source_kind: '', hour_meter_source: '',
+    sources: {}, capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, hour_meter_source: '',
     profile_id: '', aliases: [], verified_aboard: false, notes: '', link_count: 0, created_at: '', updated_at: '', photo_ids: [], exclusive_photo_ids: [],
     ...overrides,
   }
@@ -80,7 +80,7 @@ function stubFetch() {
     if (u.endsWith('/api/inventory/equipment') && method === 'POST') {
       if (postFailsWith) return Promise.resolve({ ok: false, status: 409, json: async () => ({ error: postFailsWith }) })
       const body = JSON.parse(String(init?.body))
-      const created = item({ id: 'eq-new', ...body, source_kind: String(body.signalk_source).startsWith('electrical.batteries') ? 'battery' : '' })
+      const created = item({ id: 'eq-new', ...body })
       equipmentItems.push(created)
       const reply = { ok: true, status: 201, json: async () => ({ item: created }) }
       return postGate ? postGate.then(() => reply) : Promise.resolve(reply)
@@ -100,12 +100,12 @@ beforeEach(() => {
   markCalls = []
   postGate = null
   equipmentItems = [
-    item({ id: 'eng-1', name: 'Port engine', system: 'propulsion', signalk_source: 'propulsion.port', source_kind: 'engine' }),
-    item({ id: 'bank-1', name: 'Lithium bank', system: 'electrical', signalk_source: 'electrical.batteries.512', source_kind: 'battery' }),
-    item({ id: 'bank-2', name: 'Starter battery', system: 'electrical', signalk_source: 'electrical.batteries.3', source_kind: 'battery' }),
-    item({ id: 'alt-2', name: 'Port alternator', system: 'electrical', signalk_source: 'electrical.alternator.2', source_kind: 'alternator' }),
-    item({ id: 'alt-12', name: 'Starboard alternator', system: 'electrical', signalk_source: 'electrical.alternator.12', source_kind: 'alternator' }),
-    item({ id: 'gen-1', name: 'Generator', system: 'electrical', signalk_source: 'electrical.generator.0', source_kind: 'generator' }),
+    item({ id: 'eng-1', name: 'Port engine', system: 'propulsion', sources: { engine: 'propulsion.port' } }),
+    item({ id: 'bank-1', name: 'Lithium bank', system: 'electrical', sources: { battery: 'electrical.batteries.512' } }),
+    item({ id: 'bank-2', name: 'Starter battery', system: 'electrical', sources: { battery: 'electrical.batteries.3' } }),
+    item({ id: 'alt-2', name: 'Port alternator', system: 'electrical', sources: { alternator: 'electrical.alternator.2' } }),
+    item({ id: 'alt-12', name: 'Starboard alternator', system: 'electrical', sources: { alternator: 'electrical.alternator.12' } }),
+    item({ id: 'gen-1', name: 'Generator', system: 'electrical', sources: { generator: 'electrical.generator.0' } }),
     item({ id: 'spare-1', name: 'Spare impeller' }),
     item({ id: 'eng-2', name: 'Starboard engine', system: 'propulsion' }),
   ]
@@ -160,8 +160,8 @@ const pendingRoles = () => buildRegularSettingsPatch(latestDraft).roles
 // assigned to propulsion.0 and .1, which only ever carried exhaust temperature.
 function engineOffBoat() {
   equipmentItems = [
-    item({ id: 'c0', name: 'Cummins QSB 6.7', system: 'propulsion', signalk_source: 'propulsion.0', source_kind: 'engine' }),
-    item({ id: 'alt-1', name: 'Port alternator', system: 'electrical', signalk_source: 'electrical.alternator.1', source_kind: 'alternator' }),
+    item({ id: 'c0', name: 'Cummins QSB 6.7', system: 'propulsion', sources: { engine: 'propulsion.0' } }),
+    item({ id: 'alt-1', name: 'Port alternator', system: 'electrical', sources: { alternator: 'electrical.alternator.1' } }),
   ]
   discoveryBody = {
     ...discoveryBody,
@@ -463,7 +463,7 @@ describe('Settings -> SignalK: Discovery', () => {
     await waitFor(() => {
       const put = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment/eng-2') && (init as RequestInit | undefined)?.method === 'PUT')
       expect(put).toBeDefined()
-      expect(JSON.parse(String((put![1] as RequestInit).body))).toMatchObject({ name: 'Starboard engine', notes: 'serviced in March', signalk_source: 'propulsion.starboard' })
+      expect(JSON.parse(String((put![1] as RequestInit).body))).toMatchObject({ name: 'Starboard engine', notes: 'serviced in March', sources: { engine: 'propulsion.starboard' } })
     })
     // Discovery offers only items with no source, so assigning takes a source
     // from nothing: no dependants are looked up and nothing is confirmed.
@@ -489,7 +489,9 @@ describe('Settings -> SignalK: Discovery', () => {
     await waitFor(() => {
       const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment') && (init as RequestInit | undefined)?.method === 'POST')
       expect(post).toBeDefined()
-      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Starboard main', system: 'propulsion', profile_id: 'generic.engine', signalk_source: 'propulsion.starboard' })
+      const body = JSON.parse(String((post![1] as RequestInit).body))
+      expect(body).toMatchObject({ name: 'Starboard main', system: 'propulsion', profile_id: 'generic.engine', sources: { engine: 'propulsion.starboard' } })
+      expect(body).not.toHaveProperty('signalk_source')
     })
   })
 
@@ -512,7 +514,7 @@ describe('Settings -> SignalK: Discovery', () => {
     await waitFor(() => {
       const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment') && (init as RequestInit | undefined)?.method === 'POST')
       expect(post).toBeDefined()
-      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Roof array', profile_id: 'generic.solar_charger', signalk_source: 'electrical.solar.288' })
+      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Roof array', profile_id: 'generic.solar_charger', sources: { solar: 'electrical.solar.288' } })
     })
   })
 
@@ -631,7 +633,7 @@ describe('Settings -> SignalK -> Roles: choosing from what the boat reports', ()
 
     await waitFor(() => expect(pendingRoles()).toEqual({ ...emptyVesselRoles, house_bank: 'eq-new' }))
     const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment') && (init as RequestInit | undefined)?.method === 'POST')
-    expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'House bank', system: 'electrical', profile_id: 'generic.battery', signalk_source: 'electrical.batteries.0' })
+    expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'House bank', system: 'electrical', profile_id: 'generic.battery', sources: { battery: 'electrical.batteries.0' } })
   })
 
   it('never flashes "Item no longer assigned" while the new item is still being read back', async () => {

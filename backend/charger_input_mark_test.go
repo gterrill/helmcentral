@@ -148,7 +148,7 @@ func TestMarkIsInertOnceAnItemOwnsTheNumber(t *testing.T) {
 	if got := count(); got != 0 {
 		t.Fatalf("marked and unowned must be skipped, count = %v", got)
 	}
-	if _, err := store.CreateEquipment(equipmentItem{Name: "Solar battery", SignalKSource: "electrical.batteries.1"}); err != nil {
+	if _, err := store.CreateEquipment(equipmentItem{Name: "Solar battery", Sources: oneSource("electrical.batteries.1")}); err != nil {
 		t.Fatal(err)
 	}
 	invalidateSourceItems()
@@ -347,7 +347,7 @@ func TestChargerInputHandlerSetsAndClearsTheMark(t *testing.T) {
 		t.Fatal("the mark must be stored")
 	}
 	// An instance an item owns can't be marked, but a mark can still be cleared.
-	if _, err := vesselFixtureStore(t).CreateEquipment(equipmentItem{Name: "Solar battery", SignalKSource: "electrical.batteries.1"}); err != nil {
+	if _, err := vesselFixtureStore(t).CreateEquipment(equipmentItem{Name: "Solar battery", Sources: oneSource("electrical.batteries.1")}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := put("1", `{"marked":true}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Solar battery") {

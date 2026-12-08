@@ -5,6 +5,7 @@ import { LampStripConfigDialog } from '@/components/lamp-strip-config-dialog'
 import { useSignalKPaths } from '@/hooks/use-signalk-paths'
 import type { LampStripWidgetConfig } from '@/lib/dashboard-widgets'
 import type { EquipmentTileContext, TileItem } from '@/lib/equipment-tiles'
+import type { SourceKind } from '@/lib/vessel-settings'
 import { expectIdentifierInput } from '@/test/helpers/input-attributes'
 
 vi.mock('@/hooks/use-signalk-paths', () => ({
@@ -25,8 +26,8 @@ const statusStrip: LampStripWidgetConfig = {
   showCheck: true,
 }
 
-const mapped = (id: string, name: string, source: string, kind: TileItem['source_kind']): TileItem => ({
-  id, name, signalk_source: source, source_kind: kind, profile_id: '',
+const mapped = (id: string, name: string, source: string, kind: SourceKind | ''): TileItem => ({
+  id, name, sources: source === '' ? {} : { [kind]: source }, profile_id: '',
 })
 const enginesAndGenerator: TileItem[] = [
   mapped('eng-p', 'Port', 'propulsion.port', 'engine'),

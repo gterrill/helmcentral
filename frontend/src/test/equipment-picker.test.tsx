@@ -18,13 +18,13 @@ const discovery = {
 vi.mock('@/hooks/use-vessel-discovery', () => ({ useVesselDiscovery: () => ({ discovery, loading: false, error: null }) }))
 
 const items: TileItem[] = [
-  { id: 'eng-port', name: 'Port engine', signalk_source: 'propulsion.port', source_kind: 'engine', profile_id: '' },
-  { id: 'spare', name: 'Spare engine', signalk_source: '', source_kind: '', profile_id: '', system: 'propulsion' },
-  { id: 'saw', name: 'Hacksaw', signalk_source: '', source_kind: '', profile_id: '', system: 'other' },
-  { id: 'filters', name: 'Fuel filter spares', signalk_source: '', source_kind: '', profile_id: '', system: 'propulsion', required_quantity: 4, quantity: 2 },
-  { id: 'twin-a', name: 'Cummins QSB 6.7', signalk_source: '', source_kind: '', profile_id: '', system: 'propulsion', serial: '1001' },
-  { id: 'twin-b', name: 'Cummins QSB 6.7', signalk_source: '', source_kind: '', profile_id: '', system: 'propulsion', serial: '1002' },
-  { id: 'bank', name: 'House bank', signalk_source: 'electrical.batteries.1', source_kind: 'battery', profile_id: '' },
+  { id: 'eng-port', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: '' },
+  { id: 'spare', name: 'Spare engine', sources: {}, profile_id: '', system: 'propulsion' },
+  { id: 'saw', name: 'Hacksaw', sources: {}, profile_id: '', system: 'other' },
+  { id: 'filters', name: 'Fuel filter spares', sources: {}, profile_id: '', system: 'propulsion', required_quantity: 4, quantity: 2 },
+  { id: 'twin-a', name: 'Cummins QSB 6.7', sources: {}, profile_id: '', system: 'propulsion', serial: '1001' },
+  { id: 'twin-b', name: 'Cummins QSB 6.7', sources: {}, profile_id: '', system: 'propulsion', serial: '1002' },
+  { id: 'bank', name: 'House bank', sources: { battery: 'electrical.batteries.1' }, profile_id: '' },
 ]
 const ctx: EquipmentTileContext = { items, profiles: [], reporting: null }
 
@@ -68,7 +68,7 @@ describe('EquipmentPicker', () => {
       calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body as string | undefined })
       return Promise.resolve({
         ok: true,
-        json: async () => ({ item: { id: 'spare', name: 'Spare engine', system: 'propulsion', category: 'mechanical', status: 'deployed', quantity: 1, aliases: [], signalk_source: '' } }),
+        json: async () => ({ item: { id: 'spare', name: 'Spare engine', system: 'propulsion', category: 'mechanical', status: 'deployed', quantity: 1, aliases: [], sources: {} } }),
       })
     }))
     render(<EquipmentPicker idPrefix="p" label="Engine" kind="engine" value="spare" onChange={vi.fn()} ctx={ctx} />)
@@ -77,7 +77,7 @@ describe('EquipmentPicker', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
     const put = calls.find((c) => c.method === 'PUT')!
     expect(put.url).toContain('/api/inventory/equipment/spare')
-    expect(JSON.parse(put.body!).signalk_source).toBe('propulsion.starboard')
+    expect(JSON.parse(put.body!).sources).toEqual({ engine: 'propulsion.starboard' })
     // Mapping an item that owns no source takes a source from nothing, so
     // there is nothing to confirm and nothing to look up.
     expect(calls.some((c) => c.url.endsWith('/dependants'))).toBe(false)

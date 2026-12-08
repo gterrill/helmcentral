@@ -56,11 +56,11 @@ func testEngine(t *testing.T, instance, name string) vesselEngineSetting {
 		t.Fatal(err)
 	}
 	for _, it := range items {
-		if it.SignalKSource == source {
+		if tileSource(it) == source {
 			return vesselEngineSetting{Instance: instance, Name: name, EquipmentID: it.ID}
 		}
 	}
-	created, err := store.CreateEquipment(equipmentItem{Name: name, SignalKSource: source})
+	created, err := store.CreateEquipment(equipmentItem{Name: name, Sources: oneSource(source)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1004,7 +1004,7 @@ func TestSeedAnomalySet_RefusesAGenuineIDConflict(t *testing.T) {
 // collision.
 func TestSeedAnomalySet_AVesselRuleOnAnotherSourceIsAnIDConflict(t *testing.T) {
 	holdersTest(t)
-	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.0"})
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.0")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1026,7 +1026,7 @@ func TestSeedAnomalySet_AVesselRuleOnAnotherSourceIsAnIDConflict(t *testing.T) {
 
 func TestSeedAnomalySet_AVesselRuleOnTheItemsOwnSourceIsTheSameCheck(t *testing.T) {
 	holdersTest(t)
-	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.0"})
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.0")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1233,7 +1233,7 @@ func TestTheAnomalyEngineRulesFollowAnEngineThroughASwap(t *testing.T) {
 	}
 
 	item, _ := globalDocumentStore.GetEquipment(port.EquipmentID)
-	item.SignalKSource = "propulsion.starboard"
+	item.Sources = oneSource("propulsion.starboard")
 	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(port.EquipmentID, item, starboard.EquipmentID, "swap"); err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func TestSetupSaveMakesTheItemForASwitchFromTheBoat(t *testing.T) {
 		t.Fatalf("role = %q, item = %q", r.HotWaterHeater, id)
 	}
 	item, err := globalDocumentStore.GetEquipment(id)
-	if err != nil || item.Name != "Hot water heater" || item.SignalKSource != hwSwitchSource || item.System != "electrical" {
+	if err != nil || item.Name != "Hot water heater" || tileSource(item) != hwSwitchSource || item.System != "electrical" {
 		t.Fatalf("item: %+v %v", item, err)
 	}
 	if len(s.relayChecks) != 1 || s.relayChecks[0] != hwSwitchSource+".state" {
@@ -119,13 +119,13 @@ func TestSetupSaveRefusesAnItemAndASwitchTogether(t *testing.T) {
 
 func TestAnUnrelatedSourceEditSavesWhateverTheRolesBlockSays(t *testing.T) {
 	s := newHWSetupRig(t)
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Bank", SignalKSource: "electrical.batteries.1"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Bank", Sources: oneSource("electrical.batteries.1")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	invalidateSourceItems()
 	s.breakRoles("some-other-item")
-	if code, body := putItem(t, bank.ID, `{"name":"Bank","signalk_source":"electrical.batteries.2"}`); code != http.StatusOK {
+	if code, body := putItem(t, bank.ID, `{"name":"Bank","sources":{"battery":"electrical.batteries.2"}}`); code != http.StatusOK {
 		t.Fatalf("an unrelated battery edit: %d %s", code, body)
 	}
 }
@@ -134,7 +134,7 @@ func TestTheHeaterItemIsStillCheckedWhateverTheRolesBlockSays(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
 	s.breakRoles(item.ID)
-	if code, body := putItem(t, item.ID, `{"name":"Hot water heater","signalk_source":"electrical.batteries.4"}`); code != http.StatusBadRequest {
+	if code, body := putItem(t, item.ID, `{"name":"Hot water heater","sources":{"battery":"electrical.batteries.4"}}`); code != http.StatusBadRequest {
 		t.Fatalf("the heater item moved to a battery: %d %s", code, body)
 	}
 }
@@ -158,21 +158,21 @@ func TestASwitchIdEndingInALeafIsNotASwitch(t *testing.T) {
 
 func TestSwitchSourcesThatContainEachOtherAreRefused(t *testing.T) {
 	newHWSetupRig(t)
-	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Circuit", SignalKSource: "electrical.switches.bank.1.3"}); err != nil {
+	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Circuit", Sources: oneSource("electrical.switches.bank.1.3")}); err != nil {
 		t.Fatal(err)
 	}
 	for _, source := range []string{"electrical.switches.bank.1", "electrical.switches.bank.1.3.4", "electrical.switches.bank"} {
-		_, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Other", SignalKSource: source})
+		_, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Other", Sources: oneSource(source)})
 		if !errors.Is(err, errEquipmentSourceInvalid) || !strings.Contains(err.Error(), "overlaps") {
 			t.Errorf("%s: %v", source, err)
 		}
 	}
 	// A neighbour that only shares leading letters is fine.
-	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Next", SignalKSource: "electrical.switches.bank.1.30"}); err != nil {
+	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Next", Sources: oneSource("electrical.switches.bank.1.30")}); err != nil {
 		t.Errorf("bank.1.30 is not inside bank.1.3: %v", err)
 	}
 	// So is the same source, which is the taken-source error's business.
-	_, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Twin", SignalKSource: "electrical.switches.bank.1.3"})
+	_, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Twin", Sources: oneSource("electrical.switches.bank.1.3")})
 	if !isEquipmentSourceTaken(err) {
 		t.Errorf("same source: %v", err)
 	}

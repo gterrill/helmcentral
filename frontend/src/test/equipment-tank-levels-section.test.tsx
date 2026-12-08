@@ -14,7 +14,7 @@ vi.mock('@/hooks/use-tank-levels', () => ({
 }))
 
 function Harness({ source, initial, canWrite = true }: { source: string; initial?: Partial<EquipmentInput>; canWrite?: boolean }) {
-  const [draft, setDraft] = useState<EquipmentInput>({ ...BLANK_DRAFT, signalk_source: source, ...initial })
+  const [draft, setDraft] = useState<EquipmentInput>({ ...BLANK_DRAFT, sources: source === '' ? {} : { tank: source }, ...initial })
   return (
     <>
       <EquipmentTankLevelsSection draft={draft} setDraft={setDraft} canWrite={canWrite} />

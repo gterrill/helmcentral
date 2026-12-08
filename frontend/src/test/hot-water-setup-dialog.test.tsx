@@ -41,9 +41,9 @@ const setup: HotWaterSetupView = {
 
 // The switch items the boat already has: the heater is one of these.
 const switchItems = [
-  { id: 'solar-roof', name: 'BlueSolar port', signalk_source: 'electrical.solar.288', source_kind: 'solar' },
-  { id: 'item-1', name: 'Hot water heater', signalk_source: 'electrical.switches.gx.gxInternalRelay1', source_kind: 'switch' },
-  { id: 'item-2', name: 'Immersion heater', signalk_source: 'electrical.switches.gx.gxInternalRelay2', source_kind: 'switch' },
+  { id: 'solar-roof', name: 'BlueSolar port', sources: { solar: 'electrical.solar.288' } },
+  { id: 'item-1', name: 'Hot water heater', sources: { switch: 'electrical.switches.gx.gxInternalRelay1' } },
+  { id: 'item-2', name: 'Immersion heater', sources: { switch: 'electrical.switches.gx.gxInternalRelay2' } },
 ]
 
 const fetchMock = vi.fn()

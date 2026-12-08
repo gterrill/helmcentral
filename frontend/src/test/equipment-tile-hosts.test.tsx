@@ -12,7 +12,7 @@ import type { EngineClusterConfig, GaugeGroupWidgetConfig } from '@/lib/dashboar
 import type { EquipmentTileContext, TileItem } from '@/lib/equipment-tiles'
 
 const item = (over: Partial<TileItem> = {}): TileItem => ({
-  id: 'eng-port', name: 'Port engine', signalk_source: 'propulsion.port', source_kind: 'engine', profile_id: '', ...over,
+  id: 'eng-port', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: '', ...over,
 })
 const slot = (suffix: string) => ({ path: '', suffix, label: suffix, display: 'numeric' as const, quantity: 'raw', unit: 'raw' })
 const cluster: EngineClusterConfig = { equipmentId: 'eng-port', title: '', ring: slot('revolutions'), centre: slot('runTime'), corners: [] }
@@ -37,7 +37,7 @@ describe('a tile that shows equipment', () => {
   })
 
   test('says Not mapped and links to the item', () => {
-    render(<EngineClusterHost {...common} config={cluster} ctx={ctxOf([item({ signalk_source: '', source_kind: '' })])} />)
+    render(<EngineClusterHost {...common} config={cluster} ctx={ctxOf([item({ sources: {} })])} />)
     expect(screen.getByText('Not mapped')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Port engine' })).toHaveAttribute('href', expect.stringContaining('eng-port'))
   })
@@ -65,7 +65,7 @@ describe('a tile that shows equipment', () => {
   // OFF follows the propulsion id the cluster reads, as it always has, not the
   // kind the item was given in Inventory.
   test('shows OFF for a cluster on a non-engine item mapped to an engine that is off', () => {
-    const sensor = item({ source_kind: '' })
+    const sensor = item({ sources: { alternator: 'propulsion.port' } })
     render(<EngineClusterHost {...common} config={cluster} ctx={ctxOf([sensor])} />)
     emitGaugeValues({ values: {}, ages: {}, engines: { port: { state: 'off', last_update: '2026-10-06T04:30:00Z' } } })
     expect(screen.getByTestId('tile-off-badge')).toBeInTheDocument()
@@ -80,7 +80,7 @@ describe('a tile that shows equipment', () => {
   })
 
   test('a silent non-engine item reading propulsion.port.* still says Not reporting while port is off', () => {
-    const sensor = item({ source_kind: '' })
+    const sensor = item({ sources: { alternator: 'propulsion.port' } })
     render(<EngineClusterHost {...common} config={cluster} ctx={ctxOf([sensor], new Set(['propulsion.starboard']))} />)
     emitGaugeValues({ values: {}, ages: {}, engines: { port: { state: 'off', last_update: '2026-10-06T04:30:00Z' } } })
     expect(screen.getByText('Not reporting')).toBeInTheDocument()

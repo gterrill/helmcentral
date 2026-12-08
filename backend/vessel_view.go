@@ -220,11 +220,13 @@ func sourceItemsQ(q sqlQueryer) ([]sourceItem, error) {
 	for rows.Next() {
 		var it equipmentItem
 		var alarmsOff int
-		if err := rows.Scan(&it.ID, &it.Name, &it.SignalKSource, &it.ProfileID, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
+		var source string
+		if err := rows.Scan(&it.ID, &it.Name, &source, &it.ProfileID, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
 			&it.TankWarnPercent, &it.TankAlarmPercent, &alarmsOff); err != nil {
 			return nil, fmt.Errorf("list source items: %w", err)
 		}
 		it.TankAlarmsOff = alarmsOff != 0
+		it.Sources = oneSource(source)
 		if si, ok := newSourceItem(it); ok {
 			items = append(items, si)
 		}

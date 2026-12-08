@@ -15,7 +15,7 @@ import (
 
 func (s *hwSetupRig) solarItem(name, source string) equipmentItem {
 	s.t.Helper()
-	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: name, SignalKSource: source})
+	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: name, Sources: oneSource(source)})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestSolarWiringFollowsASwapOfSources(t *testing.T) {
 	b := s.solarItem("Arch MPPT", "electrical.solar.289")
 	s.seedRoles(vesselRoles{SolarItemsToWatch: []string{a.ID}})
 
-	a.SignalKSource = "electrical.solar.289"
+	a.Sources = oneSource("electrical.solar.289")
 	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(a.ID, a, b.ID, "swap"); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestSolarWiringOfAnItemWhoseSourceWasMovedAwayIsUnresolved(t *testing.T) {
 	taker := s.solarItem("Arch MPPT", "")
 	s.seedRoles(vesselRoles{SolarItemsToWatch: []string{giver.ID}})
 
-	taker.SignalKSource = "electrical.solar.288"
+	taker.Sources = oneSource("electrical.solar.288")
 	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(taker.ID, taker, giver.ID, "move"); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSolarWiringOfAnItemEditedToAnotherGroupIsUnresolved(t *testing.T) {
 	item := s.solarItem("Roof MPPT", "electrical.solar.288")
 	s.seedRoles(vesselRoles{SolarItemsToWatch: []string{item.ID}})
 
-	item.SignalKSource = "electrical.batteries.5"
+	item.Sources = oneSource("electrical.batteries.5")
 	if _, err := globalDocumentStore.UpdateEquipment(item.ID, item); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestSetupPutKeepingASavedStaleEntryStillSaves(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.solarItem("Roof MPPT", "electrical.solar.288")
 	s.seedRoles(vesselRoles{SolarItemsToWatch: []string{item.ID}})
-	item.SignalKSource = ""
+	item.Sources = oneSource("")
 	if _, err := globalDocumentStore.UpdateEquipment(item.ID, item); err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestSettingsPostKeepsTheSolarItemsWhateverArrives(t *testing.T) {
 
 func TestDependantsListAWatchedSolarItemWithOrWithoutASource(t *testing.T) {
 	f := setUpDependants(t)
-	withSource, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Roof MPPT", SignalKSource: "electrical.solar.288"})
+	withSource, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Roof MPPT", Sources: oneSource("electrical.solar.288")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,11 +408,11 @@ func TestDependantsListAWatchedSolarItemWithOrWithoutASource(t *testing.T) {
 
 func TestDeletingAWatchedSolarItemRemovesOnlyItsIdFromTheList(t *testing.T) {
 	f := setUpDependants(t)
-	roof, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Roof MPPT", SignalKSource: "electrical.solar.288"})
+	roof, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Roof MPPT", Sources: oneSource("electrical.solar.288")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	arch, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Arch MPPT", SignalKSource: "electrical.solar.289"})
+	arch, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Arch MPPT", Sources: oneSource("electrical.solar.289")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,8 +449,8 @@ func TestAMateChangesetDeleteClearsTheRolesNamingTheItem(t *testing.T) {
 	env := newProposalEnv(t)
 	settingsPath := writeTestSettings(t, "127.0.0.1", 3000)
 	t.Setenv("SETTINGS_FILE", settingsPath)
-	roof := env.equipment(t, equipmentItem{Name: "Roof MPPT", SignalKSource: "electrical.solar.288"})
-	arch := env.equipment(t, equipmentItem{Name: "Arch MPPT", SignalKSource: "electrical.solar.289"})
+	roof := env.equipment(t, equipmentItem{Name: "Roof MPPT", Sources: oneSource("electrical.solar.288")})
+	arch := env.equipment(t, equipmentItem{Name: "Arch MPPT", Sources: oneSource("electrical.solar.289")})
 	invalidateSourceItems()
 	settingsWriteMu.Lock()
 	settings, _ := readSettings(settingsPath)

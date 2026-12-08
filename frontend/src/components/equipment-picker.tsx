@@ -8,6 +8,7 @@ import { selectTimeZone } from '@/lib/vessel-time'
 import { fetchEquipment, toEquipmentInput, updateEquipment } from '@/hooks/use-inventory'
 import { formatAppLocation } from '@/lib/app-location'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
+import { itemSource, sourcesOf, tileSource } from '@/lib/equipment-sources'
 import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 import { SOURCE_KIND_NOUNS, discoveryRows, notReportingText, type SourceKind } from '@/lib/vessel-settings'
 
@@ -36,13 +37,13 @@ interface EquipmentPickerProps {
  * notice says so. It is the same field as the source on the item's own page.
  */
 export function EquipmentPicker({ idPrefix, label, kind, value, onChange, ctx, placeholder }: EquipmentPickerProps) {
-  const mapped = ctx.items.filter((i) => i.source_kind === kind)
+  const mapped = ctx.items.filter((i) => itemSource(i, kind) !== '')
   const chosen = ctx.items.find((i) => i.id === value)
   // Items with no source are offered only if they could be this kind of
   // equipment (an engine for an engine tile), never the whole inventory. The one
   // already chosen stays listed so the field never goes blank under the operator.
   const unmapped = candidateItems(kind, ctx.items, ctx.profiles)
-  if (chosen && chosen.signalk_source === '' && !unmapped.some((i) => i.id === chosen.id)) unmapped.unshift(chosen)
+  if (chosen && tileSource(chosen) === null && !unmapped.some((i) => i.id === chosen.id)) unmapped.unshift(chosen)
   const labels = candidateLabels(unmapped)
   const noun = SOURCE_KIND_NOUNS[kind]
 
@@ -57,7 +58,7 @@ export function EquipmentPicker({ idPrefix, label, kind, value, onChange, ctx, p
           onChange={(e) => onChange(e.target.value)}
         >
           <option value="">{placeholder ?? `Pick ${noun}…`}</option>
-          {chosen && chosen.signalk_source !== '' && chosen.source_kind !== kind && (
+          {chosen && tileSource(chosen) !== null && itemSource(chosen, kind) === '' && (
             <option value={chosen.id}>{chosen.name} (not {noun})</option>
           )}
           {mapped.length > 0 && (
@@ -80,7 +81,7 @@ export function EquipmentPicker({ idPrefix, label, kind, value, onChange, ctx, p
           </FieldDescription>
         )}
       </Field>
-      {chosen && chosen.signalk_source === '' && <MapHere itemId={chosen.id} itemName={chosen.name} kind={kind} idPrefix={idPrefix} />}
+      {chosen && tileSource(chosen) === null && <MapHere itemId={chosen.id} itemName={chosen.name} kind={kind} idPrefix={idPrefix} />}
     </div>
   )
 }
@@ -98,7 +99,7 @@ function MapHere({ itemId, itemName, kind, idPrefix }: { itemId: string; itemNam
     setError(null)
     try {
       const item = await fetchEquipment(itemId)
-      await updateEquipment(item.id, { ...toEquipmentInput(item), signalk_source: source })
+      await updateEquipment(item.id, { ...toEquipmentInput(item), sources: sourcesOf(source) })
       setSource('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed')

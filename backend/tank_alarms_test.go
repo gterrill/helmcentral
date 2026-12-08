@@ -27,7 +27,7 @@ func newTankItem(t *testing.T, name, source string, warn, alarm float64, off boo
 	t.Helper()
 	store := vesselFixtureStore(t)
 	created, err := store.CreateEquipment(equipmentItem{
-		Name: name, System: sourceSystem(sourceTank), Quantity: 1, SignalKSource: source,
+		Name: name, System: sourceSystem(sourceTank), Quantity: 1, Sources: oneSource(source),
 		TankWarnPercent: warn, TankAlarmPercent: alarm, TankAlarmsOff: off,
 	})
 	if err != nil {
@@ -565,14 +565,14 @@ func TestEquipmentStoresTankOverridesOnlyOnTanks(t *testing.T) {
 		t.Error("tank thresholds on an item that is not a tank must be refused")
 	}
 	_, err = vesselFixtureStore(t).CreateEquipment(equipmentItem{
-		Name: "Fuel 2", System: sourceSystem(sourceTank), Quantity: 1, SignalKSource: "tanks.fuel.3",
+		Name: "Fuel 2", System: sourceSystem(sourceTank), Quantity: 1, Sources: oneSource("tanks.fuel.3"),
 		TankWarnPercent: 10, TankAlarmPercent: 20,
 	})
 	if err == nil {
 		t.Error("a low-bad tank whose alarm is above its warn must be refused")
 	}
 	_, err = vesselFixtureStore(t).CreateEquipment(equipmentItem{
-		Name: "Fuel 3", System: sourceSystem(sourceTank), Quantity: 1, SignalKSource: "tanks.fuel.4",
+		Name: "Fuel 3", System: sourceSystem(sourceTank), Quantity: 1, Sources: oneSource("tanks.fuel.4"),
 		TankWarnPercent: 120,
 	})
 	if err == nil {

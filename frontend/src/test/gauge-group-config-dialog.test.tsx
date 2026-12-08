@@ -170,8 +170,8 @@ describe('GaugeGroupConfigDialog', () => {
     beforeEach(() => {
       ctx = {
         items: [
-          { id: 'eng-port', name: 'Port engine', signalk_source: 'propulsion.port', source_kind: 'engine', profile_id: 'yanmar-4jh' },
-          { id: 'eng-star', name: 'Starboard engine', signalk_source: 'propulsion.starboard', source_kind: 'engine', profile_id: 'yanmar-4jh' },
+          { id: 'eng-port', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: 'yanmar-4jh' },
+          { id: 'eng-star', name: 'Starboard engine', sources: { engine: 'propulsion.starboard' }, profile_id: 'yanmar-4jh' },
         ],
         profiles: [yanmar],
         reporting: null,
@@ -188,8 +188,8 @@ describe('GaugeGroupConfigDialog', () => {
       ctx = {
         items: [
           ...ctx.items,
-          { id: 'eng-bare', name: 'Bare engine', signalk_source: 'propulsion.centre', source_kind: 'engine', profile_id: 'bare' },
-          { id: 'eng-none', name: 'No profile engine', signalk_source: 'propulsion.aux', source_kind: 'engine', profile_id: '' },
+          { id: 'eng-bare', name: 'Bare engine', sources: { engine: 'propulsion.centre' }, profile_id: 'bare' },
+          { id: 'eng-none', name: 'No profile engine', sources: { engine: 'propulsion.aux' }, profile_id: '' },
         ],
         profiles: [...ctx.profiles, { id: 'bare', name: 'Bare', kind: 'engine', gauges: [{ path_suffix: 'oilPressure', label: 'Oil', display: 'radial', quantity: 'pressure', unit: 'bar', min: 0, max: 10 }] }],
         reporting: null,

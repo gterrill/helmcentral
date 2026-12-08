@@ -42,21 +42,21 @@ func TestAWriteUserCannotChangeTheHeatersSwitchThroughItsItem(t *testing.T) {
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
 
 	// A source edit.
-	code, body := saveItemAs(t, roleReadwrite, heater.ID, `{"name":"Hot water heater","signalk_source":"electrical.switches.venus-0"}`)
+	code, body := saveItemAs(t, roleReadwrite, heater.ID, `{"name":"Hot water heater","sources":{"switch":"electrical.switches.venus-0"}}`)
 	if code != http.StatusForbidden || !strings.Contains(body, "admin") {
 		t.Fatalf("source edit: %d %s", code, body)
 	}
 	// A swap onto the heater item, and a swap that hands it another switch.
-	swapOnto := `{"name":"Hot water heater","signalk_source":"` + hwSwitchSource2 + `","take_source_from":"` + other.ID + `","take_source_mode":"swap"}`
+	swapOnto := `{"name":"Hot water heater","sources":{"switch":"` + hwSwitchSource2 + `"},"take_source_from":"` + other.ID + `","take_source_mode":"swap"}`
 	if code, body = saveItemAs(t, roleReadwrite, heater.ID, swapOnto); code != http.StatusForbidden {
 		t.Fatalf("swap onto the heater item: %d %s", code, body)
 	}
-	swapOff := `{"name":"Other","signalk_source":"` + hwSwitchSource + `","take_source_from":"` + heater.ID + `","take_source_mode":"swap"}`
+	swapOff := `{"name":"Other","sources":{"switch":"` + hwSwitchSource + `"},"take_source_from":"` + heater.ID + `","take_source_mode":"swap"}`
 	if code, body = saveItemAs(t, roleReadwrite, other.ID, swapOff); code != http.StatusForbidden {
 		t.Fatalf("swap off the heater item: %d %s", code, body)
 	}
 	// A move that takes the switch away.
-	move := `{"name":"Spare","signalk_source":"` + hwSwitchSource + `","take_source_from":"` + heater.ID + `","take_source_mode":"move"}`
+	move := `{"name":"Spare","sources":{"switch":"` + hwSwitchSource + `"},"take_source_from":"` + heater.ID + `","take_source_mode":"move"}`
 	if code, body = saveItemAs(t, roleReadwrite, spare.ID, move); code != http.StatusForbidden {
 		t.Fatalf("move off the heater item: %d %s", code, body)
 	}
@@ -64,7 +64,7 @@ func TestAWriteUserCannotChangeTheHeatersSwitchThroughItsItem(t *testing.T) {
 	if code, body = deleteItemAs(t, roleReadwrite, heater.ID); code != http.StatusForbidden {
 		t.Fatalf("delete: %d %s", code, body)
 	}
-	if got, err := globalDocumentStore.GetEquipment(heater.ID); err != nil || got.SignalKSource != hwSwitchSource {
+	if got, err := globalDocumentStore.GetEquipment(heater.ID); err != nil || tileSource(got) != hwSwitchSource {
 		t.Fatalf("a refused change touched the heater item: %+v %v", got, err)
 	}
 	if s.roles().HotWaterHeater != heater.ID {
@@ -79,7 +79,7 @@ func TestAWriteUserStillSavesAndRenamesTheHeaterItemWithoutTouchingItsSwitch(t *
 	s := newHWSetupRig(t)
 	heater := s.heaterItem(hwSwitchSource)
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
-	if code, body := saveItemAs(t, roleReadwrite, heater.ID, `{"name":"Immersion heater","signalk_source":"`+hwSwitchSource+`"}`); code != http.StatusOK {
+	if code, body := saveItemAs(t, roleReadwrite, heater.ID, `{"name":"Immersion heater","sources":{"switch":"`+hwSwitchSource+`"}}`); code != http.StatusOK {
 		t.Fatalf("a rename: %d %s", code, body)
 	}
 }
@@ -87,13 +87,13 @@ func TestAWriteUserStillSavesAndRenamesTheHeaterItemWithoutTouchingItsSwitch(t *
 func TestAWriteUserCanSaveAndDeleteUnrelatedItems(t *testing.T) {
 	s := newHWSetupRig(t)
 	heater := s.heaterItem(hwSwitchSource)
-	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Bank", SignalKSource: "electrical.batteries.1"})
+	bank, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Bank", Sources: oneSource("electrical.batteries.1")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	invalidateSourceItems()
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
-	if code, body := saveItemAs(t, roleReadwrite, bank.ID, `{"name":"Bank","signalk_source":"electrical.batteries.2"}`); code != http.StatusOK {
+	if code, body := saveItemAs(t, roleReadwrite, bank.ID, `{"name":"Bank","sources":{"battery":"electrical.batteries.2"}}`); code != http.StatusOK {
 		t.Fatalf("an unrelated source edit: %d %s", code, body)
 	}
 	if code, body := deleteItemAs(t, roleReadwrite, bank.ID); code != http.StatusNoContent {
@@ -105,7 +105,7 @@ func TestAnAdminCanChangeAndDeleteTheHeaterItem(t *testing.T) {
 	s := newHWSetupRig(t)
 	heater := s.heaterItem(hwSwitchSource)
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
-	if code, body := saveItemAs(t, roleAdmin, heater.ID, `{"name":"Hot water heater","signalk_source":"`+hwSwitchSource2+`"}`); code != http.StatusOK {
+	if code, body := saveItemAs(t, roleAdmin, heater.ID, `{"name":"Hot water heater","sources":{"switch":"`+hwSwitchSource2+`"}}`); code != http.StatusOK {
 		t.Fatalf("admin source edit: %d %s", code, body)
 	}
 	if code, body := deleteItemAs(t, roleAdmin, heater.ID); code != http.StatusNoContent {

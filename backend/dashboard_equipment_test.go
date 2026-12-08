@@ -7,7 +7,7 @@ import "testing"
 func newTileItem(t *testing.T, name, source, profileID string) string {
 	t.Helper()
 	store := vesselFixtureStore(t)
-	item := equipmentItem{Name: name, System: "propulsion", Quantity: 1, SignalKSource: source, ProfileID: profileID}
+	item := equipmentItem{Name: name, System: "propulsion", Quantity: 1, Sources: oneSource(source), ProfileID: profileID}
 	if source != "" {
 		item.System = sourceSystem(sourceGroupOf(source))
 	}
