@@ -209,9 +209,9 @@ func (s *documentStore) SourceItems() ([]sourceItem, error) {
 // sourceItemsQ is SourceItems on a queryer the caller already holds the store
 // lock for, such as a changeset's transaction.
 func sourceItemsQ(q sqlQueryer) ([]sourceItem, error) {
-	rows, err := q.Query(`SELECT id, name, signalk_source, profile_id, capacity_ah, cells, warn_voltage, high_voltage,
-			tank_warn_percent, tank_alarm_percent, tank_alarms_off
-		FROM equipment WHERE signalk_source <> ''`)
+	rows, err := q.Query(`SELECT e.id, e.name, s.source, e.profile_id, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
+			e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off
+		FROM equipment e JOIN equipment_sources s ON s.item_id = e.id`)
 	if err != nil {
 		return nil, fmt.Errorf("list source items: %w", err)
 	}

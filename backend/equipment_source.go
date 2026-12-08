@@ -36,6 +36,36 @@ func (e *equipmentSourceTakenError) Error() string {
 	return fmt.Sprintf("%s is already on %q. To give it to another item, pick it on that item's Source list.", e.Source, e.ItemName)
 }
 
+// equipmentSourceExpr is an item's source as a column of a query that has the
+// equipment table aliased e: its equipment_sources row, or ” when it has none.
+// One source per item until PR 4b (ADR 0314).
+const equipmentSourceExpr = `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = e.id), '')`
+
+// equipmentSourceOf is the same for the item whose id is the SQL expression
+// idExpr, as a whole SELECT list with no FROM, such as equipmentSourceOf("?").
+func equipmentSourceOf(idExpr string) string {
+	return `COALESCE((SELECT s.source FROM equipment_sources s WHERE s.item_id = ` + idExpr + `), '')`
+}
+
+// setEquipmentSourceTx replaces id's source row: none when source is empty.
+// The caller has validated source; one that does not parse is a bug, not input.
+func setEquipmentSourceTx(tx *sql.Tx, id, source string) error {
+	if _, err := tx.Exec(`DELETE FROM equipment_sources WHERE item_id = ?`, id); err != nil {
+		return fmt.Errorf("set equipment source: clear: %w", err)
+	}
+	if source == "" {
+		return nil
+	}
+	group, _, ok := parseSource(source)
+	if !ok {
+		return fmt.Errorf("set equipment source: %q is not a source an item can own", source)
+	}
+	if _, err := tx.Exec(`INSERT INTO equipment_sources (item_id, source_group, source) VALUES (?, ?, ?)`, id, string(group), source); err != nil {
+		return fmt.Errorf("set equipment source: %w", err)
+	}
+	return nil
+}
+
 // validateEquipmentSource normalises item's source and bank figures in place
 // and checks them. selfID is the item being updated ("" on create), so an
 // item keeps its own source across a save.
@@ -66,7 +96,7 @@ func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) e
 		}
 	}
 	var otherID, otherName string
-	err := q.QueryRow(`SELECT id, name FROM equipment WHERE signalk_source = ? AND id <> ?`, item.SignalKSource, selfID).Scan(&otherID, &otherName)
+	err := q.QueryRow(`SELECT e.id, e.name FROM equipment_sources s JOIN equipment e ON e.id = s.item_id WHERE s.source = ? AND s.item_id <> ?`, item.SignalKSource, selfID).Scan(&otherID, &otherName)
 	switch {
 	case err == nil:
 		return &equipmentSourceTakenError{Source: item.SignalKSource, ItemID: otherID, ItemName: otherName}
@@ -82,7 +112,7 @@ func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) e
 // electrical.switches.bank.1.3.state could then belong to either. The same
 // source on two items is left to the taken-source check.
 func checkSwitchOverlap(q sqlQueryer, selfID, source string) error {
-	rows, err := q.Query(`SELECT name, signalk_source FROM equipment WHERE signalk_source LIKE 'electrical.switches.%' AND id <> ?`, selfID)
+	rows, err := q.Query(`SELECT e.name, s.source FROM equipment_sources s JOIN equipment e ON e.id = s.item_id WHERE s.source LIKE 'electrical.switches.%' AND s.item_id <> ?`, selfID)
 	if err != nil {
 		return fmt.Errorf("check switch overlap: %w", err)
 	}
@@ -139,15 +169,21 @@ func takeEquipmentSourceTx(tx *sql.Tx, now time.Time, id string, item equipmentI
 		return equipmentItem{}, fmt.Errorf("%w: choose the source to take", errEquipmentSourceInvalid)
 	}
 	var oldSource string
-	if err := tx.QueryRow(`SELECT signalk_source FROM equipment WHERE id = ?`, id).Scan(&oldSource); errors.Is(err, sql.ErrNoRows) {
+	if ok, err := rowExists(tx, `SELECT 1 FROM equipment WHERE id = ?`, id); err != nil {
+		return equipmentItem{}, fmt.Errorf("swap equipment source: read item: %w", err)
+	} else if !ok {
 		return equipmentItem{}, errEquipmentNotFound
-	} else if err != nil {
+	}
+	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), id).Scan(&oldSource); err != nil {
 		return equipmentItem{}, fmt.Errorf("swap equipment source: read item: %w", err)
 	}
 	var ownerSource string
-	if err := tx.QueryRow(`SELECT signalk_source FROM equipment WHERE id = ?`, fromID).Scan(&ownerSource); errors.Is(err, sql.ErrNoRows) {
+	if ok, err := rowExists(tx, `SELECT 1 FROM equipment WHERE id = ?`, fromID); err != nil {
+		return equipmentItem{}, fmt.Errorf("swap equipment source: read owner: %w", err)
+	} else if !ok {
 		return equipmentItem{}, errEquipmentSourceMoved
-	} else if err != nil {
+	}
+	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), fromID).Scan(&ownerSource); err != nil {
 		return equipmentItem{}, fmt.Errorf("swap equipment source: read owner: %w", err)
 	}
 	if ownerSource != source {
@@ -161,10 +197,14 @@ func takeEquipmentSourceTx(tx *sql.Tx, now time.Time, id string, item equipmentI
 		return equipmentItem{}, errEquipmentSourceChanged
 	}
 
-	// The owner lets go first: the unique index allows one holder at a time.
-	release := `UPDATE equipment SET signalk_source = '', category = ?, updated_at = ? WHERE id = ?`
+	// The owner lets go first: UNIQUE(source) allows one holder at a time, so
+	// its row goes before the taker's is written.
+	if err := setEquipmentSourceTx(tx, fromID, ""); err != nil {
+		return equipmentItem{}, err
+	}
+	release := `UPDATE equipment SET category = ?, updated_at = ? WHERE id = ?`
 	if !swap {
-		release = `UPDATE equipment SET signalk_source = '', category = ?, updated_at = ?, capacity_ah = 0, cells = 0, warn_voltage = 0, high_voltage = 0,
+		release = `UPDATE equipment SET category = ?, updated_at = ?, capacity_ah = 0, cells = 0, warn_voltage = 0, high_voltage = 0,
 			tank_warn_percent = 0, tank_alarm_percent = 0, tank_alarms_off = 0 WHERE id = ?`
 	}
 	if _, err := tx.Exec(release, deriveEquipmentCategory(""), now.Unix(), fromID); err != nil {
@@ -175,9 +215,12 @@ func takeEquipmentSourceTx(tx *sql.Tx, now time.Time, id string, item equipmentI
 		return equipmentItem{}, err
 	}
 	if swap {
-		if _, err := tx.Exec(`UPDATE equipment SET signalk_source = ?, category = ? WHERE id = ?`,
-			oldSource, deriveEquipmentCategory(oldSource), fromID); err != nil {
+		if _, err := tx.Exec(`UPDATE equipment SET category = ? WHERE id = ?`,
+			deriveEquipmentCategory(oldSource), fromID); err != nil {
 			return equipmentItem{}, fmt.Errorf("swap equipment source: hand over: %w", err)
+		}
+		if err := setEquipmentSourceTx(tx, fromID, oldSource); err != nil {
+			return equipmentItem{}, err
 		}
 	}
 	return updated, nil

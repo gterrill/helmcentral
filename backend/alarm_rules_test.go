@@ -1147,7 +1147,10 @@ func TestTheListMarksARuleStoredBeforeRulesFollowedItems(t *testing.T) {
 	holdersTest(t)
 	rule := vesselRuleOn(t, "tanks.fuel.2.currentLevel")
 	// The item is made behind the rule's back, so the Vessel still holds it.
-	if _, err := globalDocumentStore.db.Exec(`INSERT INTO equipment (id, name, signalk_source, category, system, status, created_at, updated_at) VALUES ('t1','Fuel starboard','tanks.fuel.2','general','fuel','deployed',1,1)`); err != nil {
+	if _, err := globalDocumentStore.db.Exec(`INSERT INTO equipment (id, name, category, system, status, created_at, updated_at) VALUES ('t1','Fuel starboard','general','fuel','deployed',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := globalDocumentStore.db.Exec(`INSERT INTO equipment_sources (item_id, source_group, source) VALUES ('t1','tank','tanks.fuel.2')`); err != nil {
 		t.Fatal(err)
 	}
 	invalidateSourceItems()

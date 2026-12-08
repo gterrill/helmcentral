@@ -141,8 +141,12 @@ func convertLegacyVessel(settingsPath string, store *documentStore) error {
 				note("%s: %v", why, err)
 				return false
 			}
-			if _, err := tx.Exec(`UPDATE equipment SET signalk_source = ?, category = ?, updated_at = ? WHERE id = ?`,
-				source, deriveEquipmentCategory(source), now.Unix(), id); err != nil {
+			err := setEquipmentSourceTx(tx, id, source)
+			if err == nil {
+				_, err = tx.Exec(`UPDATE equipment SET category = ?, updated_at = ? WHERE id = ?`,
+					deriveEquipmentCategory(source), now.Unix(), id)
+			}
+			if err != nil {
 				// A store failure, not a mapping the operator can redo: stop,
 				// roll back and keep the vessel block (checked after the walk).
 				if updateErr == nil {
@@ -358,7 +362,7 @@ func convertLegacyVessel(settingsPath string, store *documentStore) error {
 }
 
 func loadConvertItems(tx *sql.Tx) ([]convertItem, error) {
-	rows, err := tx.Query(`SELECT id, name, signalk_source FROM equipment`)
+	rows, err := tx.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + ` FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("read equipment: %w", err)
 	}

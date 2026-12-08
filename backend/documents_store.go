@@ -313,6 +313,10 @@ func createDocumentsSchema(db *sql.DB) error {
 		return err
 	}
 
+	if err := applyEquipmentSourcesTable(db); err != nil {
+		return err
+	}
+
 	if err := createImportSchema(db); err != nil {
 		return err
 	}
@@ -1001,9 +1005,90 @@ func applyEquipmentSourceColumns(db *sql.DB) error {
 			return fmt.Errorf("apply equipment source columns: %w", err)
 		}
 	}
-	// One source, one item. Partial, because most items own none.
-	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS equipment_signalk_source ON equipment (signalk_source) WHERE signalk_source <> ''`); err != nil {
-		return fmt.Errorf("apply equipment source columns: create index: %w", err)
+	return nil
+}
+
+// applyEquipmentSourcesTable moves each item's SignalK source into
+// equipment_sources (ADR 0314, PR 4a), once. When the table does not exist yet,
+// one transaction creates it, copies every non-empty equipment.signalk_source
+// into it with the source's group, and drops the old partial unique index. On
+// every later start the table exists and nothing is copied, so a source the
+// operator clears stays cleared.
+//
+// The old column is left as it was at upgrade and never written again, so a
+// build rolled back to the one before this still finds its sources. It is a
+// dead column, as hour_meter_path is.
+//
+// This is an operator-approved exception to "nothing converts": the hot water
+// heater's switch cannot be picked again by hand. A stored value that does not
+// parse, two items holding one source, or a source on the Vessel stops startup
+// with an error naming the items.
+func applyEquipmentSourcesTable(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("apply equipment sources table: %w", err)
+	}
+	defer tx.Rollback()
+	var existing int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'equipment_sources'`).Scan(&existing); err != nil {
+		return fmt.Errorf("apply equipment sources table: look for table: %w", err)
+	}
+	if existing > 0 {
+		return nil
+	}
+	if _, err := tx.Exec(`CREATE TABLE equipment_sources (
+		item_id TEXT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+		source_group TEXT NOT NULL,
+		source TEXT NOT NULL UNIQUE,
+		PRIMARY KEY (item_id, source_group),
+		CHECK (item_id <> 'vessel'))`); err != nil {
+		return fmt.Errorf("apply equipment sources table: create: %w", err)
+	}
+	rows, err := tx.Query(`SELECT id, name, signalk_source FROM equipment WHERE signalk_source <> '' ORDER BY name, id`)
+	if err != nil {
+		return fmt.Errorf("apply equipment sources table: read: %w", err)
+	}
+	type held struct{ id, name, source string }
+	var all []held
+	for rows.Next() {
+		var h held
+		if err := rows.Scan(&h.id, &h.name, &h.source); err != nil {
+			rows.Close()
+			return fmt.Errorf("apply equipment sources table: read: %w", err)
+		}
+		all = append(all, h)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("apply equipment sources table: read: %w", err)
+	}
+	rows.Close()
+
+	owner := map[string]held{}
+	for _, h := range all {
+		if h.id == alarmVesselItemID {
+			return fmt.Errorf("apply equipment sources table: the Vessel (%s) holds %q, but the Vessel owns no source; clear equipment.signalk_source on it and restart", h.id, h.source)
+		}
+		group, _, ok := parseSource(h.source)
+		if !ok {
+			return fmt.Errorf("apply equipment sources table: %q (%s) holds %q, which is not a source an item can own; fix or clear it in equipment.signalk_source and restart", h.name, h.id, h.source)
+		}
+		if first, dup := owner[h.source]; dup {
+			return fmt.Errorf("apply equipment sources table: %q (%s) and %q (%s) both hold %s; clear one in equipment.signalk_source and restart", first.name, first.id, h.name, h.id, h.source)
+		}
+		owner[h.source] = h
+		if _, err := tx.Exec(`INSERT INTO equipment_sources (item_id, source_group, source) VALUES (?, ?, ?)`, h.id, string(group), h.source); err != nil {
+			return fmt.Errorf("apply equipment sources table: copy %s from %q (%s): %w", h.source, h.name, h.id, err)
+		}
+	}
+	if _, err := tx.Exec(`DROP INDEX IF EXISTS equipment_signalk_source`); err != nil {
+		return fmt.Errorf("apply equipment sources table: drop index: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("apply equipment sources table: commit: %w", err)
+	}
+	if len(all) > 0 {
+		log.Printf("equipment sources: copied %d item sources into equipment_sources", len(all))
 	}
 	return nil
 }

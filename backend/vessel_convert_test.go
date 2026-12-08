@@ -456,7 +456,7 @@ func TestConvertLegacyVesselCreatesItemsForNamedSourcesWithNoItem(t *testing.T) 
 func TestConvertLegacyVesselAbortsWhenAnItemUpdateFails(t *testing.T) {
 	f := newConvertFixture(t)
 	withTempAlarmRules(t)
-	if _, err := f.store.db.Exec(`CREATE TRIGGER fail_source BEFORE UPDATE OF signalk_source ON equipment BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+	if _, err := f.store.db.Exec(`CREATE TRIGGER fail_source BEFORE INSERT ON equipment_sources BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
 	err := convertLegacyVessel(f.path, f.store)

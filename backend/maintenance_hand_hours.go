@@ -194,7 +194,7 @@ func (s *documentStore) DeleteHandHourReading(equipmentID, readingID string) err
 // failing with errEquipmentNotFound for an item that does not exist.
 func itemHasHourMeterTx(tx *sql.Tx, equipmentID string) (bool, error) {
 	var source string
-	err := tx.QueryRow(`SELECT COALESCE(signalk_source, '') FROM equipment WHERE id = ?`, equipmentID).Scan(&source)
+	err := tx.QueryRow(`SELECT `+equipmentSourceExpr+` FROM equipment e WHERE e.id = ?`, equipmentID).Scan(&source)
 	if err == sql.ErrNoRows {
 		return false, errEquipmentNotFound
 	}

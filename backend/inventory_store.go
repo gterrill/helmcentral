@@ -812,7 +812,7 @@ func normalizeAliases(in []string) []string {
 const equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.model, e.serial, e.part_number, e.quantity, e.required_quantity, e.status,
 	e.zone_id, e.bin_id, e.location_detail, e.install_date, e.profile_id, e.aliases_json,
 	e.verified_aboard, e.notes, e.created_at, e.updated_at,
-	e.signalk_source, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
+	` + equipmentSourceExpr + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
 	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
 	z.name, b.code,
 	(SELECT COUNT(*) FROM equipment_documents ed WHERE ed.equipment_id = e.id)`
@@ -1145,16 +1145,19 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 			id, name, category, system, manufacturer, model, serial, part_number, quantity, required_quantity, status,
 			zone_id, bin_id, location_detail, install_date, profile_id,
 			aliases_json, verified_aboard, notes, created_at, updated_at,
-			signalk_source, capacity_ah, cells, warn_voltage, high_voltage,
+			capacity_ah, cells, warn_voltage, high_voltage,
 			tank_warn_percent, tank_alarm_percent, tank_alarms_off
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, name, item.Category, system, strings.TrimSpace(item.Manufacturer), strings.TrimSpace(item.Model), strings.TrimSpace(item.Serial), strings.TrimSpace(item.PartNumber), quantity, required, status,
 		nullableString(resolvedZoneID), nullableString(item.BinID), item.LocationDetail, item.InstallDate, item.ProfileID,
 		string(aliasesJSON), boolToInt(item.VerifiedAboard), item.Notes, now.Unix(), now.Unix(),
-		item.SignalKSource, item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
+		item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
 		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff),
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("create equipment: %w", err)
+	}
+	if err := setEquipmentSourceTx(tx, id, item.SignalKSource); err != nil {
+		return equipmentItem{}, err
 	}
 	// A new item claims the Vessel's rules on its source (ADR 0314).
 	if item.SignalKSource != "" {
@@ -1233,7 +1236,7 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	}
 	item.Category = deriveEquipmentCategory(item.SignalKSource)
 	var oldSource string
-	if err := tx.QueryRow(`SELECT signalk_source FROM equipment WHERE id = ?`, id).Scan(&oldSource); err != nil {
+	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), id).Scan(&oldSource); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: read source: %w", err)
 	}
 
@@ -1252,17 +1255,20 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 			name = ?, category = ?, system = ?, manufacturer = ?, model = ?, serial = ?, part_number = ?, quantity = ?, required_quantity = ?, status = ?,
 			zone_id = ?, bin_id = ?, location_detail = ?, install_date = ?, profile_id = ?,
 			aliases_json = ?, verified_aboard = ?, notes = ?, updated_at = ?,
-			signalk_source = ?, capacity_ah = ?, cells = ?, warn_voltage = ?, high_voltage = ?,
+			capacity_ah = ?, cells = ?, warn_voltage = ?, high_voltage = ?,
 			tank_warn_percent = ?, tank_alarm_percent = ?, tank_alarms_off = ?
 		WHERE id = ?`,
 		name, item.Category, system, strings.TrimSpace(item.Manufacturer), strings.TrimSpace(item.Model), strings.TrimSpace(item.Serial), strings.TrimSpace(item.PartNumber), quantity, required, status,
 		nullableString(resolvedZoneID), nullableString(item.BinID), item.LocationDetail, item.InstallDate, item.ProfileID,
 		string(aliasesJSON), boolToInt(item.VerifiedAboard), item.Notes, now.Unix(),
-		item.SignalKSource, item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
+		item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
 		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff),
 		id,
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: %w", err)
+	}
+	if err := setEquipmentSourceTx(tx, id, item.SignalKSource); err != nil {
+		return equipmentItem{}, err
 	}
 	// Rules follow the item to another source in the same group; a different
 	// group hands them back to the Vessel. Either way the item claims the
@@ -1343,12 +1349,14 @@ func deleteEquipmentTx(tx *sql.Tx, id string, deletePhotos bool) (deletedPhotoSH
 	// Its rules go back to the Vessel; those with no source left are deleted
 	// (the dependants list named them first).
 	var source string
-	if err := tx.QueryRow(`SELECT signalk_source FROM equipment WHERE id = ?`, id).Scan(&source); err != nil {
+	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), id).Scan(&source); err != nil {
 		return nil, fmt.Errorf("delete equipment: read source: %w", err)
 	}
 	if err := releaseItemRulesTx(tx, time.Now().UTC(), id, source, true); err != nil {
 		return nil, err
 	}
+	// Foreign keys are enforced on this connection (openSQLite verifies it), so
+	// the delete takes the item's equipment_sources row with it.
 	if _, err := tx.Exec(`DELETE FROM equipment WHERE id = ?`, id); err != nil {
 		return nil, fmt.Errorf("delete equipment: %w", err)
 	}
