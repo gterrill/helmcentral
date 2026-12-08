@@ -97,6 +97,10 @@ type hwSource struct {
 	ID      string
 	Label   string
 	Reading hwReading
+	// Unresolved is a watched solar item that gives no source to read: Why says
+	// so, to finish "<Label> ...". It holds the charging rule off.
+	Unresolved bool
+	Why        string
 }
 
 // hwSoc is the house bank's charge in percent.
@@ -293,6 +297,11 @@ func decideHotWater(in hwInput, cfg hwConfig, st hwState, now time.Time, loc *ti
 	// ago, holds the charging rule off and is named.
 	anyBad, charging := false, false
 	for _, src := range in.Sources {
+		if src.Unresolved {
+			anyBad = true
+			d.Problems = append(d.Problems, hwUnresolvedSolarProblem(src))
+			continue
+		}
 		stage := hwStage(src.Reading)
 		if !src.Reading.Present || stage == "" || !fresh(src.Reading) {
 			anyBad = true
@@ -522,6 +531,22 @@ func hwLabel(src hwSource) string {
 		return l
 	}
 	return "A charging source"
+}
+
+// hwUnresolvedSolarProblem is the standing problem of a watched solar item that
+// has no solar source to read. Its id carries the item's id, so two such items
+// are two problems.
+func hwUnresolvedSolarProblem(src hwSource) hwProblem {
+	// With no name to give, the card says "A watched solar charger" and never an id.
+	subject := "A watched solar charger " + src.Why
+	if l := strings.TrimSpace(src.Label); l != "" {
+		subject = l + " is watched for spare solar but " + src.Why
+	}
+	return hwProblem{
+		ID:    "hot-water-solar-item:" + strings.TrimPrefix(src.ID, "item:"),
+		Title: "Hot Water Solar Charger Not Set",
+		Body:  subject + ", so the heater runs only on shore power, the morning run or your say. Choose the solar chargers again under Settings > Hot water.",
+	}
 }
 
 func hwSourceProblem(src hwSource) hwProblem {

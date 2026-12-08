@@ -5,15 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HotWaterSetupForm } from '@/components/hot-water-setup-form'
 import { toSetupDraft, type HotWaterSetup, type HotWaterSetupDraft, type HotWaterSetupView } from '@/lib/hot-water'
 
-const switchItem = (id: string, name: string, source: string) => ({ id, name, signalk_source: source, source_kind: 'switch' })
+const kindItem = (kind: string) => (id: string, name: string, source: string) => ({ id, name, signalk_source: source, source_kind: kind })
+const switchItem = kindItem('switch')
+const solarItem = kindItem('solar')
 
 let equipment: ReturnType<typeof switchItem>[]
+let equipmentLoading = false
 let savedView: HotWaterSetupView | null
 const createEquipmentMock = vi.fn()
 
 vi.mock('@/hooks/use-inventory', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-inventory')>()),
-  useEquipment: () => ({ items: equipment }),
+  useEquipment: () => ({ items: equipment, loading: equipmentLoading }),
   createEquipment: (input: unknown) => createEquipmentMock(input),
 }))
 // The form reads no setup of its own: a second read per mount would hand the
@@ -40,7 +43,7 @@ vi.mock('@/hooks/use-vessel-discovery', () => ({
       connected: true,
       detectors: {},
       groups: [{ kind: 'solar', mappable: true, rows: [
-        row('electrical.solar.288', '288', [{ label: 'Power', text: '412 W' }], { bus_name: 'BlueSolar 100/50 port' }),
+        row('electrical.solar.288', '288', [{ label: 'Power', text: '412 W' }], { bus_name: 'BlueSolar 100/50 port', item: { id: 'item-roof', name: 'Roof MPPT' } }),
         row('electrical.solar.289', '289', []),
       ] }],
     },
@@ -51,7 +54,7 @@ vi.mock('@/hooks/use-vessel-state', () => ({
 }))
 
 const base: HotWaterSetup = {
-  hot_water_heater: '', solar_chargers_to_watch: [],
+  hot_water_heater: '', solar_items_to_watch: [],
   on_after_minutes: 5, off_after_minutes: 10, min_off_minutes: 15, morning_time: '07:00', morning_run_minutes: 60,
   floor_percent: 50, manual_run_minutes: 60, shore_gone_seconds: 60, stale_after_minutes: 10,
 }
@@ -80,6 +83,7 @@ beforeEach(() => {
   pathsError = null
   pathsLoading = false
   equipment = []
+  equipmentLoading = false
   savedView = null
   createEquipmentMock.mockReset()
 })
@@ -158,39 +162,72 @@ describe('Hot water setup form: the heater switch', () => {
 })
 
 describe('Hot water setup form: the solar chargers', () => {
-  it('lists the GX solar chargers by their device names, none ticked by default', () => {
+  const roof = solarItem('item-roof', 'Roof MPPT', 'electrical.solar.288')
+  const arch = solarItem('item-arch', 'Arch MPPT', 'electrical.solar.289')
+
+  it('lists the solar charger items by name, none ticked by default, with the source and reading beside the name', () => {
+    equipment = [roof, arch, switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
     render(<Harness />)
-    expect(screen.getByRole('checkbox', { name: 'BlueSolar 100/50 port' })).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: 'Solar charger 289' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Arch MPPT' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Roof MPPT' })).not.toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: /Hot water heater/ })).toBeNull()
+    expect(screen.getByText('electrical.solar.288 · 412 W')).toBeInTheDocument()
   })
 
-  it('carries the ticked chargers into the draft', () => {
+  it('stores the item id of each ticked charger', () => {
+    equipment = [roof, arch]
     render(<Harness />)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'BlueSolar 100/50 port' }))
-    expect(latest.solar_chargers_to_watch).toEqual(['288'])
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Solar charger 289' }))
-    expect(latest.solar_chargers_to_watch).toEqual(['288', '289'])
-    fireEvent.click(screen.getByRole('checkbox', { name: 'BlueSolar 100/50 port' }))
-    expect(latest.solar_chargers_to_watch).toEqual(['289'])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Roof MPPT' }))
+    expect(latest.solar_items_to_watch).toEqual(['item-roof'])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Arch MPPT' }))
+    expect(latest.solar_items_to_watch).toEqual(['item-arch', 'item-roof'])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Roof MPPT' }))
+    expect(latest.solar_items_to_watch).toEqual(['item-arch'])
   })
 
-  it('keeps a chosen charger the boat has stopped reporting, so it can be unticked', () => {
-    render(<Harness setup={{ ...base, solar_chargers_to_watch: ['300'] }} />)
-    const gone = screen.getByRole('checkbox', { name: 'Solar charger 300' })
+  it('keeps a saved id that names no item listed as not an equipment item, so it can be unticked', () => {
+    equipment = [roof]
+    render(<Harness setup={{ ...base, solar_items_to_watch: ['item-gone'] }} />)
+    const gone = screen.getByRole('checkbox', { name: 'item-gone · not an equipment item' })
     expect(gone).toBeChecked()
     fireEvent.click(gone)
-    expect(latest.solar_chargers_to_watch).toEqual([])
+    expect(latest.solar_items_to_watch).toEqual([])
+  })
+
+  it('keeps a saved item that has no solar source listed by its name, so it can be unticked', () => {
+    equipment = [roof, { id: 'item-bare', name: 'Spare MPPT', signalk_source: '', source_kind: '' }]
+    render(<Harness setup={{ ...base, solar_items_to_watch: ['item-bare'] }} />)
+    const bare = screen.getByRole('checkbox', { name: 'Spare MPPT · no solar charger source' })
+    expect(bare).toBeChecked()
+    fireEvent.click(bare)
+    expect(latest.solar_items_to_watch).toEqual([])
+  })
+
+  it('says nothing about a saved id or an empty list while the items are still loading', () => {
+    equipment = []
+    equipmentLoading = true
+    render(<Harness setup={{ ...base, solar_items_to_watch: ['item-roof'] }} />)
+    expect(screen.queryByText(/not an equipment item/)).toBeNull()
+    expect(screen.queryByText(/No solar charger items yet/)).toBeNull()
+  })
+
+  it('points to Discovery when there are no solar charger items, and counts the controllers with no item yet', () => {
+    equipment = []
+    render(<Harness />)
+    expect(screen.getByText(/No solar charger items yet\. Make the boat's solar controllers into items under Settings > SignalK > Discovery/)).toBeInTheDocument()
+    // Discovery shows one solar controller with no item (289).
+    expect(screen.getByText(/1 of the boat's solar controllers has no item yet/)).toBeInTheDocument()
   })
 })
 
 describe('Hot water setup form: read only', () => {
   it('shows the values and lets nothing change', () => {
-    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2')]
-    render(<Harness setup={{ ...base, hot_water_heater: 'item-2', solar_chargers_to_watch: ['288'] }} readOnly />)
+    equipment = [switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2'), solarItem('item-roof', 'Roof MPPT', 'electrical.solar.288')]
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-2', solar_items_to_watch: ['item-roof'] }} readOnly />)
     expect(screen.getByLabelText('Hot water heater switch')).toBeDisabled()
     expect(screen.getByLabelText('Hot water heater switch')).toHaveValue('item-2')
     expect(screen.getByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'BlueSolar 100/50 port' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('checkbox', { name: 'Roof MPPT' })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByLabelText('Morning run starts')).toBeDisabled()
     expect(screen.getByLabelText('House bank floor')).toBeDisabled()
   })

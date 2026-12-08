@@ -13,6 +13,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Breaking
 
+- **Choose the solar chargers for hot water again.** The heater now watches
+  solar charger equipment items, not GX ids. Your old list is ignored, and
+  Helmcentral says so in the log at start-up. Until you choose them, the heater
+  doesn't count spare solar. If the controllers aren't equipment items yet, make
+  them items under Settings > SignalK > Discovery, then tick them under
+  Settings > Hot water. If a watched item loses its solar source, the heater
+  stops counting spare solar and an alarm names the item. Deleting a watched
+  item takes it off the list.
 - **On a Mac, Helmcentral now needs macOS 13 or newer.** If yours is on an older
   version, update macOS before you install this release.
 - **Choose the item again on alarms for equipment, and on the house bank's

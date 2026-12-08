@@ -49,7 +49,7 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // only notes it in the draft: the save makes its item, so cancelling leaves
   // nothing behind. Whether the switch takes commands is not in the live paths,
   // so SignalK is asked when the choice is saved, and its refusal shows here.
-  const { items } = useEquipment({})
+  const { items, loading: itemsLoading } = useEquipment({})
   const switchItems = items
     .filter((item) => item.source_kind === 'switch')
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -78,20 +78,44 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
     else onChange({ hot_water_heater: value, hot_water_heater_source: '' })
   }
 
+  // The solar chargers are solar equipment items, valued by item id so a swap
+  // or a move of a source follows. A reading comes from the Discovery row that
+  // has the item's source.
   const solarRows = discoveryRows(discovery, 'solar')
-  const watched = draft.solar_chargers_to_watch
+  const solarItems = items
+    .filter((item) => item.source_kind === 'solar')
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const watched = draft.solar_items_to_watch
   const solarChoices = [
-    ...solarRows.map((row) => ({
-      value: row.instance,
-      label: row.bus_name !== '' ? row.bus_name : `Solar charger ${row.instance}`,
-      details: [row.source, ...row.metrics.map((m) => m.text), row.reporting ? '' : notReportingText(row, timeZone)].filter((part) => part !== '').join(' · '),
-    })),
-    // A saved choice the boat no longer reports stays on screen, so it can be unticked.
-    ...watched
-      .filter((id) => !solarRows.some((row) => row.instance === id))
-      .map((id) => ({ value: id, label: `Solar charger ${id}`, details: 'not reporting now' })),
+    ...solarItems.map((item) => {
+      const row = solarRows.find((r) => r.source === item.signalk_source)
+      return {
+        value: item.id,
+        label: item.name,
+        details: [
+          item.signalk_source,
+          ...(row?.metrics.map((m) => m.text) ?? []),
+          row !== undefined && !row.reporting ? notReportingText(row, timeZone) : '',
+        ].filter((part) => part !== '').join(' · '),
+      }
+    }),
+    // A saved choice that is not a solar item stays on screen, so it can be unticked.
+    // While the items are loading none can be told from a missing one, so none is listed.
+    ...(itemsLoading ? [] : watched)
+      .filter((id) => !solarItems.some((item) => item.id === id))
+      .map((id) => {
+        const other = items.find((item) => item.id === id)
+        return other !== undefined
+          ? { value: id, label: `${other.name} · no solar charger source`, details: '' }
+          : { value: id, label: `${id} · not an equipment item`, details: '' }
+      }),
   ]
-  const solarEmpty = !discovery.connected ? "SignalK isn't connected." : "The boat isn't reporting any solar chargers."
+  const unclaimedSolar = solarRows.filter((row) => row.item === null).length
+  const solarEmpty = itemsLoading ? null : (
+    <p className="text-xs text-muted-foreground">
+      {discovery.connected ? 'No solar charger items yet.' : "SignalK isn't connected."} Make the boat&apos;s solar controllers into items under Settings &gt; SignalK &gt; Discovery.
+    </p>
+  )
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -129,14 +153,19 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
 
       <ChoiceList
         multiple
-        label="Solar chargers to watch"
+        label="Solar charger items to watch"
         value={watched}
         disabled={readOnly}
-        error={errorOf('solar_chargers_to_watch')}
-        onChange={(next) => onChange({ solar_chargers_to_watch: next })}
+        error={errorOf('solar_items_to_watch')}
+        onChange={(next) => onChange({ solar_items_to_watch: next })}
         choices={solarChoices}
-        details="The heater counts a charger as spare charge while it is held back because the batteries are full. Leave all unticked to leave solar out."
-        empty={<p className="text-xs text-muted-foreground">{solarEmpty}</p>}
+        details={(
+          <>
+            The heater counts a solar charger item as spare charge while it is held back because the batteries are full. Leave all unticked to leave solar out.
+            {unclaimedSolar > 0 && ` ${unclaimedSolar} of the boat's solar controllers ${unclaimedSolar === 1 ? 'has' : 'have'} no item yet; make ${unclaimedSolar === 1 ? 'it' : 'them'} under Settings > SignalK > Discovery.`}
+          </>
+        )}
+        empty={solarEmpty}
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

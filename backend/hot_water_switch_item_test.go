@@ -182,7 +182,7 @@ func TestAnOldStoredRelayPathIsIgnoredAndLoggedOnce(t *testing.T) {
 		settingsWriteMu.Unlock()
 		t.Fatal(err)
 	}
-	settings["roles"] = map[string]any{"hot_water_relay": hwTestRelay, "solar_chargers_to_watch": []any{"288"}}
+	settings["roles"] = map[string]any{"hot_water_relay": hwTestRelay}
 	err = writeSettings(s.settingsPath, settings)
 	settingsWriteMu.Unlock()
 	if err != nil {
@@ -228,7 +228,7 @@ func TestSetupPutChoosesTheHeaterItemAndChecksItsSwitch(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
 
-	code, out := s.put(`{"hot_water_heater":"` + item.ID + `","solar_chargers_to_watch":["288"],"floor_percent":40}`)
+	code, out := s.put(`{"hot_water_heater":"` + item.ID + `","floor_percent":40}`)
 	if code != 200 || out["hot_water_heater"] != item.ID || out["heater_name"] != "Hot water heater" || out["heater_source"] != hwSwitchSource {
 		t.Fatalf("save: %d %+v", code, out)
 	}

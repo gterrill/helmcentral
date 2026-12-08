@@ -116,10 +116,20 @@ func equipmentRecordType() *recordType {
 			if res.Action == changeUpdate {
 				reseedAnomalyRulesAfterItemSave(res.ID)
 			}
-			if globalDocumentStore == nil {
-				return nil
+			// A deleted item leaves no role pointing at it, as the delete
+			// handler does. The anomaly rules are reseeded first: they find the
+			// bank by its role.
+			var rolesErr error
+			if res.Action == changeDelete {
+				reseedAnomalyRulesAfterItemSave(res.ID)
+				if _, err := clearRolesForItem(getEnv("SETTINGS_FILE", "../settings.yaml"), res.ID); err != nil {
+					rolesErr = fmt.Errorf("the item is deleted but the roles that named it were not cleared: %w", err)
+				}
 			}
-			return globalDocumentStore.reloadRulesAfterEquipmentWrite(nil)
+			if globalDocumentStore == nil {
+				return rolesErr
+			}
+			return errors.Join(rolesErr, globalDocumentStore.reloadRulesAfterEquipmentWrite(nil))
 		},
 	}
 }

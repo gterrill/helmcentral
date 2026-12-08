@@ -250,7 +250,7 @@ func restart(r *hwRig) *hotWaterController {
 	return &hotWaterController{
 		now:   old.now,
 		store: old.store, read: old.read, wiring: old.wiring, writable: old.writable, put: old.put,
-		nameOf: old.nameOf, location: old.location,
+		location:     old.location,
 		problemSince: map[string]time.Time{}, raised: map[string]hwProblem{}, raisedAt: map[string]time.Time{}, owned: map[string]bool{},
 	}
 }

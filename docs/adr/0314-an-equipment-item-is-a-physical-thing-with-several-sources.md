@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-07). Partly built: PR 1 below. Amends
+Accepted (2026-12-07). Partly built: PR 1 and PR 2 below. Amends
 [ADR 0187](0187-equipment-items-own-their-signalk-source.md) (one source per
 item, the item's kind taken from its source, the generator's AC input as a bare
 instance, state-of-charge bands bound by `path_role`),
@@ -35,7 +35,33 @@ The operator settled four cases the first design left open:
 4. Plain gauge tiles with zones keep their path behaviour and the prefix match
    until PR 8.
 
-Still to build: everything under "Decision" that is not about alarm rules.
+### Built in PR 2
+
+The hot water heater's solar chargers are now solar equipment items. The roles
+block holds `solar_items_to_watch`, a list of item ids, at most 12. Each tick
+the heater looks the items up, so a swap, a move or an edit of a source reaches
+it without a save. `solarSourceOf` is the one place that decides what counts as
+a solar charger.
+
+The operator settled four decisions:
+
+1. The old `solar_chargers_to_watch` list is not converted. It still parses, so
+   the file loads, and the log names its entries once per process and says they
+   are ignored. The next save drops the key. The operator chooses the chargers
+   again.
+2. A watched item that has no solar source, or is no item, holds the charging
+   rule off and raises "Hot Water Solar Charger Not Set". The heater then runs
+   only on shore power, the morning run or the operator's say, as it does for a
+   charger that stops reporting.
+3. Deleting an item, by the handler or by a Mate changeset, clears every role
+   that names it, including its id in the solar list. Before this a changeset
+   delete left the roles standing.
+4. The setup form lists solar items, not Discovery rows. A saved entry that is
+   not a solar item stays in the list so the operator can untick it, and the
+   form says how many solar controllers have no item yet.
+
+Still to build: everything under "Decision" that is not about alarm rules or
+the solar chargers.
 
 ## Context
 
