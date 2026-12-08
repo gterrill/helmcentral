@@ -11,7 +11,7 @@ func noneItems() []sourceItem {
 
 func TestRolesAcceptNoneForOptionalEquipment(t *testing.T) {
 	r := vesselRoles{HouseBank: "b1", PortAlternator: roleNone, StarboardAlternator: roleNone, ShoreCharger: roleNone,
-		Inverter: roleNone, Generator: roleNone, GeneratorACInstance: roleNone}
+		Inverter: roleNone, Generator: roleNone}
 	if err := validateVesselRoles(r, noneItems(), nil); err != nil {
 		t.Fatalf("none is valid for optional roles: %+v", err)
 	}
@@ -36,13 +36,13 @@ func TestRolesNoneOnBothAlternatorsIsNotACollision(t *testing.T) {
 // none reads exactly like unset for data: no figures, no log noise, no error.
 func TestResolveTreatsNoneAsUnsetButRemembersTheAnswer(t *testing.T) {
 	resetVesselReadLog()
-	roles := vesselRoles{PortAlternator: roleNone, ShoreCharger: roleNone, Inverter: roleNone, Generator: roleNone, GeneratorACInstance: roleNone}
+	roles := vesselRoles{PortAlternator: roleNone, ShoreCharger: roleNone, Inverter: roleNone, Generator: roleNone}
 	v := resolveVesselView(roles, nil)
 	if v.Alternators.PortInstance != "" || v.Electrical.ShoreChargerInstance != "" || v.Electrical.InverterInstance != "" ||
 		v.Electrical.GeneratorInstance != "" || v.Electrical.GeneratorACInstance != "" {
 		t.Fatalf("none must resolve as unset: %+v", v)
 	}
-	for _, field := range []string{"port_alternator", "shore_charger", "inverter", "generator", "generator_ac_instance"} {
+	for _, field := range []string{"port_alternator", "shore_charger", "inverter", "generator"} {
 		if !v.RolesNone[field] {
 			t.Errorf("%s: the none answer is remembered", field)
 		}

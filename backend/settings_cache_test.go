@@ -207,7 +207,7 @@ func TestReadSettings_CacheEntryRecordsRealModTime(t *testing.T) {
 // The roles block is re-marshalled once per parse of settings.yaml, not on
 // every vessel-state and electrical-state build; each caller decodes its own.
 func TestLoadVesselRoles_CachesTheBlockUntilTheFileChanges(t *testing.T) {
-	path := writeSettingsCacheFixture(t, "roles:\n  house_bank: bank-1\n  generator_ac_instance: \"1\"\n")
+	path := writeSettingsCacheFixture(t, "roles:\n  house_bank: bank-1\n  inverter: none\n")
 
 	first, err := loadVesselRoles(path)
 	if err != nil {
@@ -232,7 +232,7 @@ func TestLoadVesselRoles_CachesTheBlockUntilTheFileChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.HouseBank != "bank-1" || second.GeneratorACInstance != "1" {
+	if second.HouseBank != "bank-1" || second.Inverter != roleNone {
 		t.Fatalf("a later read saw another caller's change or missed the cache: %+v", second)
 	}
 }

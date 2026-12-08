@@ -94,9 +94,13 @@ func buildElectricalStatePayload() map[string]any {
 	// generator_none is the operator's answer "this boat has none": unlike a
 	// blank role it is not a gap to fix, so the tile says so plainly.
 	generatorNone := false
+	// generator_ac_missing is the generator item's name when it holds no AC
+	// meter: the tile then says "<name> has no AC meter" in place of real power.
+	generatorACMissing := ""
 	if vesselErr == nil {
 		generatorConfigured = vessel.Electrical.GeneratorInstance != ""
 		generatorNone = vessel.RolesNone["generator"]
+		generatorACMissing = vessel.Electrical.GeneratorACMissing
 	}
 
 	// Likewise for the house bank: a chosen bank comes from the roles alone,
@@ -137,6 +141,7 @@ func buildElectricalStatePayload() map[string]any {
 		"generator_real_power_w":     state.GeneratorRealPowerW,
 		"generator_configured":       generatorConfigured,
 		"generator_none":             generatorNone,
+		"generator_ac_missing":       generatorACMissing,
 		"house_bank_configured":      houseBankConfigured,
 		"house_bank_unresolved":      houseBankUnresolved,
 		"alternator_0_current_a":     state.Alternator0.CurrentA,
@@ -192,8 +197,7 @@ func resetElectricalUnsetLog() {
 	electricalUnsetLogged.last = ""
 }
 
-// electricalUnsetLine names, comma separated, the generator, generator AC
-// input, shore charger, inverter and voltage readout battery that are not
+// electricalUnsetLine names, comma separated, the generator, shore charger, inverter and voltage readout battery that are not
 // chosen under Settings > SignalK > Roles. A role answered "This boat has none"
 // is an answer, not a gap, and is left out.
 func electricalUnsetLine(v vesselView) string {
@@ -201,15 +205,10 @@ func electricalUnsetLine(v vesselView) string {
 	var unset []string
 	for _, item := range []struct{ name, field, value string }{
 		{"generator", "generator", e.GeneratorInstance},
-		{"generator AC input", "generator_ac_instance", e.GeneratorACInstance},
 		{"shore charger", "shore_charger", e.ShoreChargerInstance},
 		{"inverter", "inverter", e.InverterInstance},
 		{"voltage readout battery", "voltage_readout_battery", e.VoltageReadoutBattery},
 	} {
-		// No generator means no generator AC input to choose.
-		if item.field == "generator_ac_instance" && v.RolesNone["generator"] {
-			continue
-		}
 		if strings.TrimSpace(item.value) == "" && !v.RolesNone[item.field] {
 			unset = append(unset, item.name)
 		}
@@ -217,9 +216,39 @@ func electricalUnsetLine(v vesselView) string {
 	return strings.Join(unset, ", ")
 }
 
+// generatorACMeterLogged remembers the generator whose missing AC meter the
+// last log line named, so an unchanged gap is logged once.
+var generatorACMeterLogged = struct {
+	mu   sync.Mutex
+	last string
+}{}
+
+func resetGeneratorACMeterLog() {
+	generatorACMeterLogged.mu.Lock()
+	defer generatorACMeterLogged.mu.Unlock()
+	generatorACMeterLogged.last = ""
+}
+
+// noteGeneratorACMeter logs, once, that the generator item holds no AC meter, so
+// the Generator tile shows no real power. It is not a setup gap: a generator
+// without a meter is a fact about the boat, and the tile says so.
+func noteGeneratorACMeter(v vesselView) {
+	name := v.Electrical.GeneratorACMissing
+	generatorACMeterLogged.mu.Lock()
+	defer generatorACMeterLogged.mu.Unlock()
+	if name == generatorACMeterLogged.last {
+		return
+	}
+	generatorACMeterLogged.last = name
+	if name != "" {
+		log.Printf("electrical state: the generator's AC meter is not assigned, so the Generator tile shows no real power: assign an AC meter to %q under Settings > SignalK > Discovery", name)
+	}
+}
+
 // noteElectricalInstances logs, once, which of those roles are not chosen, and
-// so show no data.
+// so show no data, and when the generator has no AC meter.
 func noteElectricalInstances(v vesselView) {
+	noteGeneratorACMeter(v)
 	line := electricalUnsetLine(v)
 
 	electricalUnsetLogged.mu.Lock()

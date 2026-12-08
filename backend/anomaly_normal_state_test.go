@@ -171,8 +171,4 @@ func TestNormalInputsChangedBySave_OnlyTheRolesTheNormalReadsWakeIt(t *testing.T
 	if !normalInputsChangedBySave(base, alt) {
 		t.Error("an alternator is")
 	}
-	ac := settingsPayload{Roles: &vesselRoles{HouseBank: "a", GeneratorACInstance: "1"}}
-	if normalInputsChangedBySave(base, ac) {
-		t.Error("the generator's AC meter is not read")
-	}
 }

@@ -180,14 +180,21 @@ func TestRoleNamingAnItemWithoutASourceIsFlaggedUnresolved(t *testing.T) {
 	}
 }
 
-// A stale generator AC input saved before the generator was set to none must
-// not keep feeding generator power.
-func TestGeneratorNoneIgnoresAStaleACInput(t *testing.T) {
-	v := resolveVesselView(vesselRoles{Generator: roleNone, GeneratorACInstance: "3"}, nil)
-	if v.Electrical.GeneratorACInstance != "" {
-		t.Fatalf("got AC input %q with no generator", v.Electrical.GeneratorACInstance)
+// An AC meter on an item that is not the generator is not the generator's real
+// power, and a generator that is none or unset has no AC meter to read.
+func TestAnACMeterOnlyFeedsTheGeneratorRoleItem(t *testing.T) {
+	items := []sourceItem{
+		{ID: "g1", Name: "Genset", Source: "electrical.generator.0", Group: sourceGenerator, Instance: "0"},
+		{ID: "g1", Name: "Genset", Source: "electrical.ac.0", Group: sourceAC, Instance: "0"},
+		{ID: "o1", Name: "Shore meter", Source: "electrical.ac.7", Group: sourceAC, Instance: "7"},
 	}
-	if v := resolveVesselView(vesselRoles{GeneratorACInstance: "3"}, nil); v.Electrical.GeneratorACInstance != "3" {
-		t.Fatalf("an unset generator keeps the AC input, got %q", v.Electrical.GeneratorACInstance)
+	if v := resolveVesselView(vesselRoles{Generator: "g1"}, items); v.Electrical.GeneratorACInstance != "0" || v.Electrical.GeneratorACMissing != "" {
+		t.Fatalf("the generator item's AC meter feeds it: %+v", v.Electrical)
+	}
+	if v := resolveVesselView(vesselRoles{Generator: roleNone}, items); v.Electrical.GeneratorACInstance != "" {
+		t.Fatalf("no generator, no AC meter: %q", v.Electrical.GeneratorACInstance)
+	}
+	if v := resolveVesselView(vesselRoles{}, items); v.Electrical.GeneratorACInstance != "" {
+		t.Fatalf("an unset generator has no AC meter: %q", v.Electrical.GeneratorACInstance)
 	}
 }

@@ -217,7 +217,7 @@ function stubFetch() {
       currentItem = { ...currentItem, photo_ids: currentItem.photo_ids.filter((id) => !body.remove.includes(id)) }
       return Promise.resolve({ ok: true, status: 204, json: async () => ({}) })
     }
-    if (u.endsWith('/dependants')) {
+    if (u.split('?')[0].endsWith('/dependants')) {
       return Promise.resolve({ ok: true, json: async () => dependantsBody })
     }
     // Generic, not just eq-1: once a draft's create POST assigns 'eq-new'
@@ -508,7 +508,7 @@ describe('EquipmentEditor', () => {
     it('has no Delete, no SignalK source section, no Make and model, and a Kind that cannot change', async () => {
       await renderVessel()
       expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument()
-      expect(screen.queryByText('SignalK source')).not.toBeInTheDocument()
+      expect(screen.queryByText('SignalK sources')).not.toBeInTheDocument()
       expect(screen.queryByRole('combobox', { name: 'Make and model' })).not.toBeInTheDocument()
       expect(screen.queryByLabelText('Make and model')).not.toBeInTheDocument()
       // Kind is plain text, not a select with no matching option.
@@ -538,7 +538,7 @@ describe('EquipmentEditor', () => {
       render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
       await waitForLoaded()
       expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument()
-      expect(screen.getByText('SignalK source')).toBeInTheDocument()
+      expect(screen.getByText('SignalK sources')).toBeInTheDocument()
       expect(screen.getByLabelText('Make and model')).toBeInTheDocument()
     })
   })
@@ -624,7 +624,7 @@ describe('EquipmentEditor', () => {
       currentItem = makeItem()
       await pick('electrical.batteries.512')
 
-      expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source.')).toBeInTheDocument()
+      expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source of its own.')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Move source' }))
       await waitFor(() => expect(putBody()).toMatchObject({ sources: { battery: 'electrical.batteries.512' }, take_source_from: 'eq-9', take_source_mode: 'move' }))
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Source moved'))
@@ -634,7 +634,7 @@ describe('EquipmentEditor', () => {
       currentItem = makeItem({ sources: { generator: 'electrical.generator.0' }, hour_meter_source: 'electrical.generator.0.runtime' })
       await pick('electrical.batteries.512')
 
-      expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source.')).toBeInTheDocument()
+      expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source of its own.')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Move source' })).toBeInTheDocument()
     })
 
@@ -658,7 +658,7 @@ describe('EquipmentEditor', () => {
       row.item.figures = 'bank'
       try {
         await pick('electrical.batteries.512')
-        expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source and loses its bank figures.')).toBeInTheDocument()
+        expect(screen.getByText('Move electrical.batteries.512 from Lithium bank. Lithium bank will have no source of its own and loses its bank figures.')).toBeInTheDocument()
       } finally {
         delete row.item.figures
       }
@@ -700,7 +700,7 @@ describe('EquipmentEditor', () => {
 
       expect(await screen.findByText('Clear the source of "Lithium bank"?')).toBeInTheDocument()
       expect(putBody()).toBeUndefined()
-      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/api/inventory/equipment/eq-9/dependants'))).toBe(true)
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/inventory/equipment/eq-9/dependants'))).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Clear source' }))
       await waitFor(() => expect(putBody()).toBeDefined())
     })
@@ -1510,7 +1510,7 @@ describe('EquipmentEditor', () => {
         return Promise.resolve({ ok: true, json: async () => ({ item: currentItem, documents: currentDocuments }) })
       }
       if (u.includes('/api/inventory/zones')) return Promise.resolve({ ok: true, json: async () => ({ zones }) })
-      if (u.endsWith('/dependants')) return Promise.resolve({ ok: true, json: async () => NO_DEPENDANTS })
+      if (u.split('?')[0].endsWith('/dependants')) return Promise.resolve({ ok: true, json: async () => NO_DEPENDANTS })
       if (u.includes('/api/equipment-profiles')) return Promise.resolve({ ok: true, json: async () => ({ profiles, problems: [] }) })
       if (u.includes('/api/signalk/paths')) return Promise.resolve({ ok: true, json: async () => ({ paths: [] }) })
       if (u.includes('/maintenance/meter-resets')) return Promise.resolve({ ok: true, json: async () => ({ resets: [] }) })
@@ -1569,7 +1569,7 @@ describe('EquipmentEditor', () => {
     const gate = new Promise<void>((resolve) => { release = resolve })
     const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<unknown>
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (String(url).endsWith('/dependants')) {
+      if (String(url).split('?')[0].endsWith('/dependants')) {
         await gate
         return { ok: false, status: 500, json: async () => ({ error: 'store down' }) }
       }
@@ -1648,6 +1648,22 @@ describe('EquipmentEditor', () => {
     await waitFor(() => expect(putCall()).toBeDefined())
   })
 
+  it('says Change, not Clear, when the own source moves to another kind of source', async () => {
+    currentItem = makeItem({ sources: { generator: 'electrical.generator.7' }, hour_meter_source: 'electrical.generator.7.runtime' })
+    dependantsBody = USED
+    render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+    await waitForLoaded()
+
+    const picker = await screen.findByLabelText('Source')
+    await waitFor(() => expect(within(picker).getByRole('option', { name: /^electrical\.batteries\.0/ })).toBeInTheDocument())
+    fireEvent.change(picker, { target: { value: 'electrical.batteries.0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Change the source of "Generator"?')).toBeInTheDocument()
+    expect(screen.queryByText(/Clear the source of/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  })
+
   it('saves a source change without asking when nothing uses the item, and never asks for a first mapping', async () => {
     currentItem = makeItem({ sources: { generator: 'electrical.generator.7' }, hour_meter_source: 'electrical.generator.7.runtime' })
     const { unmount } = render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
@@ -1669,14 +1685,14 @@ describe('EquipmentEditor', () => {
     fireEvent.change(picker, { target: { value: 'electrical.generator.0' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(putCall()).toBeDefined())
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/dependants'))).toBe(false)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).split('?')[0].endsWith('/dependants'))).toBe(false)
   })
 
   it('does not save a source change when what uses the item cannot be checked', async () => {
     currentItem = makeItem({ sources: { generator: 'electrical.generator.7' }, hour_meter_source: 'electrical.generator.7.runtime' })
     const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<unknown>
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (
-      String(url).endsWith('/dependants') ? { ok: false, status: 500, json: async () => ({ error: 'store down' }) } : base(url, init)
+      String(url).split('?')[0].endsWith('/dependants') ? { ok: false, status: 500, json: async () => ({ error: 'store down' }) } : base(url, init)
     ))
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()

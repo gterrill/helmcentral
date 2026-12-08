@@ -215,6 +215,7 @@ does not carry dashboard records, so nothing there changed.
    neither can strip an item of a source another part relies on. They therefore
    ask nothing; a test pins that. If an unassign is ever added to Discovery it
    must ask for the same list.
+   *Amended by [ADR 0314](0314-an-equipment-item-is-a-physical-thing-with-several-sources.md) (PR 4c):* an item can hold an AC meter beside its own source, so this holds per group. Discovery offers an AC meter row **Assign** only, to a generator or Other item with no AC meter, and still asks nothing, because the meter takes nothing from anything. The dependants list takes `?group=` and, for one group, lists only what reads that source. A delete, which gives up every source, still asks for the whole item.
 4. **Nothing is removed behind the operator's back.** Clearing a source leaves
    tiles showing Not mapped (linked to the item), roles on the item (the role list
    says Item no longer assigned), and rules with no data. Deleting an item leaves

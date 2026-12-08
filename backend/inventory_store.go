@@ -811,7 +811,7 @@ func normalizeAliases(in []string) []string {
 const equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.model, e.serial, e.part_number, e.quantity, e.required_quantity, e.status,
 	e.zone_id, e.bin_id, e.location_detail, e.install_date, e.profile_id, e.aliases_json,
 	e.verified_aboard, e.notes, e.created_at, e.updated_at,
-	` + equipmentSourceExpr + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
+	` + equipmentSourceExpr + `, ` + equipmentACSourceExpr + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
 	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
 	z.name, b.code,
 	(SELECT COUNT(*) FROM equipment_documents ed WHERE ed.equipment_id = e.id)`
@@ -828,7 +828,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	var it equipmentItem
 	var zoneID, binID, zoneName, binCode sql.NullString
 	var required sql.NullInt64
-	var aliasesJSON, source string
+	var aliasesJSON, source, ac string
 	var verified, tankAlarmsOff int
 	var createdAt, updatedAt int64
 
@@ -836,7 +836,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		&it.ID, &it.Name, &it.Category, &it.System, &it.Manufacturer, &it.Model, &it.Serial, &it.PartNumber, &it.Quantity, &required, &it.Status,
 		&zoneID, &binID, &it.LocationDetail, &it.InstallDate, &it.ProfileID, &aliasesJSON,
 		&verified, &it.Notes, &createdAt, &updatedAt,
-		&source, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
+		&source, &ac, &it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
 		&it.TankWarnPercent, &it.TankAlarmPercent, &tankAlarmsOff,
 		&zoneName, &binCode, &it.LinkCount,
 	); err != nil {
@@ -870,7 +870,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		aliases = []string{}
 	}
 	it.Aliases = aliases
-	it.Sources = oneSource(source)
+	it.Sources = sourcesMap(source, ac)
 	it.HourMeterSource = sourceHourMeterPath(source)
 
 	return it, nil
@@ -1153,11 +1153,11 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("create equipment: %w", err)
 	}
-	if err := setEquipmentSourceTx(tx, id, tileSource(item)); err != nil {
+	if err := setEquipmentSourcesTx(tx, id, item.Sources); err != nil {
 		return equipmentItem{}, err
 	}
-	// A new item claims the Vessel's rules on its source (ADR 0314).
-	if source := tileSource(item); source != "" {
+	// A new item claims the Vessel's rules on each source it holds (ADR 0314).
+	for _, source := range item.Sources {
 		if err := claimVesselRulesTx(tx, now, id, source); err != nil {
 			return equipmentItem{}, err
 		}
@@ -1232,9 +1232,9 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 		}
 	}
 	item.Category = deriveEquipmentCategory(tileSource(item))
-	var oldSource string
-	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), id).Scan(&oldSource); err != nil {
-		return equipmentItem{}, fmt.Errorf("update equipment: read source: %w", err)
+	oldSources, err := equipmentSourcesTx(tx, id)
+	if err != nil {
+		return equipmentItem{}, err
 	}
 
 	resolvedZoneID, err := validateEquipmentLocation(tx, item.ZoneID, item.BinID)
@@ -1264,20 +1264,20 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: %w", err)
 	}
-	if err := setEquipmentSourceTx(tx, id, tileSource(item)); err != nil {
+	if err := setEquipmentSourcesTx(tx, id, item.Sources); err != nil {
 		return equipmentItem{}, err
 	}
-	// Rules follow the item to another source in the same group; a different
-	// group hands them back to the Vessel. Either way the item claims the
-	// Vessel's rules on the source it now holds (ADR 0314).
-	oldGroup, _, _ := parseSource(oldSource)
-	newGroup, _, _ := parseSource(tileSource(item))
-	if oldSource != "" && oldGroup != newGroup {
-		if err := releaseItemRulesTx(tx, now, id, oldSource, false); err != nil {
-			return equipmentItem{}, err
+	// Rules follow the item to another source in the same group; a group the
+	// item no longer holds hands its rules back to the Vessel. Either way the
+	// item claims the Vessel's rules on each source it holds now (ADR 0314).
+	for group := range oldSources {
+		if _, kept := item.Sources[group]; !kept {
+			if err := releaseItemRulesTx(tx, now, id, oldSources, sourceGroup(group), false); err != nil {
+				return equipmentItem{}, err
+			}
 		}
 	}
-	if source := tileSource(item); source != "" {
+	for _, source := range item.Sources {
 		if err := claimVesselRulesTx(tx, now, id, source); err != nil {
 			return equipmentItem{}, err
 		}
@@ -1345,11 +1345,11 @@ func deleteEquipmentTx(tx *sql.Tx, id string, deletePhotos bool) (deletedPhotoSH
 
 	// Its rules go back to the Vessel; those with no source left are deleted
 	// (the dependants list named them first).
-	var source string
-	if err := tx.QueryRow(`SELECT `+equipmentSourceOf("?"), id).Scan(&source); err != nil {
-		return nil, fmt.Errorf("delete equipment: read source: %w", err)
+	sources, err := equipmentSourcesTx(tx, id)
+	if err != nil {
+		return nil, fmt.Errorf("delete equipment: read sources: %w", err)
 	}
-	if err := releaseItemRulesTx(tx, time.Now().UTC(), id, source, true); err != nil {
+	if err := releaseItemRulesTx(tx, time.Now().UTC(), id, sources, "", true); err != nil {
 		return nil, err
 	}
 	// Foreign keys are enforced on this connection (openSQLite verifies it), so

@@ -19,7 +19,7 @@ import { markChargerInput, useVesselDiscovery } from '@/hooks/use-vessel-discove
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
-import { itemSource, sourcesOf } from '@/lib/equipment-sources'
+import { itemSource, sourcesOf, withGroupSource } from '@/lib/equipment-sources'
 import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
 import {
   DISCOVERY_KINDS,
@@ -187,7 +187,9 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
 
   const assign = () => run(async () => {
     const item = await fetchEquipment(pickedId)
-    await updateEquipment(item.id, { ...toEquipmentInput(item), sources: sourcesOf(row.source) })
+    // An item may hold an AC meter beside its own source, so the row is added to
+    // what the item holds, never in place of it.
+    await updateEquipment(item.id, { ...toEquipmentInput(item), sources: withGroupSource(item.sources, kind, row.source) })
   })
 
   const create = () => run(() => createEquipment({
@@ -215,6 +217,9 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
           {row.reporting ? (reading === '' ? 'Reporting, no figures yet' : reading) : sentenceCase(notReportingText(row, timeZone))}
         </p>
         {warning !== '' && <p role="alert" className="text-xs text-destructive">{warning}</p>}
+        {kind === 'ac' && !row.item && unassigned.length === 0 && (
+          <p className="text-xs text-muted-foreground">No item can take it yet: an AC meter goes to a generator or Other item that has none.</p>
+        )}
         {kind === 'battery' && row.charger_input && (
           <p className="text-xs text-muted-foreground">Charger input, not a battery</p>
         )}
@@ -240,9 +245,12 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
             <Button type="button" variant="outline" size="sm" onClick={() => setMode('assign')} disabled={unassigned.length === 0}>
               Assign to item
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setMode('create')}>
-              Create item
-            </Button>
+            {/* An AC meter is assigned to an item that exists: it is never a thing of its own. */}
+            {kind !== 'ac' && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setMode('create')}>
+                Create item
+              </Button>
+            )}
           </div>
         ) : mode === 'assign' ? (
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:justify-end">
@@ -315,6 +323,7 @@ function exampleName(kind: SourceKind): string {
     case 'generator': return 'Generator'
     case 'charger': return 'Shore charger'
     case 'inverter': return 'Inverter'
+    case 'ac': return 'Generator'
     case 'switch': return 'Hot water heater'
   }
 }

@@ -101,6 +101,8 @@ export interface AlarmHolderItem {
   name: string
   source_group?: string
   source?: string
+  /** "AC meter": set on every entry of an item that holds more than one source, so the list can tell them apart. */
+  group_label?: string
 }
 
 export interface AlarmHolderRole {

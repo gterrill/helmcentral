@@ -2,7 +2,7 @@ import type { EngineProfile } from '@/lib/engine-profiles'
 import type { TileItem } from '@/lib/equipment-tiles'
 import type { SourceKind } from '@/lib/vessel-settings'
 import { kindForSourceGroup } from '@/lib/equipment-kinds'
-import { tileSource } from '@/lib/equipment-sources'
+import { acSource, tileSource } from '@/lib/equipment-sources'
 
 /**
  * Which inventory items could be a given kind of equipment, for the tile picker
@@ -24,6 +24,10 @@ import { tileSource } from '@/lib/equipment-sources'
  * spare carries a part number or a target stock, a consumable is held in
  * numbers, and anything Stored is in a locker rather than installed. An item
  * that already owns a source is not a candidate.
+ *
+ * An AC meter is the exception: it is assigned to an item that holds its own
+ * source or none, so the rule is the item's kind (a generator, or Other) and
+ * that it has no AC meter yet. Other kinds are never offered one.
  */
 const SYSTEMS: Record<SourceKind, readonly string[]> = {
   engine: ['propulsion'],
@@ -32,6 +36,7 @@ const SYSTEMS: Record<SourceKind, readonly string[]> = {
   solar: ['electrical'],
   charger: ['electrical'],
   inverter: ['electrical'],
+  ac: ['electrical'],
   generator: ['electrical'],
   tank: ['fuel', 'water'],
   switch: ['electrical'],
@@ -52,9 +57,16 @@ function isInstalledEquipment(item: TileItem): boolean {
   return (item.quantity ?? 1) <= 1
 }
 
+/** An item that may hold an AC meter: a generator or Other, with none yet. */
+function isACMeterHolder(item: TileItem): boolean {
+  if (acSource(item) !== '') return false
+  return item.kind === undefined || item.kind === '' || item.kind === 'generator' || item.kind === 'other'
+}
+
 export function candidateItems(kind: SourceKind, items: readonly TileItem[], profiles: readonly EngineProfile[]): TileItem[] {
   const profileKind = PROFILE_KINDS[kind]
   return items.filter((item) => {
+    if (kind === 'ac') return isInstalledEquipment(item) && isACMeterHolder(item)
     if (tileSource(item) !== null || !isInstalledEquipment(item)) return false
     if (item.kind === 'vessel') return false
     const rowKind = kindForSourceGroup(kind)

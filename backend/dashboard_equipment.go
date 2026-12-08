@@ -31,6 +31,42 @@ type equipmentRef struct {
 	Source    string
 	Group     sourceGroup
 	ProfileID string
+	// ACSource is the AC meter the item holds beside its own source, "" when it
+	// has none (ADR 0314).
+	ACSource string
+}
+
+// sourceIn is the item's source in group, "" when it holds none there.
+func (r equipmentRef) sourceIn(group string) string {
+	switch {
+	case group == string(sourceAC):
+		return r.ACSource
+	case r.Source != "" && group == string(r.Group):
+		return r.Source
+	}
+	return ""
+}
+
+// onlyGroup is the one source group the item holds, "" when it holds none or
+// more than one: the group a rule that names none means.
+func (r equipmentRef) onlyGroup() string {
+	held := r.heldGroups()
+	if len(held) == 1 {
+		return held[0]
+	}
+	return ""
+}
+
+// heldGroups lists the source groups the item holds, its own first.
+func (r equipmentRef) heldGroups() []string {
+	var groups []string
+	if r.Source != "" {
+		groups = append(groups, string(r.Group))
+	}
+	if r.ACSource != "" {
+		groups = append(groups, string(sourceAC))
+	}
+	return groups
 }
 
 // equipmentIndex is every item by id plus every profile by id, read once and
@@ -68,7 +104,7 @@ func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 // equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
 // store lock for, such as a transaction.
 func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
-	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, e.profile_id FROM equipment e`)
+	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, ` + equipmentACSourceExpr + `, e.profile_id FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}
@@ -76,7 +112,7 @@ func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
 	var refs []equipmentRef
 	for rows.Next() {
 		var ref equipmentRef
-		if err := rows.Scan(&ref.ID, &ref.Name, &ref.Source, &ref.ProfileID); err != nil {
+		if err := rows.Scan(&ref.ID, &ref.Name, &ref.Source, &ref.ACSource, &ref.ProfileID); err != nil {
 			return nil, fmt.Errorf("list equipment refs: %w", err)
 		}
 		ref.Name = strings.TrimSpace(ref.Name)
@@ -86,6 +122,7 @@ func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
 		} else {
 			ref.Source = ""
 		}
+		ref.ACSource = strings.TrimSpace(ref.ACSource)
 		refs = append(refs, ref)
 	}
 	if err := rows.Err(); err != nil {

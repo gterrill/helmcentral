@@ -141,7 +141,7 @@ func convertLegacyVessel(settingsPath string, store *documentStore) error {
 				note("%s: %v", why, err)
 				return false
 			}
-			err := setEquipmentSourceTx(tx, id, source)
+			err := setEquipmentSourcesTx(tx, id, oneSource(source))
 			if err == nil {
 				_, err = tx.Exec(`UPDATE equipment SET category = ?, updated_at = ? WHERE id = ?`,
 					deriveEquipmentCategory(source), now.Unix(), id)
@@ -318,7 +318,9 @@ func convertLegacyVessel(settingsPath string, store *documentStore) error {
 		roles.ShoreCharger = pick(sourceCharger, el.ShoreChargerInstance, "the shore charger")
 		roles.Inverter = pick(sourceInverter, el.InverterInstance, "the inverter")
 		roles.VoltageReadoutBattery = pick(sourceBattery, el.VoltageReadoutBattery, "the voltage readout battery")
-		roles.GeneratorACInstance = strings.TrimSpace(el.GeneratorACInstance)
+		// The old block's generator_ac_instance is not carried over: the
+		// generator's AC meter is a source of the generator item (ADR 0314).
+		noteLegacyGeneratorAC(el.GeneratorACInstance)
 		return updateErr
 	})
 	if err != nil {

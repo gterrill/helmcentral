@@ -110,6 +110,15 @@ describe('useElectricalState voltage readout and generator', () => {
     expect(result.current.generatorNone).toBe(false)
   })
 
+  it('names the generator when it has no AC meter, and says nothing when it has one', () => {
+    const { result } = renderHook(() => useElectricalState())
+    expect(result.current.generatorACMissing).toBe('')
+    emit({ datetime: '2026-09-14T00:00:00Z', generator_configured: true, generator_ac_missing: 'Genset' })
+    expect(result.current.generatorACMissing).toBe('Genset')
+    emit({ datetime: '2026-09-14T00:00:00Z', generator_configured: true, generator_ac_missing: '' })
+    expect(result.current.generatorACMissing).toBe('')
+  })
+
   it('does not know whether a generator is set up until the backend says (initially, or null)', () => {
     const { result } = renderHook(() => useElectricalState())
     expect(result.current.generatorConfigured).toBeNull()

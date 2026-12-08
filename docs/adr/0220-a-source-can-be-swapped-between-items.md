@@ -32,6 +32,7 @@ Choosing a source another item owns is allowed, and it is explicit.
    move and the owner ends with none, because a tank must not be handed an
    engine's source. The client and the server apply the same rule, and the
    server's wins.
+   *Amended by [ADR 0314](0314-an-equipment-item-is-a-physical-thing-with-several-sources.md) (PR 4c):* the rule holds per group. The taken source's group picks the slot that changes: a take into a group the item already holds is a swap, and a take into an empty slot is a move. A swap gives the owner the item's old source in that group only. A move takes that group from the owner and leaves its other source alone.
 4. **The request names the owner.** `PUT /api/inventory/equipment/:id` accepts
    `take_source_from`, the id of the item that owns the requested source. In one
    transaction the owner lets go, the item takes the source, and the owner takes
@@ -44,7 +45,8 @@ Choosing a source another item owns is allowed, and it is explicit.
 5. **Figures stay with the item.** Bank and tank figures describe the physical
    battery or tank, so in a swap each item keeps its own. A move leaves the owner
    with no source, and the server refuses figures on an item with none, so a move
-   clears the owner's figures. The Save bar says so, using a `figures` hint on the
+   clears the owner's figures. (Per group, only the move of a battery or a tank
+   clears them. Moving an AC meter leaves the owner's figures alone.) The Save bar says so, using a `figures` hint on the
    discovery row's item.
 6. **What uses the owner is asked about.** The editor checks the owner's
    dependants and asks for the same confirmation as for the item's own source

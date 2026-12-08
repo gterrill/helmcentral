@@ -73,13 +73,13 @@ func TestHistoryFluxRegexMatchesEveryPathUnderASource(t *testing.T) {
 	for _, path := range []string{
 		"propulsion.port.revolutions", "propulsion.0.exhaustTemperature", "propulsion.port.transmission.oilPressure",
 		"electrical.batteries.239.voltage", "electrical.batteries.3.capacity.timeRemaining", "tanks.fuel.2.currentLevel",
-		"electrical.inverters.5.operatingState", "electrical.solar.288.panelPower",
+		"electrical.inverters.5.operatingState", "electrical.solar.288.panelPower", "electrical.ac.5.phase.A.realPower",
 	} {
 		if !re.MatchString(path) {
 			t.Errorf("%s is under an equipment source", path)
 		}
 	}
-	for _, path := range []string{"navigation.speedOverGround", "electrical.ac.5.phase.A.realPower", "environment.depth.belowTransducer"} {
+	for _, path := range []string{"navigation.speedOverGround", "environment.depth.belowTransducer"} {
 		if re.MatchString(path) {
 			t.Errorf("%s is not under an equipment source", path)
 		}

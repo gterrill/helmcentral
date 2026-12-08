@@ -12,7 +12,7 @@ import (
 // path of the instance, for example propulsion.port or
 // electrical.batteries.1. Only the multi-instance groups have one: engines,
 // batteries, alternators, solar controllers, tanks, generators, chargers,
-// inverters and switches. The group a source belongs to is what the rest of the backend
+// inverters, AC meters and switches. The group a source belongs to is what the rest of the backend
 // calls the item's kind, so no separate kind column exists to disagree with
 // it.
 
@@ -27,6 +27,10 @@ const (
 	sourceGenerator  sourceGroup = "generator"
 	sourceCharger    sourceGroup = "charger"
 	sourceInverter   sourceGroup = "inverter"
+	// sourceAC is an AC meter, electrical.ac.<id>, identified by a real-power
+	// leaf. It is a second source an item can hold beside its own (ADR 0314): the
+	// generator's real power comes from the generator item's AC meter.
+	sourceAC sourceGroup = "ac"
 	// sourceSwitch is a SignalK switch, electrical.switches.<id>, whose id may
 	// hold dots. It is not listed in Discovery (a CZone bus has dozens); the
 	// hot water heater role is where one is offered (ADR 0311).
@@ -37,7 +41,7 @@ const (
 // anywhere else a list of kinds is shown. Discovery skips sourceSwitch.
 var sourceGroupOrder = []sourceGroup{
 	sourceEngine, sourceBattery, sourceAlternator, sourceSolar,
-	sourceTank, sourceGenerator, sourceCharger, sourceInverter, sourceSwitch,
+	sourceTank, sourceGenerator, sourceCharger, sourceInverter, sourceAC, sourceSwitch,
 }
 
 // sourceKindNouns is how a kind is worded in a sentence to the operator. The
@@ -46,7 +50,7 @@ var sourceGroupOrder = []sourceGroup{
 var sourceKindNouns = map[sourceGroup]string{
 	sourceEngine: "engine", sourceBattery: "battery", sourceAlternator: "alternator", sourceSolar: "solar controller",
 	sourceTank: "tank", sourceGenerator: "generator", sourceCharger: "charger", sourceInverter: "inverter",
-	sourceSwitch: "switch",
+	sourceSwitch: "switch", sourceAC: "AC meter",
 }
 
 type sourceShape struct {
@@ -66,13 +70,14 @@ var sourceShapes = []sourceShape{
 	{sourceGenerator, regexp.MustCompile(`^electrical\.generator\.([A-Za-z0-9_-]+)$`)},
 	{sourceCharger, regexp.MustCompile(`^electrical\.chargers\.([A-Za-z0-9_-]+)$`)},
 	{sourceInverter, regexp.MustCompile(`^electrical\.inverters\.([A-Za-z0-9_-]+)$`)},
+	{sourceAC, regexp.MustCompile(`^electrical\.ac\.([A-Za-z0-9_-]+)$`)},
 	{sourceSwitch, regexp.MustCompile(`^electrical\.switches\.([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$`)},
 }
 
 // parseSource splits a source into its group and instance. For a tank the
 // instance is "<category>.<id>" (fuel.2), the key the tank tile has always
 // used; for a switch it is the whole id after electrical.switches., dots
-// included. ok is false for anything that is not one of the nine shapes.
+// included. ok is false for anything that is not one of the ten shapes.
 func parseSource(source string) (group sourceGroup, instance string, ok bool) {
 	for _, shape := range sourceShapes {
 		if m := shape.re.FindStringSubmatch(source); m != nil {
@@ -119,13 +124,15 @@ func sourcePath(group sourceGroup, instance string) string {
 		return "electrical.chargers." + instance
 	case sourceInverter:
 		return "electrical.inverters." + instance
+	case sourceAC:
+		return "electrical.ac." + instance
 	case sourceSwitch:
 		return "electrical.switches." + instance
 	}
 	return ""
 }
 
-// validSourceGroup reports whether g is one of the nine groups.
+// validSourceGroup reports whether g is one of the ten groups.
 func validSourceGroup(g sourceGroup) bool {
 	for _, known := range sourceGroupOrder {
 		if g == known {
@@ -135,14 +142,14 @@ func validSourceGroup(g sourceGroup) bool {
 	return false
 }
 
-// validateSource checks that a non-blank source is one of the nine shapes.
+// validateSource checks that a non-blank source is one of the ten shapes.
 // A blank source means the item owns none and is always valid.
 func validateSource(source string) error {
 	if source == "" {
 		return nil
 	}
 	if _, _, ok := parseSource(source); !ok {
-		return fmt.Errorf("%q is not a SignalK source an item can own (an engine, battery, alternator, solar controller, tank, generator, charger, inverter or switch)", source)
+		return fmt.Errorf("%q is not a SignalK source an item can own (an engine, battery, alternator, solar controller, tank, generator, charger, inverter, AC meter or switch)", source)
 	}
 	return nil
 }
@@ -196,7 +203,13 @@ type sourceItem struct {
 }
 
 func newSourceItem(it equipmentItem) (sourceItem, bool) {
-	source := strings.TrimSpace(tileSource(it))
+	return newSourceItemFor(it, tileSource(it))
+}
+
+// newSourceItemFor is the sourceItem of one source an item holds. An item that
+// holds an AC meter beside its own source is two of them, one per group.
+func newSourceItemFor(it equipmentItem, source string) (sourceItem, bool) {
+	source = strings.TrimSpace(source)
 	group, instance, ok := parseSource(source)
 	if !ok {
 		return sourceItem{}, false

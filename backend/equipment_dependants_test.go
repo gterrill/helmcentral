@@ -285,7 +285,7 @@ func TestDeletingAnItemKeepsOtherRoles(t *testing.T) {
 	f := setUpDependants(t)
 	settingsPath := getEnv("SETTINGS_FILE", "")
 	if code, body := postSettings(t, settingsPath, func(p *settingsPayload) {
-		p.Roles = &vesselRoles{HouseBank: f.bankID, VoltageReadoutBattery: f.bankID, GeneratorACInstance: "ac1"}
+		p.Roles = &vesselRoles{HouseBank: f.bankID, VoltageReadoutBattery: f.bankID, Inverter: roleNone}
 	}); code != http.StatusOK {
 		t.Fatalf("%d %v", code, body)
 	}
@@ -294,7 +294,7 @@ func TestDeletingAnItemKeepsOtherRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	roles, _ := loadVesselRoles(settingsPath)
-	if roles.HouseBank != f.bankID || roles.VoltageReadoutBattery != f.bankID || roles.GeneratorACInstance != "ac1" {
+	if roles.HouseBank != f.bankID || roles.VoltageReadoutBattery != f.bankID || roles.Inverter != roleNone {
 		t.Fatalf("unrelated roles must be untouched, got %+v", roles)
 	}
 }

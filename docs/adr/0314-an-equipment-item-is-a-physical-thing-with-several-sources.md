@@ -369,3 +369,60 @@ source, so an operator sees nothing change.
   `(item, group)` row each, so they needed no change. On the frontend,
   `itemSource` and `tileSource` in `lib/equipment-sources.ts` do the same, and
   `sourcesOf` builds the object a save sends.
+
+## Built in PR 4c
+
+The AC meter is the second source an item can hold, and the generator's AC input
+role is gone. An item now holds one source of its own plus at most one AC meter,
+until PR 8 lets it hold more.
+
+- **The `ac` group.** `electrical.ac.<id>` is a source shape like the other
+  nine. Its signature is a real-power leaf (`phase.A.realPower`,
+  `phaseA.realPower` or `realPower`), so `electrical.ac.loads` and a node that
+  carries only current are never offered, and `electrical.ac.0.phase.A` is not a
+  source. Discovery lists the group through the same loop as the rest, and the
+  old AC rows and their regular expression are gone. An AC meter row offers
+  Assign only, to an item of kind generator or Other that holds no meter. It has
+  no Create item, and the New on the boat list never offers one.
+- **The limit.** `checkSources` refuses a second source outside the group with
+  "an item holds one source plus an AC meter for now". One meter per item is the
+  primary key. The editor's Add a source offers only what the server would
+  accept.
+- **Rules per group.** Assigning a meter claims the Vessel's rules on it.
+  Clearing it releases only that group's rules to the Vessel, with their full
+  paths. A plain edit within the group keeps them. A delete releases every group
+  and deletes the rules whose source has already gone.
+- **Take per group.** The taken source's group picks the slot. A take into a
+  held slot is a swap and into an empty slot a move, and `take_source_mode`
+  must agree. A move takes only that group from the owner, so the owner keeps
+  its other source and its rules, and its rules for the moved group watch
+  nothing. Battery and tank figures clear only when the moved group is a
+  battery or a tank. One save does one take: a second source another item owns
+  is refused.
+- **A rule on an item with two sources must name its group.** The REST handler
+  and Mate both go through `checkAlarmRuleTarget`, which refuses a rule with no
+  `source_group` on such an item ("choose which of its sources"). Mate's
+  `source_group` is writable on create for that reason. The holders list has one
+  entry per item and source, with a group label on the AC meter entry of an item that holds both, and
+  `alarmRuleNeedsItem` flags a Vessel rule under an AC meter an item owns.
+- **Dependants take a group.** `GET .../dependants?group=ac` lists the rules
+  with that group and, when the item is the generator, "Generator real power on
+  the Generator tile". It lists none of the item's tiles. Without a group it is
+  the whole item, as a delete needs.
+- **The role is removed.** The vessel view fills `GeneratorACInstance` from the
+  generator role item's AC meter, so the real-power read is unchanged. A
+  generator item with no meter reads no real power, logs once that the
+  generator's AC meter is not assigned, and the electrical payload carries its
+  name in `generator_ac_missing`, which the Generator tile shows as "<name> has
+  no AC meter". That is a fact about the boat, not a Setup gap. An old
+  `generator_ac_instance` still parses, is logged once, is ignored and is
+  dropped on the next save of the roles block, as `solar_chargers_to_watch` is.
+  The operator assigns the meter to the generator item (CHANGELOG, Breaking).
+- **Hour meter.** An item's hour meter comes from its own source, so a generator
+  that holds a meter still reads the generator's runtime. A meter alone gives
+  none.
+- **Readers.** `tileSource` and `equipmentSourceExpr` mean the item's own source
+  and skip the meter, so tiles, lamps and the source-item readers see no change.
+  The source-item list has one row per source, so code that looks an item up by
+  id skips the `ac` rows. The editor's Sources list has one row per source:
+  Source, AC meter, and Add a source for what is still allowed.

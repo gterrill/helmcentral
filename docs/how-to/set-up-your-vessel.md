@@ -40,11 +40,10 @@ in order:
    that never has stays open, and the step names it.
 3. **House bank.** Under **Roles**, choose the house bank.
 4. **Charging and power sources.** Under **Roles**, answer the port and
-   starboard alternators, the shore charger, the inverter, the generator and the
-   generator AC input. Each takes an item, or **This boat has none**. The step
-   names the ones still open.
-   Setting the generator to **This boat has none** also clears the generator AC
-   input, which the generator no longer needs.
+   starboard alternators, the shore charger, the inverter and the generator. Each
+   takes an item, or **This boat has none**. The step names the ones still open.
+   The generator's AC meter isn't asked here. You assign it to the generator item
+   under **Discovery**, and a generator without one doesn't hold the step open.
 
 A step counts when it is saved. Until SignalK is connected on a new install, the
 other steps wait for it. Once you've set things up, a dropped connection doesn't
@@ -99,14 +98,18 @@ can offer it. Choose **Ignore** for that one.
 
 1. Open **Settings → SignalK**. Once Helmcentral is connected, **Discovery**
    lists what the boat reports, grouped by kind: engines, batteries,
-   alternators, solar controllers, tanks, generators, chargers and inverters.
-   Each row shows its live readings so you can tell one from another, for
+   alternators, solar controllers, tanks, generators, chargers, inverters and AC
+   meters. Each row shows its live readings so you can tell one from another, for
    example "RPM 1800 rpm · Coolant 77 °C" for an engine.
 2. On a row with no item yet, choose **Assign to item** and pick one of your
    existing items that doesn't own a source yet. Or choose **Create item**,
    type a name such as "Port engine" and choose **Create**. A new item starts
    with just that name and the right system. Fill in the rest on its own page.
 3. A row that names an item is done. Choose **Open** to go to the item.
+4. An AC meter row offers **Assign to item** only, with no **Create item**,
+   because a meter belongs to a piece of equipment that already exists. The list
+   holds your generator items and items of kind Other that have no AC meter yet.
+   An item keeps its own source when you assign it a meter.
 
 You don't have to visit Discovery first for the Roles. Each dropdown under
 **Roles** lists your items for that kind. After them comes a **From the boat**
@@ -122,13 +125,16 @@ A source belongs to one item. A source an item still owns that the boat has
 stopped reporting stays in the list and says **Not reporting now**.
 
 You can also set a source from the item itself: open the item in Inventory and
-use **Source** under **SignalK source**. The list is the same one Discovery and
-Roles use, so there is nothing to type.
+use **Source** under **SignalK sources**. The list is the same one Discovery and
+Roles use, so there is nothing to type. An item holds one source of its own plus
+one AC meter. **Add a source** puts an AC meter on an item, and it only offers
+what the item can still hold. Choose **None** on the meter's row to take it off.
 
 ## Swap two items' sources, or move one
 
 If you find two tanks the wrong way round, you can put them right in one save.
-On the item's **Source** list, a source that another item has is still there. It
+On the item's **Source** list, or its **AC meter** list, a source that another
+item has is still there. It
 shows its live reading and the item that has it, for example
 "tanks.fuel.5 · 62% · on Fuel port".
 
@@ -139,16 +145,23 @@ shows its live reading and the item that has it, for example
    with Fuel port. Fuel starboard gets tanks.fuel.5, Fuel port gets
    tanks.fuel.2." and the button reads **Swap sources**.
 3. If the item has no source, or its source is a different kind of thing, it
-   says "Move tanks.fuel.5 from Fuel port. Fuel port will have no source." and
+   says "Move tanks.fuel.5 from Fuel port. Fuel port will have no source of its own." and
    the button reads **Move source**. A tank is never handed an engine's source,
    so a different kind is always a move.
 4. Choose the button. A message at the bottom of the screen says "Sources
    swapped" or "Source moved". Choosing **Discard** puts everything back.
 
+An AC meter works the same way, one meter at a time. If the item already has an
+AC meter, it says "Swap AC meters with Shore meter." and the button reads **Swap
+AC meters**. If it has none, it says "Move electrical.ac.1 from Shore meter.
+Shore meter will have no AC meter." and the button reads **Move AC meter**.
+Helmcentral does one swap or move per save, so a second source another item has
+stays greyed out until you save the first.
+
 In a swap, each item keeps its own bank or tank figures, because they describe
 that battery or tank and not the source. A move leaves the other item with no
 source, and an item with no source can't hold those figures. The message says
-so ("...will have no source and loses its tank figures"), and you enter them
+so ("...will have no source of its own and loses its tank figures"), and you enter them
 again when you give that item a new source.
 
 If something uses the other item, such as a tile or a role, Helmcentral asks
@@ -273,7 +286,7 @@ quiet when the engine stops.
 ## House bank
 
 1. Map the bank's battery source to an item as above, for example "House bank".
-2. Open the item. Under **SignalK source**, enter its **Cells** and **Capacity**.
+2. Open the item. Under **SignalK sources**, enter its **Cells** and **Capacity**.
    Leave **Warn override** and **High override** blank to use the profile's own
    thresholds, multiplied out by your cell count. Fill either in only if your
    bank needs a different number than the profile gives.
@@ -324,10 +337,10 @@ reinstalled, so Helmcentral doesn't assume which number is which.
    battery you want as the voltage readout.
 2. Under **Roles**, set **Generator**, **Shore charger**, **Inverter** and
    **Voltage readout battery** to those items.
-3. Set **Generator AC input** to the AC circuit the generator feeds. This one
-   isn't an item: AC meters aren't equipment, so the list shows each circuit
-   the boat reports with its live power. Start the generator and pick the one
-   that reads load.
+3. Under **Discovery**, assign the AC meter the generator feeds to the generator
+   item. **AC meters** lists each circuit the boat reports with its live power.
+   Start the generator and pick the one that reads load. You can also open the
+   generator item and use **Add a source**.
 4. Choose **This boat has none** for any the boat lacks. That is an answer, and
    it finishes the setup step. **Not set** means you haven't answered yet. Both
    show no figures. Choose **Save** in the bar across the top of the screen.
@@ -338,7 +351,9 @@ What each one does:
   Start and Stop buttons control it. With none chosen the tile says the generator
   isn't set up, links to **Settings, SignalK, Roles**, and offers no Start or
   Stop.
-- **Generator AC input** is the Generator tile's Power card. Not set shows `--`.
+- **The generator's AC meter** is the Generator tile's Power card. With no meter
+  on the generator item, the card says "<generator name> has no AC meter" and
+  shows no power figure.
 - **Shore charger** is the Shore line on the Battery & Power tile.
 - **Inverter** is the AC part of Loads on the Battery & Power tile. Not set
   leaves it blank, and Loads reads `--` because the total would otherwise leave

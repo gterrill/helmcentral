@@ -78,7 +78,8 @@ type discoveryRow struct {
 }
 
 // discoveryGroup is one kind of source. Mappable false marks a group an item
-// cannot own (AC inputs, which only the generator AC input role picks from).
+// cannot own; every group is mappable now, and an AC meter is assigned to an
+// existing item and never given an item of its own.
 type discoveryGroup struct {
 	Kind     string `json:"kind"`
 	Mappable bool   `json:"mappable"`
@@ -130,7 +131,6 @@ var (
 	vesselCandidateBatteryRe    = regexp.MustCompile(`^electrical\.batteries\.([^.]+)\.`)
 	vesselCandidateAlternatorRe = regexp.MustCompile(`^electrical\.alternator\.([^.]+)\.`)
 	vesselCandidateGeneratorRe  = regexp.MustCompile(`^electrical\.generator\.([^.]+)\.`)
-	vesselCandidateACRe         = regexp.MustCompile(`^electrical\.ac\.([^.]+)\.`)
 	vesselCandidateChargerRe    = regexp.MustCompile(`^electrical\.chargers\.([^.]+)\.`)
 	vesselCandidateInverterRe   = regexp.MustCompile(`^electrical\.inverters\.([^.]+)\.`)
 	vesselCandidateSolarRe      = regexp.MustCompile(`^electrical\.solar\.([^.]+)\.`)
@@ -220,6 +220,26 @@ func tankInstances(t telemetryReader) []string {
 	return ids
 }
 
+// acInstances lists the AC meters in the tree: every electrical.ac.<id> the
+// paths show, whatever it carries. Whether one is offered is the signature's
+// call, so electrical.ac.loads is listed here and never offered.
+func acInstances(paths []signalKPath) []string {
+	seen := map[string]bool{}
+	var ids []string
+	for _, p := range paths {
+		source, ok := sourceOfPath(p.Path)
+		if !ok {
+			continue
+		}
+		if group, id, _ := parseSource(source); group == sourceAC && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	sort.Slice(ids, func(i, j int) bool { return instanceLess(ids[i], ids[j]) })
+	return ids
+}
+
 // discoveredInstances is the instance ids each group is reporting now.
 func discoveredInstances(t telemetryReader, paths []signalKPath) map[sourceGroup][]string {
 	return map[sourceGroup][]string{
@@ -231,6 +251,7 @@ func discoveredInstances(t telemetryReader, paths []signalKPath) map[sourceGroup
 		sourceGenerator:  candidateInstances(paths, vesselCandidateGeneratorRe),
 		sourceCharger:    candidateInstances(paths, vesselCandidateChargerRe),
 		sourceInverter:   candidateInstances(paths, vesselCandidateInverterRe),
+		sourceAC:         acInstances(paths),
 	}
 }
 
@@ -275,34 +296,12 @@ func sourceMetrics(t telemetryReader, group sourceGroup, instance string) []disc
 	case sourceCharger:
 		out = addMetric(out, "Output", freshCandidateNumber(t, prefix+".current"), "%.1f", " A")
 		out = addMetric(out, "AC in", freshCandidateNumber(t, prefix+".acin.1.current"), "%.1f", " A")
+	case sourceAC:
+		out = addMetric(out, "Real power", freshCandidateNumber(t, prefix+".phase.A.realPower", prefix+".phaseA.realPower", prefix+".realPower"), "%.0f", " W")
 	case sourceInverter:
 		out = addMetric(out, "AC out", freshCandidateNumber(t, prefix+".ac.output.power", prefix+".acout.power", prefix+".acOutputPower"), "%.0f", " W")
 	}
 	return out
-}
-
-// acInputRows lists the AC inputs the boat reports, with their real power. Only
-// a node that carries one of the real-power leaves the generator reading uses is
-// an AC input; electrical.ac.loads and the like are not.
-func acInputRows(t telemetryReader, paths []signalKPath) []discoveryRow {
-	rows := []discoveryRow{}
-	for _, id := range candidateInstances(paths, vesselCandidateACRe) {
-		prefix := "electrical.ac." + id
-		leaves := []string{prefix + ".phase.A.realPower", prefix + ".phaseA.realPower", prefix + ".realPower"}
-		carries := false
-		for _, leaf := range leaves {
-			if t.Sample(leaf).Present {
-				carries = true
-			}
-		}
-		if !carries {
-			continue
-		}
-		row := discoveryRow{Source: prefix, Instance: id, Reporting: true, Metrics: []discoveryMetric{}}
-		row.Metrics = addMetric(row.Metrics, "Real power", freshCandidateNumber(t, leaves...), "%.0f", " W")
-		rows = append(rows, row)
-	}
-	return rows
 }
 
 // vesselDiscovery builds the whole GET /api/vessel/discovery response: every
@@ -383,13 +382,17 @@ func vesselDiscovery(snapshot *signalKSnapshot, vessel vesselView, items []sourc
 				row.CanMark = st.CanMark
 			}
 			if it, ok := owner[source]; ok {
-				row.Item = &discoveryItemRef{ID: it.ID, Name: it.Name, Figures: sourceItemFigures(it)}
+				ref := &discoveryItemRef{ID: it.ID, Name: it.Name}
+				// An AC meter carries no figures: moving it away clears none.
+				if group != sourceAC {
+					ref.Figures = sourceItemFigures(it)
+				}
+				row.Item = ref
 			}
 			rows = append(rows, row)
 		}
 		groups = append(groups, discoveryGroup{Kind: string(group), Mappable: true, SignatureLabel: sourceSignatures[group].label, Rows: rows})
 	}
-	groups = append(groups, discoveryGroup{Kind: "ac", Mappable: false, Rows: acInputRows(telemetry, paths)})
 
 	resp := discoveryResponse{Connected: snapshot.selfTelemetry().HasSelf(), Groups: groups, Detectors: vesselDetectorStatuses(vessel)}
 	resp.Tracking = discoveryTracking{Seeded: record.Seeded, Covers: record.Covers}

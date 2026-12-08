@@ -79,7 +79,6 @@ var powerRoles = []struct {
 	{"starboard_alternator", "Starboard alternator", func(v vesselView) bool { return v.Alternators.StarboardInstance != "" }},
 	{"inverter", "Inverter", func(v vesselView) bool { return v.Electrical.InverterInstance != "" }},
 	{"generator", "Generator", func(v vesselView) bool { return v.Electrical.GeneratorInstance != "" }},
-	{"generator_ac_instance", "Generator AC input", func(v vesselView) bool { return v.Electrical.GeneratorACInstance != "" }},
 }
 
 // offerableSources counts the sources the Roles picker offers for kind: the
@@ -428,10 +427,6 @@ func buildSetupStatusWith(vessel vesselView, disc discoveryResponse, mate setupM
 	var open []string
 	for i, r := range powerRoles {
 		if r.set(vessel) || vessel.RolesNone[r.field] {
-			continue
-		}
-		// No generator means no generator AC input to choose.
-		if r.field == "generator_ac_instance" && vessel.RolesNone["generator"] {
 			continue
 		}
 		if len(open) == 0 {

@@ -82,7 +82,7 @@ func TestUpdateEquipmentRefusesTwoSourcesForNow(t *testing.T) {
 	id := seedSourced(t, store, "House bank", "electrical", "electrical.batteries.1")
 
 	code, out := putSourcesItem(t, id, `{"name":"House bank","sources":{"battery":"electrical.batteries.1","generator":"electrical.generator.0"}}`)
-	if code != http.StatusBadRequest || out["field"] != "sources" || !strings.Contains(fmt.Sprint(out["message"]), "an item holds one source until AC meters arrive") {
+	if code != http.StatusBadRequest || out["field"] != "sources" || !strings.Contains(fmt.Sprint(out["message"]), "an item holds one source plus an AC meter for now") {
 		t.Fatalf("want the one-source refusal on sources, got %d %v", code, out)
 	}
 }

@@ -155,8 +155,11 @@ func checkAlarmRuleTarget(q sqlQueryer, rule *alarmRule, prev *alarmRule) error 
 		if ref.Source != "" {
 			bySource[ref.Source] = ref
 		}
+		if ref.ACSource != "" {
+			bySource[ref.ACSource] = ref
+		}
 	}
-	unchanged := prev != nil && prev.ItemID == rule.ItemID && prev.Role == rule.Role && prev.Reading == rule.Reading
+	unchanged := prev != nil && prev.ItemID == rule.ItemID && prev.Role == rule.Role && prev.Reading == rule.Reading && prev.SourceGroup == rule.SourceGroup
 	lenient := unchanged || !rule.Enabled
 	switch rule.target() {
 	case alarmTargetVessel:
@@ -173,7 +176,11 @@ func checkAlarmRuleTarget(q sqlQueryer, rule *alarmRule, prev *alarmRule) error 
 		if !ok {
 			return fmt.Errorf("no equipment item with id %q", rule.ItemID)
 		}
-		if ref.Source == "" {
+		if rule.SourceGroup != "" && !validSourceGroup(sourceGroup(rule.SourceGroup)) {
+			return fmt.Errorf("unknown source group %q", rule.SourceGroup)
+		}
+		held := ref.heldGroups()
+		if len(held) == 0 {
 			if !lenient {
 				return fmt.Errorf("%q has no SignalK source, so a rule on it would watch nothing: give it one first", ref.Name)
 			}
@@ -182,10 +189,22 @@ func checkAlarmRuleTarget(q sqlQueryer, rule *alarmRule, prev *alarmRule) error 
 			}
 			return nil
 		}
-		if rule.SourceGroup != "" && rule.SourceGroup != string(ref.Group) {
-			return fmt.Errorf("%q is a %s item, not %s", ref.Name, ref.Group, rule.SourceGroup)
+		if rule.SourceGroup == "" {
+			if len(held) > 1 {
+				return fmt.Errorf("%q holds more than one source: choose which of its sources the rule watches", ref.Name)
+			}
+			rule.SourceGroup = held[0]
+			return nil
 		}
-		rule.SourceGroup = string(ref.Group)
+		if ref.sourceIn(rule.SourceGroup) == "" {
+			// A rule that keeps the group it had may stay on a source the item has
+			// since lost, so it can still be switched off or reworded. Pointing a
+			// rule at a group the item doesn't hold is refused, even when it is off.
+			if unchanged {
+				return nil
+			}
+			return fmt.Errorf("%q holds no %s source: choose one of %s", ref.Name, rule.SourceGroup, strings.Join(held, " or "))
+		}
 	case alarmTargetRole:
 		spec, _ := alarmRoleSpec(rule.Role)
 		roles, err := loadVesselRoles(getEnv("SETTINGS_FILE", "../settings.yaml"))
@@ -253,9 +272,7 @@ func resolveAlarmRulePathsWith(rules []alarmRule, refs []equipmentRef, loadRoles
 		case alarmTargetItem:
 			if ref, ok := byID[r.ItemID]; ok {
 				r.ItemName = ref.Name
-				if string(ref.Group) == r.SourceGroup {
-					r.Path = alarmReadingPath(ref.Source, r.Reading)
-				}
+				r.Path = alarmReadingPath(ref.sourceIn(r.SourceGroup), r.Reading)
 			}
 		case alarmTargetRole:
 			if !rolesLoaded {
@@ -313,9 +330,11 @@ func claimVesselRulesTx(tx alarmSQLExecer, now time.Time, itemID, source string)
 }
 
 // releaseItemRulesTx gives the item's rules back to the Vessel with the full
-// path they have on source. With no source there is no path to give: the
-// rules are deleted when deleteOrphans, else left where they are.
-func releaseItemRulesTx(tx alarmSQLExecer, now time.Time, itemID, source string, deleteOrphans bool) error {
+// path they have on their source. sources is what the item held, by group; only
+// limits the release to one group, "" meaning every group. A rule whose source
+// has gone has no path to give: it is deleted when deleteOrphans, else left
+// where it is.
+func releaseItemRulesTx(tx alarmSQLExecer, now time.Time, itemID string, sources map[string]string, only sourceGroup, deleteOrphans bool) error {
 	rules, err := listAlarmRulesQ(tx)
 	if err != nil {
 		return err
@@ -324,7 +343,10 @@ func releaseItemRulesTx(tx alarmSQLExecer, now time.Time, itemID, source string,
 		if r.target() != alarmTargetItem || r.ItemID != itemID {
 			continue
 		}
-		path := alarmReadingPath(source, r.Reading)
+		if only != "" && r.SourceGroup != string(only) {
+			continue
+		}
+		path := alarmReadingPath(sources[r.SourceGroup], r.Reading)
 		switch {
 		case path != "":
 			r.ItemID, r.SourceGroup, r.Reading, r.UpdatedAt = alarmVesselItemID, "", path, now
@@ -346,6 +368,9 @@ type alarmHolder struct {
 	Name        string `json:"name"`
 	SourceGroup string `json:"source_group,omitempty"`
 	Source      string `json:"source,omitempty"`
+	// GroupLabel is how the source is worded beside the item's name ("AC meter"),
+	// set on the AC meter entry of an item that holds it beside its own source.
+	GroupLabel string `json:"group_label,omitempty"`
 }
 
 type alarmRoleHolder struct {
@@ -370,8 +395,15 @@ func alarmRuleHoldersHandler(c echo.Context) error {
 	byID := map[string]equipmentRef{}
 	for _, ref := range refs {
 		byID[ref.ID] = ref
-		if ref.Source != "" {
-			items = append(items, alarmHolder{ID: ref.ID, Name: ref.Name, SourceGroup: string(ref.Group), Source: ref.Source})
+		held := ref.heldGroups()
+		for _, group := range held {
+			h := alarmHolder{ID: ref.ID, Name: ref.Name, SourceGroup: group, Source: ref.sourceIn(group)}
+			// The item's own source reads as the item's name; its AC meter is the
+			// one that needs telling apart.
+			if len(held) > 1 && group == string(sourceAC) {
+				h.GroupLabel = sourceKindNouns[sourceAC]
+			}
+			items = append(items, h)
 		}
 	}
 	// The Vessel is a row like any item, so a rename shows here. A missing row
@@ -412,7 +444,7 @@ func alarmRuleNeedsItem(r alarmRule, refs []equipmentRef) bool {
 		return false
 	}
 	for _, ref := range refs {
-		if ref.Source == source {
+		if ref.Source == source || ref.ACSource == source {
 			return true
 		}
 	}
@@ -433,7 +465,11 @@ func sameAlarmTarget(q sqlQueryer, existing, rule alarmRule) bool {
 			return false
 		}
 		ref, ok := lookupEquipmentRefQ(q, rule.ItemID)
-		return ok && ref.Source != "" && alarmReadingPath(ref.Source, rule.Reading) == existing.Reading
+		group := rule.SourceGroup
+		if group == "" {
+			group = ref.onlyGroup()
+		}
+		return ok && alarmReadingPath(ref.sourceIn(group), rule.Reading) == existing.Reading
 	}
 	return false
 }

@@ -1,4 +1,4 @@
-import { sourceKindOf, type SourceKind } from '@/lib/vessel-settings'
+import { DISCOVERY_KINDS, sourceKindOf, type SourceKind } from '@/lib/vessel-settings'
 
 // An equipment item (and the editor's draft of one) holds its SignalK sources
 // in `sources`, keyed by source group: { engine: 'propulsion.port' }, or {}
@@ -16,16 +16,47 @@ export function itemSource(item: HasSources, group: SourceKind): string {
 }
 
 /**
- * The item's one source and its group, or null when it holds none. For the
- * readers that have no group to ask for (tiles, lamps, pickers). An item holds
- * one source until AC meters arrive (PR 4c), and PR 8 replaces this: a tile
- * then names the reading it shows, and the reading names its source.
+ * The item's own source and its group, or null when it holds none: the one
+ * outside the AC meter group. For the readers that have no group to ask for
+ * (tiles, lamps, pickers). An item holds one source plus an AC meter until PR 8
+ * (ADR 0314), which replaces this: a tile then names the reading it shows, and
+ * the reading names its source.
  */
 export function tileSource(item: HasSources): { group: SourceKind; source: string } | null {
-  const entries = Object.entries(item.sources)
-  if (entries.length === 0) return null
-  const [group, source] = entries[0]
-  return { group: group as SourceKind, source }
+  const entry = Object.entries(item.sources).find(([group]) => group !== 'ac')
+  if (entry === undefined) return null
+  return { group: entry[0] as SourceKind, source: entry[1] }
+}
+
+/** The item's AC meter, or '' when it holds none. */
+export function acSource(item: HasSources): string {
+  return itemSource(item, 'ac')
+}
+
+/**
+ * The groups the editor's Add a source can offer an item holding `sources`: what
+ * the server would still accept. One source outside the AC meter group and one
+ * AC meter (mirrors checkSources in backend/equipment_source.go). A switch is
+ * left out: Discovery never lists one, so there would be nothing to pick.
+ */
+export function addableGroups(sources: Record<string, string>): SourceKind[] {
+  const own = Object.keys(sources).some((g) => g !== 'ac')
+  return DISCOVERY_KINDS.filter((group) => (group === 'ac' ? sources.ac === undefined : !own))
+}
+
+/**
+ * `sources` with the one in `group` set to `source`, or removed when ''. A
+ * source outside the AC meter group replaces the item's other own source, since
+ * an item holds only one.
+ */
+export function withGroupSource(sources: Record<string, string>, group: SourceKind, source: string): Record<string, string> {
+  const next: Record<string, string> = {}
+  for (const [g, value] of Object.entries(sources)) {
+    if (g === group || (group !== 'ac' && g !== 'ac')) continue
+    next[g] = value
+  }
+  if (source !== '') next[group] = source
+  return next
 }
 
 /** The sources map for one source, as the API takes it: {} for '', else keyed by the source's group. */

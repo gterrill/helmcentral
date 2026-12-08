@@ -505,9 +505,11 @@ export async function fetchEquipment(id: string): Promise<EquipmentItem> {
 
 /** GET /api/inventory/equipment/:id/dependants - the tiles, roles, alarm rules
  * and features that read this item, asked for just before the operator takes
- * its source away or deletes it. Never cached: the answer is only useful live. */
-export function fetchEquipmentDependants(id: string): Promise<EquipmentDependants> {
-  return apiRequest<EquipmentDependants>(`${itemPath(id)}/dependants`)
+ * its source away or deletes it. A group limits the answer to what reads that
+ * one source of the item ("ac"); none is the whole item, as a delete needs.
+ * Never cached: the answer is only useful live. */
+export function fetchEquipmentDependants(id: string, group?: string): Promise<EquipmentDependants> {
+  return apiRequest<EquipmentDependants>(`${itemPath(id)}/dependants${group ? `?group=${encodeURIComponent(group)}` : ''}`)
 }
 
 /** Strips an equipmentItem down to its own editable EquipmentInput shape -

@@ -235,3 +235,19 @@ test('a narrow tile keeps Power and Runtime one to a row with smaller figures', 
   expect(pair.classList.contains('md:grid-cols-2')).toBe(false)
   expect(screen.getByText('Runtime').closest('div')!.className).toContain('@max-2xs:px-2')
 })
+
+test('says the generator has no AC meter, in place of a power figure, and still shows the runtime and Start', () => {
+  render(<GeneratorTile {...baseProps} generatorState="stopped" generatorRealPowerW={null} generatorACMissing="Genset" batterySocPercent={null} batteryRatePercentPerHour={null} />)
+
+  expect(screen.getByText('Genset has no AC meter')).toBeInTheDocument()
+  expect(screen.queryByText('--')).not.toBeInTheDocument()
+  expect(screen.getByText('Runtime')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument()
+})
+
+test('shows the power figure when the generator has an AC meter', () => {
+  render(<GeneratorTile {...baseProps} generatorACMissing="" batterySocPercent={null} batteryRatePercentPerHour={null} />)
+
+  expect(screen.queryByText(/has no AC meter/)).not.toBeInTheDocument()
+  expect(screen.getByText('3000')).toBeInTheDocument()
+})

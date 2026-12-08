@@ -120,7 +120,7 @@ func TestHotWaterSetupGetHoldsEverythingAboutTheHeater(t *testing.T) {
 func TestHotWaterSetupPutWritesRolesAndTimingsAndKeepsOtherRoles(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
-	s.seedRoles(vesselRoles{HouseBank: "bank-3", GeneratorACInstance: "1"})
+	s.seedRoles(vesselRoles{HouseBank: "bank-3", Inverter: roleNone})
 	roof := s.solarItem("Roof MPPT", "electrical.solar.288")
 	arch := s.solarItem("Arch MPPT", "electrical.solar.289")
 
@@ -132,7 +132,7 @@ func TestHotWaterSetupPutWritesRolesAndTimingsAndKeepsOtherRoles(t *testing.T) {
 	if r.HotWaterHeater != item.ID || len(r.SolarItemsToWatch) != 2 {
 		t.Fatalf("roles not written: %+v", r)
 	}
-	if r.HouseBank != "bank-3" || r.GeneratorACInstance != "1" {
+	if r.HouseBank != "bank-3" || r.Inverter != roleNone {
 		t.Fatalf("a setup save must leave the other roles alone: %+v", r)
 	}
 	if s.rig.c.cfg.FloorPct != 40 || s.rig.c.cfg.MorningMinutes != 6*60+30 {

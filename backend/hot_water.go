@@ -224,7 +224,9 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 	}
 	byID := make(map[string]sourceItem, len(items))
 	for _, it := range items {
-		byID[it.ID] = it
+		if it.Group != sourceAC {
+			byID[it.ID] = it
+		}
 	}
 	for _, id := range roles.SolarItemsToWatch {
 		src, err := solarWiringSource(id, byID)
@@ -1376,7 +1378,7 @@ func heaterSetupView(setup hotWaterSetup, items []sourceItem) hotWaterSetupView 
 	setup.HotWaterHeaterSource = ""
 	view := hotWaterSetupView{hotWaterSetup: setup}
 	for _, it := range items {
-		if setup.HotWaterHeater != "" && it.ID == setup.HotWaterHeater {
+		if setup.HotWaterHeater != "" && it.ID == setup.HotWaterHeater && it.Group != sourceAC {
 			view.HeaterName, view.HeaterSource = it.Name, it.Source
 		}
 	}

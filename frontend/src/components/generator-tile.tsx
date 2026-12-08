@@ -14,6 +14,8 @@ interface GeneratorTileProps {
   generatorConfigured: boolean | null
   /** The operator answered "This boat has none": a statement, not a gap to fix. */
   generatorNone?: boolean
+  /** The generator item's name when it holds no AC meter; '' when it has one. Power is then not shown, and the tile says why. */
+  generatorACMissing?: string
   generatorState: string | null
   generatorManualStart: boolean
   generatorManualStartTimer: number
@@ -67,6 +69,7 @@ export function projectSocAtFinish(socPercent: number | null, ratePercentPerHour
 export const GeneratorTile = memo(function GeneratorTile({
   generatorConfigured,
   generatorNone = false,
+  generatorACMissing = '',
   onOpenRoles,
   generatorState,
   generatorManualStart,
@@ -95,7 +98,7 @@ export const GeneratorTile = memo(function GeneratorTile({
     generatorState === 'cool down' ||
     (generatorRealPowerW !== null && generatorRealPowerW > 0)
 
-  // No reading from the generator AC input is "--", never a made-up 0 W.
+  // No reading from the generator's AC meter is "--", never a made-up 0 W.
   const powerLabel =
     generatorRealPowerW === null ? '--' : generatorRealPowerW > 0 ? Math.round(generatorRealPowerW).toString() : '0'
 
@@ -166,14 +169,22 @@ export const GeneratorTile = memo(function GeneratorTile({
       {/* Side by side from the md breakpoint only while the tile is 18rem wide or
           more; a two-column tile (112-155px) holds one figure per row at text-lg. */}
       <div className="mt-2 grid grid-cols-1 gap-2 text-center md:@2xs:grid-cols-2">
-        <FigureBox
-          label="Power"
-          value={powerLabel}
-          unit={powerLabel !== '--' ? 'W' : undefined}
-          narrow="stack"
-          className={`px-2 ${isRunning ? 'border-gauge-secondary/30' : ''}`}
-          valueClassName={`text-2xl leading-8 ${isRunning ? 'text-gauge-secondary' : 'text-muted-foreground'}`}
-        />
+        {generatorACMissing !== '' ? (
+          // Not a gap to fix, so no real power is shown and the tile says why.
+          <div className="flex min-w-0 flex-col justify-center rounded-md border bg-background/60 px-2 py-2">
+            <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Power</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">{generatorACMissing} has no AC meter</p>
+          </div>
+        ) : (
+          <FigureBox
+            label="Power"
+            value={powerLabel}
+            unit={powerLabel !== '--' ? 'W' : undefined}
+            narrow="stack"
+            className={`px-2 ${isRunning ? 'border-gauge-secondary/30' : ''}`}
+            valueClassName={`text-2xl leading-8 ${isRunning ? 'text-gauge-secondary' : 'text-muted-foreground'}`}
+          />
+        )}
 
         <FigureBox
           label="Runtime"
@@ -283,7 +294,7 @@ export const GeneratorTile = memo(function GeneratorTile({
 
 const GENERATOR_FIELDS = ['generatorState', 'generatorManualStart', 'generatorManualStartTimer', 'generatorRunningByCondition', 'generatorRuntime'] as const
 
-const GENERATOR_ELECTRICAL_FIELDS = ['generatorRealPowerW', 'generatorConfigured', 'generatorNone'] as const
+const GENERATOR_ELECTRICAL_FIELDS = ['generatorRealPowerW', 'generatorConfigured', 'generatorNone', 'generatorACMissing'] as const
 
 interface BatteryAtFinish {
   batterySocPercent: number | null

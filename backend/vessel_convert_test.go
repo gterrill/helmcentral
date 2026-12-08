@@ -165,7 +165,7 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := vesselRoles{HouseBank: f.bank, Generator: f.gen, GeneratorACInstance: "5"}
+	want := vesselRoles{HouseBank: f.bank, Generator: f.gen}
 	if !reflect.DeepEqual(roles, want) {
 		t.Errorf("roles = %+v, want %+v (no alternator, charger, inverter or readout item existed to choose)", roles, want)
 	}

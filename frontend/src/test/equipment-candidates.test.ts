@@ -88,6 +88,29 @@ describe('candidateItems by kind', () => {
   })
 })
 
+describe('candidateItems for an AC meter', () => {
+  const inventory: TileItem[] = [
+    item({ id: 'gen', name: 'Genset', system: 'electrical', kind: 'generator', sources: { generator: 'electrical.generator.0' } }),
+    item({ id: 'gen-metered', name: 'Old genset', system: 'electrical', kind: 'generator', sources: { generator: 'electrical.generator.1', ac: 'electrical.ac.9' } }),
+    item({ id: 'meter', name: 'Shore meter', system: 'electrical', kind: 'other' }),
+    item({ id: 'unkinded', name: 'Plain item', system: 'other' }),
+    item({ id: 'bank', name: 'House bank', system: 'electrical', kind: 'battery', sources: { battery: 'electrical.batteries.1' } }),
+    item({ id: 'engine', name: 'Engine', system: 'propulsion', kind: 'engine' }),
+    item({ id: 'vessel', name: 'Vessel', system: 'other', kind: 'vessel' }),
+    item({ id: 'saw', name: 'Hacksaw', system: 'other', kind: 'other', quantity: 3 }),
+  ]
+
+  it('lists generator and Other items that have no AC meter, whether or not they hold a source of their own', () => {
+    const ids = candidateItems('ac', inventory, []).map((i) => i.id)
+    expect(ids).toEqual(['gen', 'meter', 'unkinded'])
+  })
+
+  it('never offers an item that has an AC meter, another kind, the Vessel or a consumable', () => {
+    const ids = candidateItems('ac', inventory, []).map((i) => i.id)
+    for (const excluded of ['gen-metered', 'bank', 'engine', 'vessel', 'saw']) expect(ids).not.toContain(excluded)
+  })
+})
+
 describe('candidateLabels', () => {
   it('tells two items with one name apart by location, then serial', () => {
     const a = item({ id: 'a', name: 'Cummins QSB 6.7', serial: '1001', zone_name: 'Engine room' })

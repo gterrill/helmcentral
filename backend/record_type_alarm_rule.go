@@ -96,7 +96,7 @@ func alarmRuleRecordType() *recordType {
 			{Name: "item_id", Kind: kindString, Writable: true, Description: "the equipment item it watches, or \"vessel\" for a path no item owns; fixed once the alarm exists; leave out for a role"},
 			{Name: "role", Kind: kindString, Writable: true, Description: "a role it follows instead of one item, such as house_bank; fixed once the alarm exists"},
 			{Name: "reading", Kind: kindString, Writable: true, Description: "the reading it watches: a leaf of the item's source such as currentLevel, or the full SignalK path for the vessel; fixed once the alarm exists"},
-			{Name: "source_group", Kind: kindString, Description: "the kind of source the item holds; set from the item"},
+			{Name: "source_group", Kind: kindString, Writable: true, Description: "the kind of source the item holds, such as ac for its AC meter; set from the item, and required when the item holds more than one source"},
 			{Name: "path", Kind: kindString, Description: "the SignalK path it reads now, worked out from what it watches; empty when it watches nothing"},
 			{Name: "item_name", Kind: kindString, Description: "the name of the item it watches"},
 			{Name: "op", Kind: kindString, Writable: true, Enum: []string{alarmOpAbove, alarmOpBelow, alarmOpEqual, alarmOpNotEqual, alarmOpStale}, Description: "above or below the value; stale fires when the path goes silent"},
@@ -319,6 +319,7 @@ func createAlarmRuleRecord(env changeEnv, given fieldSet) (createdRecord, error)
 	r := alarmRule{
 		Enabled: true, Methods: []string{"visual", "sound"},
 		ItemID: stringOf(given["item_id"]), Role: stringOf(given["role"]), Reading: stringOf(given["reading"]),
+		SourceGroup: stringOf(given["source_group"]),
 	}
 	if derr := derivedAlarmRuleReason(r.Reading); derr != nil {
 		return createdRecord{}, fieldErr("reading", "%v", derr)
@@ -349,7 +350,7 @@ func createAlarmRuleRecord(env changeEnv, given fieldSet) (createdRecord, error)
 }
 
 func updateAlarmRuleRecord(env changeEnv, before recordSnapshot, given fieldSet) error {
-	for _, name := range []string{"item_id", "role", "reading"} {
+	for _, name := range []string{"item_id", "role", "reading", "source_group"} {
 		if p, ok := given[name]; ok && stringOf(p) != stringOf(before.Fields[name]) {
 			return fieldErr(name, "an alarm keeps what it watches; delete it and add a new alarm for %s", stringOf(p))
 		}
@@ -401,7 +402,10 @@ func pinAlarmRuleUnit(q sqlQueryer, op changeOp) (map[string]string, error) {
 		r = alarmRule{ItemID: stringOf(op.Fields["item_id"]), Role: stringOf(op.Fields["role"]), Reading: stringOf(op.Fields["reading"])}
 		if r.ItemID != "" && r.ItemID != alarmVesselItemID {
 			if ref, ok := lookupEquipmentRefQ(q, r.ItemID); ok {
-				r.SourceGroup = string(ref.Group)
+				r.SourceGroup = stringOf(op.Fields["source_group"])
+				if r.SourceGroup == "" {
+					r.SourceGroup = ref.onlyGroup()
+				}
 			}
 		}
 	}

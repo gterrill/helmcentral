@@ -186,7 +186,7 @@ describe('what a rule watches', () => {
     renderDrawer([], [], createRule)
     fireEvent.click(screen.getByRole('button', { name: /add rule/i }))
     fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Fuel low' } })
-    fireEvent.change(screen.getByLabelText('Watches'), { target: { value: 'item:tank-1' } })
+    fireEvent.change(screen.getByLabelText('Watches'), { target: { value: 'item:tank-1:tank' } })
     fireEvent.change(screen.getByLabelText('Reading'), { target: { value: 'currentLevel' } })
     fireEvent.click(screen.getByRole('button', { name: /create rule/i }))
     await vi.waitFor(() => expect(createRule).toHaveBeenCalled())
@@ -194,6 +194,29 @@ describe('what a rule watches', () => {
     expect(draft).toMatchObject({ item_id: 'tank-1', source_group: 'tank', reading: 'currentLevel' })
     expect(draft).not.toHaveProperty('path')
     expect(draft).not.toHaveProperty('path_role')
+  })
+
+  it('lists an item that holds two sources once per source, and the rule carries the group chosen', async () => {
+    holdersMock.value = {
+      vessel: { id: 'vessel', name: 'Vessel' },
+      items: [
+        { id: 'gen-1', name: 'Genset', source_group: 'generator', source: 'electrical.generator.0' },
+        { id: 'gen-1', name: 'Genset', source_group: 'ac', source: 'electrical.ac.0', group_label: 'AC meter' },
+      ],
+      roles: [],
+    }
+    const createRule = vi.fn().mockResolvedValue(undefined)
+    renderDrawer([], [], createRule)
+    fireEvent.click(screen.getByRole('button', { name: /add rule/i }))
+    const watches = screen.getByLabelText('Watches')
+    expect(within(watches).getByRole('option', { name: 'Genset' })).toBeInTheDocument()
+    expect(within(watches).getByRole('option', { name: 'Genset · AC meter' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Genset load' } })
+    fireEvent.change(watches, { target: { value: 'item:gen-1:ac' } })
+    fireEvent.change(screen.getByLabelText('Reading'), { target: { value: 'phase.A.realPower' } })
+    fireEvent.click(screen.getByRole('button', { name: /create rule/i }))
+    await vi.waitFor(() => expect(createRule).toHaveBeenCalled())
+    expect(createRule.mock.calls[0][0]).toMatchObject({ item_id: 'gen-1', source_group: 'ac', reading: 'phase.A.realPower' })
   })
 
   it('saves a role rule with the role and no item', async () => {
@@ -236,9 +259,25 @@ describe('what a rule watches', () => {
     renderDrawer([rule({ path: '', item_id: 'tank-2', item_name: 'Spare tank', source_group: 'tank', reading: 'currentLevel', label: 'Spare low' })])
     fireEvent.click(screen.getByRole('button', { name: /edit spare low/i }))
     const watches = screen.getByLabelText('Watches') as HTMLSelectElement
-    expect(watches.value).toBe('item:tank-2')
+    expect(watches.value).toBe('item:tank-2:tank')
     expect(within(watches).getByRole('option', { name: 'Spare tank' })).toBeInTheDocument()
     expect(watches.selectedOptions[0]).toHaveTextContent('Spare tank')
+  })
+
+  it('keeps a rule on an AC meter the item has lost, and says why it watches nothing', () => {
+    holdersMock.value = {
+      vessel: { id: 'vessel', name: 'Vessel' },
+      items: [{ id: 'gen-1', name: 'Genset', source_group: 'generator', source: 'electrical.generator.0' }],
+      roles: [],
+    }
+    renderDrawer([rule({ path: '', item_id: 'gen-1', item_name: 'Genset', source_group: 'ac', reading: 'phase.A.realPower', label: 'Genset load' })])
+    fireEvent.click(screen.getByRole('button', { name: /edit genset load/i }))
+
+    const watches = screen.getByLabelText('Watches') as HTMLSelectElement
+    expect(watches.value).toBe('item:gen-1:ac')
+    expect(watches.selectedOptions[0]).toHaveTextContent('Genset')
+    expect(screen.getByRole('status')).toHaveTextContent('Genset no longer has an AC meter, so this alarm watches nothing.')
+    expect(screen.getByRole('status')).not.toHaveTextContent(/no signalk source/i)
   })
 
   it('says nothing when the rule reads a path', () => {
