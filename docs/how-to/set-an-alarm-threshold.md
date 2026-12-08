@@ -10,8 +10,17 @@ directly or from a gauge.
 2. Choose **Add Rule**.
 3. Set **Label** to what you want the alarm to say, for example
    `House bank low`.
-4. Set **SignalK path** to the reading you want to watch, for example
-   `electrical.batteries.house.voltage`.
+4. Under **Watches**, choose what the alarm is about. Pick a piece of
+   equipment, such as `Fuel starboard`, and the alarm stays with that tank even
+   if you later swap which SignalK source it uses. Pick a role, such as
+   `House bank`, and the alarm follows whichever battery you chose for that role.
+   Pick **Vessel** for readings no piece of equipment owns, like depth or wind.
+   Then set **Reading** to what you want to watch on it. For equipment and
+   roles that's the end of the SignalK path, for example `currentLevel` for a
+   tank. For the vessel it's the whole path, for example
+   `environment.depth.belowTransducer`. If Helmcentral can't work out a path,
+   because the equipment has no SignalK source or the role isn't chosen yet, the
+   form says the alarm watches nothing, and so does the rules list.
 5. Set **Condition** and **Threshold**. When the reading publishes a unit, the
    drawer shows the converted value under the threshold field as you type. You
    can check that it reads what you expect before saving. Helmcentral
@@ -25,6 +34,18 @@ directly or from a gauge.
    before the alarm clears. You can also set **Must hold for** (the dwell, in
    seconds) and **Escalate after** (0 to never escalate).
 8. Leave **Enabled** checked, then choose **Create Rule**.
+
+Alarms you made before alarms followed equipment are marked **Choose its item**
+in the rules list. They keep working on the path they had. Open one and pick the
+equipment it's about when you want it to follow that equipment. If a piece of
+equipment now owns the path, Helmcentral won't let you save the alarm on
+**Vessel** until you choose that equipment.
+
+When you add a piece of equipment, it takes over the vessel's alarms on its
+SignalK source. When you remove it, or change it to a different kind of source,
+those alarms go back to the vessel. If you remove equipment that has no source
+left, for example the tank that gave its source away, its alarms are deleted, and
+the list of what depends on it names them first.
 
 To change a rule later, choose it from the rules list to reopen the same form.
 To remove one, choose **Delete**. It asks you to confirm, naming the rule and

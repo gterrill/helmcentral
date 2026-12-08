@@ -118,7 +118,7 @@ func (s *documentStore) UpdateEquipmentTakingSource(id string, item equipmentIte
 		updated, err = takeEquipmentSourceTx(tx, now, id, item, fromID, mode)
 		return err
 	})
-	return updated, err
+	return updated, s.reloadRulesAfterEquipmentWrite(err)
 }
 
 func takeEquipmentSourceTx(tx *sql.Tx, now time.Time, id string, item equipmentItem, fromID, mode string) (equipmentItem, error) {

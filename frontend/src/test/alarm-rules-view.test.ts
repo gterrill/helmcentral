@@ -12,6 +12,8 @@ function rule(overrides: Partial<AlarmRule> = {}): AlarmRule {
     id: 'rule-1',
     enabled: true,
     path: 'electrical.batteries.house.voltage',
+    item_id: 'vessel',
+    reading: 'electrical.batteries.house.voltage',
     label: 'House bank low',
     op: 'below',
     value: 11.8,

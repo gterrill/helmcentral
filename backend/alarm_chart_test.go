@@ -63,9 +63,9 @@ func TestAlarmChartSpec_PathRoleRuleUsesTheRolesUnit(t *testing.T) {
 	withAlarmChartUnits(t)
 	r := validRule()
 	r.ID, r.Label, r.Op, r.Value, r.State = "soc", "House Bank Low", alarmOpBelow, 0.5, alarmStateWarn
-	r.Path, r.PathRole = "electrical.batteries.1.capacity.stateOfCharge", alarmPathRoleHouseBankSoC
+	r.Path, r.Role, r.Reading = "electrical.batteries.1.capacity.stateOfCharge", "house_bank", alarmStateOfChargeReading
 	spec, ok := alarmChartSpecFor(raisedFor(r), alarmNow)
-	if !ok || spec.Series[0].Role != alarmPathRoleHouseBankSoC || spec.Threshold.Value != 50 || spec.Threshold.Label != "Warning limit" {
+	if !ok || spec.Series[0].Role != alarmUnitRoleStateOfCharge || spec.Threshold.Value != 50 || spec.Threshold.Label != "Warning limit" {
 		t.Fatalf("spec %+v ok %v", spec, ok)
 	}
 }

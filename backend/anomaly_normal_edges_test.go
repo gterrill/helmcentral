@@ -790,11 +790,11 @@ func TestHouse_AFailedAttemptIsShownWhenTheKeptModelNoLongerMatches(t *testing.T
 // raised, is a fault.
 func TestHouseTraining_OnlyALowThresholdOnTheBanksVoltageOrChargeIsLeftIn(t *testing.T) {
 	withTempAlarmRules(t)
-	below, err := createAlarmRule(alarmRule{Enabled: true, Path: "electrical.batteries.1.voltage", Label: "Low", Op: alarmOpBelow, Value: 24, State: alarmStateWarn})
+	below, err := createAlarmRule(alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: "electrical.batteries.1.voltage", Label: "Low", Op: alarmOpBelow, Value: 24, State: alarmStateWarn})
 	if err != nil {
 		t.Fatal(err)
 	}
-	above, err := createAlarmRule(alarmRule{Enabled: true, Path: "electrical.batteries.1.voltage", Label: "High", Op: alarmOpAbove, Value: 29, State: alarmStateWarn})
+	above, err := createAlarmRule(alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: "electrical.batteries.1.voltage", Label: "High", Op: alarmOpAbove, Value: 29, State: alarmStateWarn})
 	if err != nil {
 		t.Fatal(err)
 	}

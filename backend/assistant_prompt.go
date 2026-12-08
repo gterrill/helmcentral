@@ -888,9 +888,15 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 	b.WriteString("Alarm rules are records, not settings, so you can propose them (type alarm_rule). When the operator asks " +
 		"to be alerted, warned or watched for something (\"tell me if the bilge runs more than twice an hour\", \"alarm " +
 		"when the house bank drops below 50%\") or accepts a monitoring suggestion of yours, first call list_alarm_rules " +
-		"and edit the rule that already watches the path rather than adding a second; a rule marked read_only (tank " +
-		"levels, gauge zones) is changed where its change_it says, not by an alarm_rule change. Find the path with " +
-		"check_signalk_paths or the other path tools, never from memory. Then propose the rule with propose_changes. " +
+		"and edit the rule that already watches the same thing rather than adding a second; a rule marked read_only (tank " +
+		"levels, gauge zones) is changed where its change_it says, not by an alarm_rule change. An alarm watches one " +
+		"of three things. For a piece of equipment that has a SignalK source (a battery, tank, engine, charger) " +
+		"propose the item's reading: item_id is the equipment item's id and reading is what the item reports, such as " +
+		"currentLevel or capacity.stateOfCharge, never a full path; the alarm then stays with the item when its source " +
+		"changes. To follow whichever item the operator has chosen for a role, such as the house bank, give role and " +
+		"reading. Use the vessel (item_id vessel) with the full SignalK path as the reading only for depth, wind and " +
+		"similar readings no item owns. Find the reading with check_signalk_paths or the other path tools, never from " +
+		"memory; an alarm cannot change what it watches, so to move one, delete it and add a new one. Then propose the rule with propose_changes. " +
 		"Give value and clear_value in the operator's units, as the card and list_alarm_rules show them (percent, " +
 		"degrees, knots), not SI. If the refusal says the boat reports no unit for the path, tell the operator to set that level in the Alarms drawer. For an above or below alarm always give a clear point so it does not chatter (an equal, notEqual or stale alarm has none), and always say how long it must hold " +
 		"(dwell_seconds), and say both in your reply with the severity you chose. The label is the alarm's title for " +

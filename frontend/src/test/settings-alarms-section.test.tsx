@@ -91,6 +91,7 @@ vi.mock('@/hooks/use-alarm-rules', async (importOriginal) => ({
     createRule: vi.fn(), updateRule: vi.fn(), deleteRule: vi.fn(),
   }),
   useAlarmLog: () => ({ entries: [], refresh: vi.fn().mockResolvedValue(undefined) }),
+  useAlarmRuleHolders: () => ({ vessel: { id: 'vessel', name: 'Vessel' }, items: [], roles: [] }),
 }))
 
 beforeEach(() => {

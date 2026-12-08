@@ -28,6 +28,8 @@ func alarmProposalEnv(t *testing.T) *proposalEnv {
 			return "ratio"
 		case "environment.outside.temperature":
 			return "K"
+		case "tanks.fuel.2.currentLevel":
+			return "ratio"
 		}
 		return ""
 	}
@@ -54,7 +56,7 @@ func seedBuiltInRule(t *testing.T, r alarmRule) alarmRule {
 func TestAlarmRule_CreateIsProposedInOperatorUnitsAndAppliedInSI(t *testing.T) {
 	env := alarmProposalEnv(t)
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"House Bank Low","path":%q,"op":"below","value":50,"clear_value":55,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
+		"label":"House Bank Low","item_id":"vessel","reading":%q,"op":"below","value":50,"clear_value":55,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
 	if got, want := p.Ops[0].Description, "Add alarm House Bank Low: a warning when it falls below 50 %, clearing above 55 %, after 30 s"; got != want {
 		t.Fatalf("description %q, want %q", got, want)
 	}
@@ -84,10 +86,10 @@ func TestAlarmRule_CreateIsProposedInOperatorUnitsAndAppliedInSI(t *testing.T) {
 func TestAlarmRule_CreateUsesTheRESTValidator(t *testing.T) {
 	env := alarmProposalEnv(t)
 	for name, tc := range map[string]struct{ fields, want string }{
-		"state":       {`"label":"X","path":"` + testSoCPath + `","op":"above","value":1,"state":"normal","dwell_seconds":5`, "state:"},
-		"no path":     {`"label":"X","path":" ","op":"above","value":1,"state":"warn","dwell_seconds":5`, "path:"},
-		"missing":     {`"label":"X","path":"` + testSoCPath + `","op":"above","state":"warn","dwell_seconds":5`, "value: is required"},
-		"wrong clear": {`"label":"X","path":"` + testSoCPath + `","op":"below","value":10,"clear_value":8,"state":"warn","dwell_seconds":5`, "clear_value:"},
+		"state":       {`"label":"X","item_id":"vessel","reading":"` + testSoCPath + `","op":"above","value":1,"state":"normal","dwell_seconds":5`, "state:"},
+		"no path":     {`"label":"X","reading":" ","op":"above","value":1,"state":"warn","dwell_seconds":5`, "reading:"},
+		"missing":     {`"label":"X","item_id":"vessel","reading":"` + testSoCPath + `","op":"above","state":"warn","dwell_seconds":5`, "value: is required"},
+		"wrong clear": {`"label":"X","item_id":"vessel","reading":"` + testSoCPath + `","op":"below","value":10,"clear_value":8,"state":"warn","dwell_seconds":5`, "clear_value:"},
 	} {
 		msg := proposeError(t, env.deps, `{"operations":[{"type":"alarm_rule","action":"create","fields":{`+tc.fields+`}}]}`)
 		if !strings.Contains(msg, tc.want) {
@@ -98,7 +100,7 @@ func TestAlarmRule_CreateUsesTheRESTValidator(t *testing.T) {
 
 func TestAlarmRule_UpdatingABuiltInRuleSaysSoAndIsCheckedForFreshness(t *testing.T) {
 	env := alarmProposalEnv(t)
-	seed := seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn})
+	seed := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn})
 	env.advance()
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"update","id":%q,"fields":{"value":40,"clear_value":45}}]}`, seed.ID))
 	d := p.Ops[0].Description
@@ -126,7 +128,7 @@ func TestAlarmRule_UpdatingABuiltInRuleSaysSoAndIsCheckedForFreshness(t *testing
 
 func TestAlarmRule_UpdateAppliesAndKeepsOrigin(t *testing.T) {
 	env := alarmProposalEnv(t)
-	seed := seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn})
+	seed := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn})
 	env.advance()
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"update","id":%q,"fields":{"enabled":false}}]}`, seed.ID))
 	if !strings.HasPrefix(p.Ops[0].Description, "Switch off alarm House Bank Low") {
@@ -145,7 +147,7 @@ func TestAlarmRule_UpdateAppliesAndKeepsOrigin(t *testing.T) {
 func TestAlarmRule_TemperatureConvertsThroughTheOffset(t *testing.T) {
 	env := alarmProposalEnv(t)
 	p := env.propose(t, `{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"Fridge Warm","path":"environment.outside.temperature","op":"above","value":8,"clear_value":6,"state":"alert","dwell_seconds":600}}]}`)
+		"label":"Fridge Warm","item_id":"vessel","reading":"environment.outside.temperature","op":"above","value":8,"clear_value":6,"state":"alert","dwell_seconds":600}}]}`)
 	env.advance()
 	if _, err := env.apply(p.ID); err != nil {
 		t.Fatal(err)
@@ -158,9 +160,9 @@ func TestAlarmRule_TemperatureConvertsThroughTheOffset(t *testing.T) {
 
 func TestAlarmRule_PathCannotChangeOnUpdate(t *testing.T) {
 	env := alarmProposalEnv(t)
-	seed := seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn})
-	msg := proposeError(t, env.deps, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"update","id":%q,"fields":{"path":"other.path"}}]}`, seed.ID))
-	if !strings.Contains(msg, "path:") || !strings.Contains(msg, "new alarm") {
+	seed := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn})
+	msg := proposeError(t, env.deps, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"update","id":%q,"fields":{"reading":"other.path"}}]}`, seed.ID))
+	if !strings.Contains(msg, "reading:") || !strings.Contains(msg, "new alarm") {
 		t.Errorf("got %q", msg)
 	}
 }
@@ -181,7 +183,7 @@ func TestAlarmRule_DerivedRulesAreRefusedWithAReason(t *testing.T) {
 
 func TestAlarmRule_DeletingABuiltInRuleIsAllowedAndStaysDeleted(t *testing.T) {
 	env := alarmProposalEnv(t)
-	set := []alarmRule{{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn}}
+	set := []alarmRule{{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn}}
 	if err := seedAlarmRuleSet("test-set", set, false); err != nil {
 		t.Fatal(err)
 	}
@@ -208,8 +210,8 @@ func TestAlarmRule_DeletingABuiltInRuleIsAllowedAndStaysDeleted(t *testing.T) {
 
 func TestListAlarmRules_ShowsStoredRulesInOperatorUnitsAndDerivedAsReadOnly(t *testing.T) {
 	env := alarmProposalEnv(t)
-	seedBuiltInRule(t, alarmRule{Enabled: true, Path: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn})
-	own, err := createAlarmRule(alarmRule{Enabled: false, Path: "a.b", Label: "Mine", Op: alarmOpAbove, Value: 3, State: alarmStateAlarm})
+	seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn})
+	own, err := createAlarmRule(alarmRule{Enabled: false, ItemID: alarmVesselItemID, Reading: "a.b", Label: "Mine", Op: alarmOpAbove, Value: 3, State: alarmStateAlarm})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +261,7 @@ func TestAlarmRuleListEntry_DerivedTankPointsAtTheEquipmentRecord(t *testing.T) 
 func TestAlarmRule_UpdatingARoleBoundRuleDoesNotReenterTheStoreLock(t *testing.T) {
 	env := alarmProposalEnv(t)
 	t.Setenv("SETTINGS_FILE", t.TempDir()+"/none.yaml")
-	r := alarmRule{ID: "role-rule", Enabled: true, Path: "", PathRole: alarmPathRoleHouseBankSoC, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}
+	r := alarmRule{ID: "role-rule", Enabled: true, Role: "house_bank", Reading: alarmStateOfChargeReading, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}
 	err := globalDocumentStore.writeAlarmRules(testTxOp, func(tx *sql.Tx, now time.Time) error {
 		r.CreatedAt, r.UpdatedAt = now, now
 		return insertAlarmRuleTx(tx, r)
@@ -297,12 +299,12 @@ func TestAlarmRule_UpdatingARoleBoundRuleDoesNotReenterTheStoreLock(t *testing.T
 func TestAlarmRule_UnknownUnitRefusesNumbersAndNamesThePath(t *testing.T) {
 	env := alarmProposalEnv(t)
 	msg := proposeError(t, env.deps, `{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"X","path":"a.b","op":"above","value":3,"state":"warn","dwell_seconds":5}}]}`)
+		"label":"X","item_id":"vessel","reading":"a.b","op":"above","value":3,"state":"warn","dwell_seconds":5}}]}`)
 	if !strings.Contains(msg, "value:") || !strings.Contains(msg, "a.b") || !strings.Contains(msg, "unit") {
 		t.Errorf("got %q", msg)
 	}
 	// Without a number there is nothing to convert: switching a rule off is fine.
-	own, err := createAlarmRule(alarmRule{Enabled: true, Path: "a.b", Label: "Mine", Op: alarmOpAbove, Value: 3, State: alarmStateAlarm})
+	own, err := createAlarmRule(alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: "a.b", Label: "Mine", Op: alarmOpAbove, Value: 3, State: alarmStateAlarm})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +314,7 @@ func TestAlarmRule_UnknownUnitRefusesNumbersAndNamesThePath(t *testing.T) {
 
 func TestAlarmRule_HouseBankRoleIsARatio(t *testing.T) {
 	env := alarmProposalEnv(t)
-	r := alarmRule{ID: "role-rule", Enabled: true, Path: "", PathRole: alarmPathRoleHouseBankSoC, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}
+	r := alarmRule{ID: "role-rule", Enabled: true, Role: "house_bank", Reading: alarmStateOfChargeReading, Label: "House Bank Low", Op: alarmOpBelow, Value: 0.5, Hysteresis: 0.05, DwellSeconds: 30, State: alarmStateWarn, Methods: []string{"visual"}}
 	if err := globalDocumentStore.writeAlarmRules(testTxOp, func(tx *sql.Tx, now time.Time) error {
 		r.CreatedAt, r.UpdatedAt = now, now
 		return insertAlarmRuleTx(tx, r)
@@ -330,7 +332,7 @@ func TestAlarmRule_HouseBankRoleIsARatio(t *testing.T) {
 func TestAlarmRule_UnitChangeBetweenProposeAndApplyMakesItStale(t *testing.T) {
 	env := alarmProposalEnv(t)
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"House Bank Low","path":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
+		"label":"House Bank Low","item_id":"vessel","reading":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
 	prev := alarmRuleUnitFor
 	alarmRuleUnitFor = func(string) string { return "Pa" }
 	t.Cleanup(func() { alarmRuleUnitFor = prev })
@@ -346,12 +348,12 @@ func TestAlarmRule_UnitChangeBetweenProposeAndApplyMakesItStale(t *testing.T) {
 
 func TestAlarmRule_ReloadFailureIsReportedOnApply(t *testing.T) {
 	env := alarmProposalEnv(t)
-	other, err := createAlarmRule(alarmRule{Enabled: true, Path: testSoCPath, Label: "Other", Op: alarmOpBelow, Value: 0.2, State: alarmStateWarn})
+	other, err := createAlarmRule(alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "Other", Op: alarmOpBelow, Value: 0.2, State: alarmStateWarn})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"House Bank Low","path":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
+		"label":"House Bank Low","item_id":"vessel","reading":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
 	if _, err := globalDocumentStore.db.Exec(`UPDATE alarm_rules SET methods_json = '{bad' WHERE id = ?`, other.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +369,7 @@ func TestAlarmRule_ReloadFailureIsReportedOnApply(t *testing.T) {
 
 func TestAlarmRule_ExplicitNullClearPointIsAcceptedOnAnEqualAlarm(t *testing.T) {
 	env := alarmProposalEnv(t)
-	own, err := createAlarmRule(alarmRule{Enabled: true, Path: testSoCPath, Label: "Mine", Op: alarmOpEqual, Value: 1, DwellSeconds: 5, State: alarmStateWarn})
+	own, err := createAlarmRule(alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "Mine", Op: alarmOpEqual, Value: 1, DwellSeconds: 5, State: alarmStateWarn})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +384,7 @@ func TestAlarmRule_ExplicitNullClearPointIsAcceptedOnAnEqualAlarm(t *testing.T) 
 func TestAlarmRule_CardShowsWordsForConditionAndSeverity(t *testing.T) {
 	env := alarmProposalEnv(t)
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"Bank Odd","path":%q,"op":"notEqual","value":100,"state":"warn","dwell_seconds":5}}]}`, testSoCPath))
+		"label":"Bank Odd","item_id":"vessel","reading":%q,"op":"notEqual","value":100,"state":"warn","dwell_seconds":5}}]}`, testSoCPath))
 	if p.Ops[0].After["op"] != "differs from" || p.Ops[0].After["state"] != "Warning" {
 		t.Errorf("got %v", p.Ops[0].After)
 	}
@@ -393,7 +395,7 @@ func TestAlarmRule_CardShowsWordsForConditionAndSeverity(t *testing.T) {
 func TestAlarmRule_UpdateOfARecordCreatedInTheSameChangesetIsProposedAndApplied(t *testing.T) {
 	env := alarmProposalEnv(t)
 	p := env.propose(t, fmt.Sprintf(`{"operations":[
-		{"type":"alarm_rule","action":"create","fields":{"label":"House Bank Low","path":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}},
+		{"type":"alarm_rule","action":"create","fields":{"label":"House Bank Low","item_id":"vessel","reading":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}},
 		{"type":"alarm_rule","action":"update","id":"$1","fields":{"value":40}}]}`, testSoCPath))
 	env.advance()
 	if _, err := env.apply(p.ID); err != nil {
@@ -406,13 +408,13 @@ func TestAlarmRule_UpdateOfARecordCreatedInTheSameChangesetIsProposedAndApplied(
 
 func TestAlarmRule_ReloadFailureIsReportedOncePerChangeset(t *testing.T) {
 	env := alarmProposalEnv(t)
-	other, err := createAlarmRule(alarmRule{Enabled: true, Path: testSoCPath, Label: "Other", Op: alarmOpBelow, Value: 0.2, State: alarmStateWarn})
+	other, err := createAlarmRule(alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: testSoCPath, Label: "Other", Op: alarmOpBelow, Value: 0.2, State: alarmStateWarn})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := env.propose(t, fmt.Sprintf(`{"operations":[
-		{"type":"alarm_rule","action":"create","fields":{"label":"A","path":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}},
-		{"type":"alarm_rule","action":"create","fields":{"label":"B","path":%q,"op":"below","value":30,"state":"warn","dwell_seconds":30}}]}`, testSoCPath, testSoCPath))
+		{"type":"alarm_rule","action":"create","fields":{"label":"A","item_id":"vessel","reading":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}},
+		{"type":"alarm_rule","action":"create","fields":{"label":"B","item_id":"vessel","reading":%q,"op":"below","value":30,"state":"warn","dwell_seconds":30}}]}`, testSoCPath, testSoCPath))
 	if _, err := globalDocumentStore.db.Exec(`UPDATE alarm_rules SET methods_json = '{bad' WHERE id = ?`, other.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +428,7 @@ func TestAlarmRule_ReloadFailureIsReportedOncePerChangeset(t *testing.T) {
 func TestAlarmRule_UnitUnreadableAtApplyIsRetryableNotStale(t *testing.T) {
 	env := alarmProposalEnv(t)
 	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
-		"label":"House Bank Low","path":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
+		"label":"House Bank Low","item_id":"vessel","reading":%q,"op":"below","value":50,"state":"warn","dwell_seconds":30}}]}`, testSoCPath))
 	prev := alarmRuleUnitFor
 	alarmRuleUnitFor = func(string) string { return "" }
 	t.Cleanup(func() { alarmRuleUnitFor = prev })
@@ -442,5 +444,70 @@ func TestAlarmRule_UnitUnreadableAtApplyIsRetryableNotStale(t *testing.T) {
 	env.advance()
 	if _, err := env.apply(p.ID); err != nil {
 		t.Fatalf("retry once the unit is back: %v", err)
+	}
+}
+
+func TestAlarmRule_MateIsRefusedAPathRoleAndAPath(t *testing.T) {
+	env := alarmProposalEnv(t)
+	for _, field := range []string{`"path_role":"house_bank_soc"`, `"path":"environment.depth.belowTransducer"`} {
+		msg := proposeError(t, env.deps, `{"operations":[{"type":"alarm_rule","action":"create","fields":{"label":"Shallow","item_id":"vessel","reading":"environment.depth.belowTransducer","op":"below","value":2,"state":"warn","dwell_seconds":5,`+field+`}}]}`)
+		if msg == "" {
+			t.Errorf("%s should be refused", field)
+		}
+	}
+}
+
+func TestAlarmRule_MateCreatesAnItemRuleAndTheListShowsItsItem(t *testing.T) {
+	env := alarmProposalEnv(t)
+	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
+	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	invalidateSourceItems()
+	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"create","fields":{
+		"label":"Fuel low","item_id":%q,"reading":"currentLevel","op":"below","value":20,"state":"warn","dwell_seconds":30}}]}`, tank.ID))
+	if _, err := env.apply(p.ID); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	var found *alarmRule
+	for _, r := range listAlarmRules() {
+		if r.Label == "Fuel low" {
+			r := r
+			found = &r
+		}
+	}
+	if found == nil || found.ItemID != tank.ID || found.SourceGroup != string(sourceTank) || found.Path != "tanks.fuel.2.currentLevel" {
+		t.Fatalf("Mate's rule should be on the tank: %+v", found)
+	}
+	// What an existing alarm watches cannot change.
+	msg := proposeError(t, env.deps, fmt.Sprintf(`{"operations":[{"type":"alarm_rule","action":"update","id":%q,"fields":{"item_id":"vessel"}}]}`, found.ID))
+	if !strings.Contains(msg, "item_id") {
+		t.Errorf("got %q", msg)
+	}
+}
+
+// Removing an item is one of Mate's own equipment changes: it releases the
+// item's rules to the Vessel like the REST handler does, and reloads the copy
+// the engine reads. (Mate cannot set a source, so a claim comes from the
+// item's own page.)
+func TestAlarmRule_MateReleasesRulesWhenItRemovesAnItem(t *testing.T) {
+	env := alarmProposalEnv(t)
+	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
+	rule := seedBuiltInRule(t, alarmRule{Enabled: true, ItemID: alarmVesselItemID, Reading: "tanks.fuel.2.currentLevel", Label: "Fuel low", Op: alarmOpBelow, Value: 0.2, DwellSeconds: 30, State: alarmStateWarn})
+	tank := env.equipment(t, equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	invalidateSourceItems()
+	if err := refreshAlarmRules(env.docs); err != nil {
+		t.Fatal(err)
+	}
+	claimed := mustGetRule(t, rule.ID)
+	if claimed.ItemID != tank.ID || claimed.Reading != "currentLevel" || claimed.Path != "tanks.fuel.2.currentLevel" {
+		t.Fatalf("the new item should have claimed the rule: %+v", claimed)
+	}
+
+	p := env.propose(t, fmt.Sprintf(`{"operations":[{"type":"equipment","action":"delete","id":%q}]}`, tank.ID))
+	if _, err := env.apply(p.ID); err != nil {
+		t.Fatalf("apply delete: %v", err)
+	}
+	released := mustGetRule(t, rule.ID)
+	if released.ItemID != alarmVesselItemID || released.Path != "tanks.fuel.2.currentLevel" {
+		t.Fatalf("removing the item should release the rule to the Vessel: %+v", released)
 	}
 }

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-07). Not built. Amends
+Accepted (2026-12-07). Partly built: PR 1 below. Amends
 [ADR 0187](0187-equipment-items-own-their-signalk-source.md) (one source per
 item, the item's kind taken from its source, the generator's AC input as a bare
 instance, state-of-charge bands bound by `path_role`),
@@ -12,6 +12,30 @@ window, for parts of an engine),
 (solar chargers to watch as raw GX ids) and
 [ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md) (the heater as a switch
 item).
+
+### Built in PR 1
+
+Alarm rules now watch a reading of an item, of a role, or of the Vessel. A rule
+stores `item_id`, `source_group` and `reading`, or `role` and `reading`, or the
+reserved `item_id` "vessel" with the full path as the reading. The path is
+worked out each time the rules are read and is never stored. `path_role` and
+the rules that moved onto the house bank's path are gone. Old rows read as
+Vessel rules on their path, and the rules list marks those that sit on an
+item's source so the operator can choose the item.
+
+The operator settled four cases the first design left open:
+
+1. A plain edit that moves an item's source to an unclaimed source in the same
+   group keeps the item's rules with the item. Only a change to a different
+   group releases them to the Vessel.
+2. Removing an item whose rules have no source left, such as the giver after a
+   move, deletes those rules. The dependants list names them first.
+3. Helmcentral's own per-engine checks are readings of the engine item, so they
+   follow it through a swap.
+4. Plain gauge tiles with zones keep their path behaviour and the prefix match
+   until PR 8.
+
+Still to build: everything under "Decision" that is not about alarm rules.
 
 ## Context
 

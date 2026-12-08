@@ -14,11 +14,11 @@ Adjust the numbers to suit your own bank.
 
 1. Open the Alarms drawer.
 2. Choose **Add Rule**.
-3. Tick **Follow the house bank's state of charge**. The rule then watches the
-   bank you chose in **Settings → SignalK → Roles**, and it moves with it if you
-   change the bank. (You can instead type a path: the bank's SignalK source
-   followed by `.capacity.stateOfCharge`. A rule on any other battery doesn't
-   colour the tile.)
+3. Set **Watches** to **House bank** and **Reading** to
+   `capacity.stateOfCharge`. The rule then watches the bank you chose in
+   **Settings → SignalK → Roles**, and it moves with it if you change the bank.
+   (You can instead pick the battery itself under **Watches**. A rule on any
+   other battery doesn't colour the tile.)
 4. Set **Condition** to `below`.
 5. Set **Threshold** to `0.2`.
 6. Set **Severity** to `warn`.
@@ -47,10 +47,15 @@ a reload:
   its projected percentage falls into one of these bands. That's your cue to run
   the generator or plug in before dark.
 
-If you change the house bank, rules that follow it move to the new bank and the
-bands stay. A rule you gave a typed path stays on that path, so the bands
-disappear until you edit it or add a new one. With no house bank chosen, a rule
-that follows it watches nothing.
+If you change the house bank, rules that watch **House bank** move to the new
+bank and the bands stay. A rule that watches one battery stays with that battery,
+so the bands disappear if it's no longer the house bank, until you edit it or add
+a new one. With no house bank chosen, a rule that watches **House bank** watches
+nothing, and the rules list says so.
+
+If you upgraded from a release where this rule used the tick box, the old band
+needs choosing again: open it, set **Watches** to **House bank** and **Reading** to
+`capacity.stateOfCharge`, and save.
 
 To change a threshold later, edit either rule from the Alarms drawer's rules
 list. To go back to the plain, uncoloured behaviour, delete both rules. The tile

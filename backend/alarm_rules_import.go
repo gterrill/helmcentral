@@ -91,6 +91,10 @@ func importLegacyAlarmRules(s *documentStore, path string, now time.Time) (int, 
 				return err
 			}
 			r := *rule
+			// The file holds paths: each rule watches the Vessel on its path.
+			if r.ItemID == "" && r.Role == "" {
+				r.ItemID, r.Reading = alarmVesselItemID, r.Path
+			}
 			r.SeededBy = origins[r.ID]
 			if r.CreatedAt.IsZero() {
 				r.CreatedAt = now

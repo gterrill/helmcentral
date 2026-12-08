@@ -12,6 +12,7 @@ import type { AlarmRule } from '@/hooks/use-alarm-rules'
 vi.mock('@/hooks/use-alarm-rules', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-alarm-rules')>()),
   useAlarmLog: () => ({ entries: [], refresh: vi.fn().mockResolvedValue(undefined) }),
+  useAlarmRuleHolders: () => ({ vessel: { id: 'vessel', name: 'Vessel' }, items: [], roles: [] }),
 }))
 
 function rule(overrides: Partial<AlarmRule> = {}): AlarmRule {
@@ -19,6 +20,8 @@ function rule(overrides: Partial<AlarmRule> = {}): AlarmRule {
     id: 'rule-1',
     enabled: true,
     path: 'environment.pressureRate',
+    item_id: 'vessel',
+    reading: 'environment.pressureRate',
     label: 'Barometer falling',
     op: 'below',
     value: -0.027777777777777776,

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,10 +46,34 @@ func withTempAlarmRules(t *testing.T) string {
 	return path
 }
 
+// testEngine is the engine on propulsion.<instance>, made once per test.
+func testEngine(t *testing.T, instance, name string) vesselEngineSetting {
+	t.Helper()
+	store := vesselFixtureStore(t)
+	source := "propulsion." + instance
+	items, err := store.ListEquipment(equipmentFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.SignalKSource == source {
+			return vesselEngineSetting{Instance: instance, Name: name, EquipmentID: it.ID}
+		}
+	}
+	created, err := store.CreateEquipment(equipmentItem{Name: name, SignalKSource: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidateSourceItems()
+	return vesselEngineSetting{Instance: instance, Name: name, EquipmentID: created.ID}
+}
+
 func validRule() alarmRule {
 	return alarmRule{
 		Enabled:      true,
-		Path:         "electrical.batteries.house.voltage",
+		ItemID:       alarmVesselItemID,
+		Reading:      "electrical.batteries.house.voltage",
+		Path:         "electrical.batteries.house.voltage", // what the engine reads; a store write drops it
 		Label:        "House bank low",
 		Op:           alarmOpBelow,
 		Value:        11.8,
@@ -187,7 +213,7 @@ func TestValidateAlarmRuleRejectsBadInput(t *testing.T) {
 		name   string
 		mutate func(*alarmRule)
 	}{
-		{"blank path", func(r *alarmRule) { r.Path = "  " }},
+		{"blank reading", func(r *alarmRule) { r.Reading = "  " }},
 		{"blank label", func(r *alarmRule) { r.Label = "" }},
 		{"unknown operator", func(r *alarmRule) { r.Op = "sideways" }},
 		{"unknown state", func(r *alarmRule) { r.State = "panic" }},
@@ -221,15 +247,15 @@ func TestValidateAlarmRuleAcceptsStaleRuleWithoutThreshold(t *testing.T) {
 // alarm storm, which is the most common reason people switch marine alarms off.
 func TestValidateAlarmRuleTrimsAndDefaultsMethods(t *testing.T) {
 	rule := validRule()
-	rule.Path = "  environment.depth.belowTransducer  "
+	rule.Reading = "  environment.depth.belowTransducer  "
 	rule.Label = "  Shallow  "
 	rule.Methods = nil
 
 	if err := validateAlarmRule(&rule); err != nil {
 		t.Fatalf("validateAlarmRule: %v", err)
 	}
-	if rule.Path != "environment.depth.belowTransducer" {
-		t.Fatalf("path not trimmed: %q", rule.Path)
+	if rule.Reading != "environment.depth.belowTransducer" {
+		t.Fatalf("reading not trimmed: %q", rule.Reading)
 	}
 	if rule.Label != "Shallow" {
 		t.Fatalf("label not trimmed: %q", rule.Label)
@@ -663,7 +689,7 @@ func TestSeedAnomalyRules_FrozenNeedsAtLeastOneEngine(t *testing.T) {
 	withTempAlarmRules(t)
 
 	if err := seedAnomalyRules(vesselView{
-		Engines: []vesselEngineSetting{{Instance: "port", Name: "Port"}},
+		Engines: []vesselEngineSetting{testEngine(t, "port", "Port")},
 	}); err != nil {
 		t.Fatalf("seeding failed: %v", err)
 	}
@@ -730,8 +756,8 @@ func TestSeedAnomalyRules_EngineResidualRulesKeepFixedIDs(t *testing.T) {
 	withTempAlarmRules(t)
 
 	vessel := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port"},
-		{Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port"),
+		testEngine(t, "starboard", "Starboard"),
 	}}
 	if err := seedAnomalyRules(vessel); err != nil {
 		t.Fatalf("seeding failed: %v", err)
@@ -753,8 +779,8 @@ func TestSeedAnomalyRules_TwoEnginesSeedOnlyTheFirstEnginesResiduals(t *testing.
 	withTempAlarmRules(t)
 
 	vessel := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port"},
-		{Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port"),
+		testEngine(t, "starboard", "Starboard"),
 	}}
 	if err := seedAnomalyRules(vessel); err != nil {
 		t.Fatalf("seeding failed: %v", err)
@@ -786,9 +812,9 @@ func TestSeedAnomalyRules_ThreeEnginesSeedEveryEnginesResiduals(t *testing.T) {
 	withTempAlarmRules(t)
 
 	vessel := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port"},
-		{Instance: "center", Name: "Center"},
-		{Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port"),
+		testEngine(t, "center", "Center"),
+		testEngine(t, "starboard", "Starboard"),
 	}}
 	if err := seedAnomalyRules(vessel); err != nil {
 		t.Fatalf("seeding failed: %v", err)
@@ -812,7 +838,7 @@ func TestSeedAnomalyRules_ThreeEnginesSeedEveryEnginesResiduals(t *testing.T) {
 func TestSeedAnomalyRules_RunsRepeatedlyWithoutDuplicating(t *testing.T) {
 	withTempAlarmRules(t)
 	vessel := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port"}, {Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port"), testEngine(t, "starboard", "Starboard"),
 	}}
 
 	if err := seedAnomalyRules(vessel); err != nil {
@@ -840,7 +866,7 @@ func TestSeedAnomalyRules_RunsRepeatedlyWithoutDuplicating(t *testing.T) {
 func TestSeedAnomalyRules_RenamingAnEngineDoesNotReseedOrOrphanItsRules(t *testing.T) {
 	withTempAlarmRules(t)
 	vessel := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port"}, {Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port"), testEngine(t, "starboard", "Starboard"),
 	}}
 	if err := seedAnomalyRules(vessel); err != nil {
 		t.Fatalf("first seed: %v", err)
@@ -848,7 +874,7 @@ func TestSeedAnomalyRules_RenamingAnEngineDoesNotReseedOrOrphanItsRules(t *testi
 	first := len(listAlarmRules())
 
 	renamed := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port Main"}, {Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port Main"), testEngine(t, "starboard", "Starboard"),
 	}}
 	if err := seedAnomalyRules(renamed); err != nil {
 		t.Fatalf("seed after rename: %v", err)
@@ -869,14 +895,14 @@ func TestSeedAnomalyRules_AddingAnEngineLaterSeedsItsOwnRules(t *testing.T) {
 
 	// Start with a single engine: only the frozen rule, no residual pair
 	// yet (needs >= 2).
-	if err := seedAnomalyRules(vesselView{Engines: []vesselEngineSetting{{Instance: "port", Name: "Port"}}}); err != nil {
+	if err := seedAnomalyRules(vesselView{Engines: []vesselEngineSetting{testEngine(t, "port", "Port")}}); err != nil {
 		t.Fatalf("first seed: %v", err)
 	}
 	beforeSecondEngine := len(listAlarmRules())
 
 	// The operator adds starboard and saves again.
 	vessel := vesselView{Engines: []vesselEngineSetting{
-		{Instance: "port", Name: "Port"}, {Instance: "starboard", Name: "Starboard"},
+		testEngine(t, "port", "Port"), testEngine(t, "starboard", "Starboard"),
 	}}
 	if err := seedAnomalyRules(vessel); err != nil {
 		t.Fatalf("second seed: %v", err)
@@ -922,8 +948,8 @@ func TestSeedAnomalySet_ResumesAfterAPartialFailure(t *testing.T) {
 	withTempAlarmRules(t)
 
 	rules := []alarmRule{
-		{ID: "test:seed-a", Label: "Seed A", Enabled: true, Path: "helmcentral.test.a", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
-		{ID: "test:seed-b", Label: "Seed B", Enabled: true, Path: "helmcentral.test.b", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
+		{ID: "test:seed-a", Label: "Seed A", Enabled: true, ItemID: alarmVesselItemID, Reading: "helmcentral.test.a", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
+		{ID: "test:seed-b", Label: "Seed B", Enabled: true, ItemID: alarmVesselItemID, Reading: "helmcentral.test.b", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
 	}
 
 	// Simulate the first attempt getting partway through the set before
@@ -960,16 +986,63 @@ func TestSeedAnomalySet_RefusesAGenuineIDConflict(t *testing.T) {
 
 	if _, err := insertFixedIDAlarmRuleForTest(t, alarmRule{
 		ID: "test:seed-conflict", Label: "Something else entirely", Enabled: true,
-		Path: "helmcentral.unrelated.path", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn,
+		ItemID: alarmVesselItemID, Reading: "helmcentral.unrelated.path", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn,
 	}); err != nil {
 		t.Fatalf("seeding the pre-existing conflicting rule: %v", err)
 	}
 
 	rules := []alarmRule{
-		{ID: "test:seed-conflict", Label: "Seed Conflict", Enabled: true, Path: "helmcentral.test.conflict", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
+		{ID: "test:seed-conflict", Label: "Seed Conflict", Enabled: true, ItemID: alarmVesselItemID, Reading: "helmcentral.test.conflict", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
 	}
 	if err := seedAnomalySet("test-marker-conflict", rules); err == nil {
 		t.Fatalf("expected a genuine id conflict (different path under the same id) to stay a fatal error")
+	}
+}
+
+// An old seed on the Vessel is the same check as the item seed only when its
+// path lies under that item's own source; the same id on another path is a
+// collision.
+func TestSeedAnomalySet_AVesselRuleOnAnotherSourceIsAnIDConflict(t *testing.T) {
+	holdersTest(t)
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidateSourceItems()
+	if _, err := insertFixedIDAlarmRuleForTest(t, alarmRule{
+		ID: "test:seed-collision", Label: "Other engine", Enabled: true,
+		ItemID: alarmVesselItemID, Reading: derivedPathPrefix + "anomaly.engines.1.oilPressureResidual", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seed := []alarmRule{{
+		ID: "test:seed-collision", Label: "Port engine", Enabled: true,
+		ItemID: engine.ID, SourceGroup: "engine", Reading: "anomaly.oilPressureResidual", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn,
+	}}
+	if err := seedAnomalySet("test-marker-collision", seed); err == nil {
+		t.Fatal("the same id on another engine's path is a genuine conflict")
+	}
+}
+
+func TestSeedAnomalySet_AVesselRuleOnTheItemsOwnSourceIsTheSameCheck(t *testing.T) {
+	holdersTest(t)
+	engine, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Port engine", SignalKSource: "propulsion.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidateSourceItems()
+	if _, err := insertFixedIDAlarmRuleForTest(t, alarmRule{
+		ID: "test:seed-same", Label: "Port engine", Enabled: true,
+		ItemID: alarmVesselItemID, Reading: derivedPathPrefix + "anomaly.engines.0.oilPressureResidual", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seed := []alarmRule{{
+		ID: "test:seed-same", Label: "Port engine", Enabled: true,
+		ItemID: engine.ID, SourceGroup: "engine", Reading: "anomaly.oilPressureResidual", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn,
+	}}
+	if err := seedAnomalySet("test-marker-same", seed); err != nil {
+		t.Fatalf("the earlier seed of the same check is skipped, not refused: %v", err)
 	}
 }
 
@@ -986,7 +1059,7 @@ func TestSeedAnomalySet_ConcurrentCallsRecordTheMarkerOnce(t *testing.T) {
 	withTempAlarmRules(t)
 
 	rules := []alarmRule{
-		{ID: "test:seed-concurrent", Label: "Seed Concurrent", Enabled: true, Path: "helmcentral.test.concurrent", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
+		{ID: "test:seed-concurrent", Label: "Seed Concurrent", Enabled: true, ItemID: alarmVesselItemID, Reading: "helmcentral.test.concurrent", Op: alarmOpAbove, Value: 1, DwellSeconds: 10, State: alarmStateWarn},
 	}
 
 	const n = 50
@@ -1012,5 +1085,157 @@ func TestSeedAnomalySet_ConcurrentCallsRecordTheMarkerOnce(t *testing.T) {
 	alarmRulesMu.RUnlock()
 	if count != 1 {
 		t.Fatalf("expected the marker recorded exactly once, got %d (alarmRulesSeededSets=%+v)", count, alarmRulesSeededSets)
+	}
+}
+
+func alarmRuleBody(t *testing.T, method, id, body string) (int, string) {
+	t.Helper()
+	target := "/api/alarm-rules"
+	if id != "" {
+		target += "/" + id
+	}
+	c, rec := newDocumentEchoContext(method, target, body, id)
+	var err error
+	if method == http.MethodPost {
+		err = createAlarmRuleHandler(c)
+	} else {
+		err = updateAlarmRuleHandler(c)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec.Code, rec.Body.String()
+}
+
+func TestTheAlarmRuleAPIRefusesAPathAndAPathRole(t *testing.T) {
+	holdersTest(t)
+	base := `"label":"x","op":"below","value":1,"state":"warn","enabled":true`
+	for name, extra := range map[string]string{
+		"path":      `"path":"environment.depth.belowTransducer","item_id":"vessel","reading":"environment.depth.belowTransducer"`,
+		"path_role": `"path_role":"house_bank_soc","role":"house_bank","reading":"capacity.stateOfCharge"`,
+	} {
+		code, body := alarmRuleBody(t, http.MethodPost, "", "{"+base+","+extra+"}")
+		if code != http.StatusBadRequest || !strings.Contains(body, name) {
+			t.Errorf("%s: got %d %s", name, code, body)
+		}
+	}
+	// A rule that is read back and edited has its derived path stripped by the form; one that still carries it is refused on update too.
+	rule := vesselRuleOn(t, "environment.depth.belowTransducer")
+	code, body := alarmRuleBody(t, http.MethodPut, rule.ID, `{`+base+`,"item_id":"vessel","reading":"environment.depth.belowTransducer","path":"x"}`)
+	if code != http.StatusBadRequest {
+		t.Errorf("update with a path: got %d %s", code, body)
+	}
+}
+
+func TestTheAlarmRuleAPIReturnsTheResolvedPathAndTheItemName(t *testing.T) {
+	holdersTest(t)
+	tank := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
+	code, body := alarmRuleBody(t, http.MethodPost, "", `{"label":"Fuel low","op":"below","value":0.2,"state":"warn","enabled":true,"item_id":"`+tank+`","reading":"currentLevel"}`)
+	if code != http.StatusCreated || !strings.Contains(body, `"path":"tanks.fuel.2.currentLevel"`) || !strings.Contains(body, `"item_name":"Fuel starboard"`) {
+		t.Fatalf("got %d %s", code, body)
+	}
+	c, rec := newDocumentEchoContext(http.MethodGet, "/api/alarm-rules", "", "")
+	if err := listAlarmRulesHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rec.Body.String(), `"path":"tanks.fuel.2.currentLevel"`) {
+		t.Fatalf("the list should carry the derived path: %s", rec.Body.String())
+	}
+}
+
+func TestTheListMarksARuleStoredBeforeRulesFollowedItems(t *testing.T) {
+	holdersTest(t)
+	rule := vesselRuleOn(t, "tanks.fuel.2.currentLevel")
+	// The item is made behind the rule's back, so the Vessel still holds it.
+	if _, err := globalDocumentStore.db.Exec(`INSERT INTO equipment (id, name, signalk_source, category, system, status, created_at, updated_at) VALUES ('t1','Fuel starboard','tanks.fuel.2','general','fuel','deployed',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	invalidateSourceItems()
+	c, rec := newDocumentEchoContext(http.MethodGet, "/api/alarm-rules", "", "")
+	if err := listAlarmRulesHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Rules []struct {
+			ID        string `json:"id"`
+			NeedsItem bool   `json:"needs_item"`
+		} `json:"rules"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range out.Rules {
+		if r.ID == rule.ID {
+			found = true
+			if !r.NeedsItem {
+				t.Fatalf("a Vessel rule on an item's path needs its item chosen: %s", rec.Body.String())
+			}
+		} else if r.NeedsItem {
+			t.Fatalf("only the old rule needs choosing again: %s", rec.Body.String())
+		}
+	}
+	if !found {
+		t.Fatalf("the rule is missing from the list: %s", rec.Body.String())
+	}
+}
+
+func TestARoleRuleNeedsAKnownRoleAndNoItem(t *testing.T) {
+	holdersTest(t)
+	for name, mutate := range map[string]func(*alarmRule){
+		"unknown role":  func(r *alarmRule) { r.Role = "bogus" },
+		"role and item": func(r *alarmRule) { r.Role, r.ItemID = "house_bank", "t1" },
+		"nothing":       func(r *alarmRule) { r.ItemID, r.Role = "", "" },
+		"vessel group":  func(r *alarmRule) { r.SourceGroup = "tank" },
+	} {
+		r := validRule()
+		mutate(&r)
+		if err := validateAlarmRule(&r); err == nil {
+			t.Errorf("%s: expected a validation error", name)
+		}
+	}
+}
+
+func TestTheHoldersListHasTheVesselItemsAndRoles(t *testing.T) {
+	holdersTest(t)
+	newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
+	if _, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Unmapped"}); err != nil {
+		t.Fatal(err)
+	}
+	c, rec := newDocumentEchoContext(http.MethodGet, "/api/alarm-rules/holders", "", "")
+	if err := alarmRuleHoldersHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"vessel":{"id":"vessel"`) || !strings.Contains(body, `"Fuel starboard"`) || strings.Contains(body, "Unmapped") || !strings.Contains(body, `"role":"house_bank"`) {
+		t.Fatalf("got %s", body)
+	}
+}
+
+// The engine checks Helmcentral raises on each engine are readings of that
+// engine's item, so a swap moves them with it (decision 3 of the plan).
+func TestTheAnomalyEngineRulesFollowAnEngineThroughASwap(t *testing.T) {
+	holdersTest(t)
+	port, starboard := testEngine(t, "port", "Port"), testEngine(t, "starboard", "Starboard")
+	if err := seedAnomalyRules(vesselView{Engines: []vesselEngineSetting{port, starboard}}); err != nil {
+		t.Fatal(err)
+	}
+	id := "helmcentral:anomaly-coolant-temperature-port-high"
+	rule, ok := getAlarmRule(id)
+	if !ok || rule.ItemID != port.EquipmentID || rule.SourceGroup != string(sourceEngine) || rule.Reading != "anomaly.temperatureResidual" {
+		t.Fatalf("the check should be a reading of the port engine item: %+v", rule)
+	}
+	if want := anomalyEngineResidualPath("port", "temperature"); rule.Path != want {
+		t.Fatalf("path %q, want %q", rule.Path, want)
+	}
+
+	item, _ := globalDocumentStore.GetEquipment(port.EquipmentID)
+	item.SignalKSource = "propulsion.starboard"
+	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(port.EquipmentID, item, starboard.EquipmentID, "swap"); err != nil {
+		t.Fatal(err)
+	}
+	rule = mustGetRule(t, id)
+	if want := anomalyEngineResidualPath("starboard", "temperature"); rule.ItemID != port.EquipmentID || rule.Path != want {
+		t.Fatalf("after the swap the port engine's check reads %q (want %q): %+v", rule.Path, want, rule)
 	}
 }

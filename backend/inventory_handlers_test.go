@@ -2113,3 +2113,33 @@ func TestUploadDeckPlanHandler_RejectsNonImageAndUnknownDeck(t *testing.T) {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }
+
+// A delete over HTTP releases the item's rules and reloads the copy the alarm
+// engine reads, with no help from the test.
+func TestDeleteEquipmentHandler_ReloadsTheAlarmRuleCache(t *testing.T) {
+	withTestDocumentStore(t)
+	withTempAlarmRules(t)
+	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
+	item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Fuel starboard", SignalKSource: "tanks.fuel.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := validRule()
+	r.ItemID, r.Reading, r.Path = item.ID, "currentLevel", ""
+	rule, err := createAlarmRule(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, rec := newDocumentEchoContext(http.MethodDelete, "/api/inventory/equipment/"+item.ID, "", item.ID)
+	if err := deleteEquipmentHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+	got, ok := getAlarmRule(rule.ID)
+	if !ok || got.ItemID != alarmVesselItemID || got.Path != "tanks.fuel.2.currentLevel" {
+		t.Fatalf("the engine's copy should hold the released rule on the Vessel: %+v ok=%v", got, ok)
+	}
+}

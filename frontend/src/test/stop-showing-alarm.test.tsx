@@ -12,6 +12,7 @@ vi.mock('@/hooks/use-ignored-alarms', () => ({
 vi.mock('@/hooks/use-alarm-rules', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-alarm-rules')>()),
   useAlarmLog: () => ({ entries: [], refresh: vi.fn().mockResolvedValue(undefined) }),
+  useAlarmRuleHolders: () => ({ vessel: { id: 'vessel', name: 'Vessel' }, items: [], roles: [] }),
 }))
 
 function alarm(overrides: Partial<ActiveAlarm> = {}): ActiveAlarm {

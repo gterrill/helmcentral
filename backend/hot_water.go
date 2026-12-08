@@ -1497,6 +1497,11 @@ func putHotWaterSetupHandler(c echo.Context) error {
 	var created *equipmentItem
 	if newSource != "" {
 		item, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: heaterItemName, System: "electrical", SignalKSource: newSource})
+		if errors.Is(err, errAlarmRulesNotReloaded) {
+			// The item is saved; only the engine's copy of the rules is stale.
+			log.Printf("hot water: %v", err)
+			err = nil
+		}
 		if err != nil {
 			if isEquipmentSourceTaken(err) || errors.Is(err, errEquipmentSourceInvalid) {
 				return c.JSON(http.StatusConflict, map[string]string{"field": "hot_water_heater_source", "error": "That switch can't be used for the heater any more: " + err.Error()})
@@ -1513,7 +1518,7 @@ func putHotWaterSetupHandler(c echo.Context) error {
 		if created == nil {
 			return
 		}
-		if _, err := globalDocumentStore.DeleteEquipment(created.ID, false); err != nil {
+		if _, err := globalDocumentStore.DeleteEquipment(created.ID, false); err != nil && !errors.Is(err, errAlarmRulesNotReloaded) {
 			log.Printf("hot water: could not remove the heater item made for this save: %v", err)
 		}
 		invalidateSourceItems()

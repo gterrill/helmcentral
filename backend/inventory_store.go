@@ -1086,7 +1086,7 @@ func (s *documentStore) CreateEquipment(item equipmentItem) (created equipmentIt
 		created, err = createEquipmentTx(tx, now, item)
 		return err
 	})
-	return created, err
+	return created, s.reloadRulesAfterEquipmentWrite(err)
 }
 
 // createEquipmentTx is CreateEquipment inside an open transaction, so a
@@ -1146,6 +1146,12 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("create equipment: %w", err)
 	}
+	// A new item claims the Vessel's rules on its source (ADR 0314).
+	if item.SignalKSource != "" {
+		if err := claimVesselRulesTx(tx, now, id, item.SignalKSource); err != nil {
+			return equipmentItem{}, err
+		}
+	}
 
 	return equipmentByID(tx, id)
 }
@@ -1164,7 +1170,7 @@ func (s *documentStore) UpdateEquipment(id string, item equipmentItem) (updated 
 		updated, err = updateEquipmentTx(tx, now, id, item)
 		return err
 	})
-	return updated, err
+	return updated, s.reloadRulesAfterEquipmentWrite(err)
 }
 
 func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem) (equipmentItem, error) {
@@ -1202,6 +1208,10 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 		return equipmentItem{}, err
 	}
 	item.Category = deriveEquipmentCategory(item.SignalKSource)
+	var oldSource string
+	if err := tx.QueryRow(`SELECT signalk_source FROM equipment WHERE id = ?`, id).Scan(&oldSource); err != nil {
+		return equipmentItem{}, fmt.Errorf("update equipment: read source: %w", err)
+	}
 
 	resolvedZoneID, err := validateEquipmentLocation(tx, item.ZoneID, item.BinID)
 	if err != nil {
@@ -1229,6 +1239,21 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 		id,
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: %w", err)
+	}
+	// Rules follow the item to another source in the same group; a different
+	// group hands them back to the Vessel. Either way the item claims the
+	// Vessel's rules on the source it now holds (ADR 0314).
+	oldGroup, _, _ := parseSource(oldSource)
+	newGroup, _, _ := parseSource(item.SignalKSource)
+	if oldSource != "" && oldGroup != newGroup {
+		if err := releaseItemRulesTx(tx, now, id, oldSource, false); err != nil {
+			return equipmentItem{}, err
+		}
+	}
+	if item.SignalKSource != "" {
+		if err := claimVesselRulesTx(tx, now, id, item.SignalKSource); err != nil {
+			return equipmentItem{}, err
+		}
 	}
 
 	return equipmentByID(tx, id)
@@ -1268,7 +1293,7 @@ func (s *documentStore) DeleteEquipment(id string, deletePhotos bool) (deletedPh
 		deletedPhotoSHAs, err = deleteEquipmentTx(tx, id, deletePhotos)
 		return err
 	})
-	return deletedPhotoSHAs, err
+	return deletedPhotoSHAs, s.reloadRulesAfterEquipmentWrite(err)
 }
 
 func deleteEquipmentTx(tx *sql.Tx, id string, deletePhotos bool) (deletedPhotoSHAs []string, err error) {
@@ -1288,6 +1313,15 @@ func deleteEquipmentTx(tx *sql.Tx, id string, deletePhotos bool) (deletedPhotoSH
 		}
 	}
 
+	// Its rules go back to the Vessel; those with no source left are deleted
+	// (the dependants list named them first).
+	var source string
+	if err := tx.QueryRow(`SELECT signalk_source FROM equipment WHERE id = ?`, id).Scan(&source); err != nil {
+		return nil, fmt.Errorf("delete equipment: read source: %w", err)
+	}
+	if err := releaseItemRulesTx(tx, time.Now().UTC(), id, source, true); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(`DELETE FROM equipment WHERE id = ?`, id); err != nil {
 		return nil, fmt.Errorf("delete equipment: %w", err)
 	}
@@ -1909,4 +1943,19 @@ func (s *documentStore) DocumentDeletableAsOrphanPhoto(documentID string) (bool,
 		AND `+documentDeletableAsOrphanPhotoClause+`
 		AND `+documentHasNoEquipmentPhotoLinkClause+`
 		AND `+documentHasNoMaintenanceLogPhotoLinkClause, documentID)
+}
+
+// reloadRulesAfterEquipmentWrite reloads the alarm engine's copy of the rules
+// once an equipment write has committed, because the write may have claimed,
+// released or deleted rules. A failed write is returned as it is; a committed
+// write whose reload failed says so (errAlarmRulesNotReloaded).
+func (s *documentStore) reloadRulesAfterEquipmentWrite(writeErr error) error {
+	invalidateSourceItems()
+	if writeErr != nil {
+		return writeErr
+	}
+	if err := refreshAlarmRules(s); err != nil {
+		return fmt.Errorf("%w (%v)", errAlarmRulesNotReloaded, err)
+	}
+	return nil
 }

@@ -93,13 +93,15 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 	if err != nil {
 		return out, err
 	}
+	var roleFields []string
 	for _, spec := range roleSpecs {
 		if *spec.get(&roles) == id {
 			out.Roles = append(out.Roles, dependantRole{Role: spec.field, Label: spec.title})
+			roleFields = append(roleFields, spec.field)
 		}
 	}
 
-	out.AlarmRules = collectDependantRules(source, roles.HouseBank == id)
+	out.AlarmRules = collectDependantRules(id, source, roleFields)
 
 	if source != "" {
 		for _, f := range dependantFeatures {
@@ -174,10 +176,12 @@ func titleIfOwner(owner bool, name string) string {
 	return ""
 }
 
-// collectDependantRules lists the alarm rules that follow the item: rules bound
-// to the house bank role when the item is the bank, then every rule, saved or
-// raised from a gauge zone, whose path sits under the item's source.
-func collectDependantRules(source string, isHouseBank bool) []dependantAlarmRule {
+// collectDependantRules lists the alarm rules that follow the item: every rule
+// stored on it, rules that follow a role the item holds, and the ones raised
+// from a tank's levels or an item's profile zones, which carry the item id. A
+// plain gauge's zones carry no item and are found by the prefix of the path
+// under the item's source (ADR 0314: they move to item and reading later).
+func collectDependantRules(id, source string, roleFields []string) []dependantAlarmRule {
 	rules := []dependantAlarmRule{}
 	seen := map[string]bool{}
 	add := func(r alarmRule, kind string) {
@@ -190,17 +194,30 @@ func collectDependantRules(source string, isHouseBank bool) []dependantAlarmRule
 	underSource := func(r alarmRule) bool {
 		return source != "" && (r.Path == source || strings.HasPrefix(r.Path, source+"."))
 	}
+	holdsRole := map[string]bool{}
+	for _, f := range roleFields {
+		holdsRole[f] = true
+	}
 	for _, r := range listAlarmRules() {
 		switch {
-		case isHouseBank && r.PathRole == alarmPathRoleHouseBankSoC:
-			add(r, dependantRuleStateOfCharge)
-		case underSource(r):
+		case r.Role != "" && holdsRole[r.Role]:
+			if r.Reading == alarmStateOfChargeReading {
+				add(r, dependantRuleStateOfCharge)
+			} else {
+				add(r, dependantRuleOther)
+			}
+		case r.ItemID == id:
 			add(r, dependantRuleOther)
 		}
 	}
 	for _, r := range zoneDerivedAlarmRules() {
-		if underSource(r) {
+		if r.ItemID == id || (r.ItemID == "" && underSource(r)) {
 			add(r, dependantRuleZone)
+		}
+	}
+	for _, r := range tankDerivedAlarmRules() {
+		if r.ItemID == id {
+			add(r, dependantRuleOther)
 		}
 	}
 	return rules

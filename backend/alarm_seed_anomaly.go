@@ -140,17 +140,19 @@ var anomalyResidualSeeds = []struct {
 // rule ID's own slug, follow instance so a later rename of the engine's
 // display name neither moves the path out from under these rules nor
 // produces a fresh set of IDs for the same physical engine.
-func anomalyEngineSeedRules(instance, displayName string) []alarmRule {
+func anomalyEngineSeedRules(itemID, instance, displayName string) []alarmRule {
 	rules := make([]alarmRule, 0, len(anomalyResidualSeeds)*2)
 	slug := strings.ToLower(strings.TrimSpace(instance))
 	for _, seed := range anomalyResidualSeeds {
-		path := anomalyEngineResidualPath(instance, seed.Suffix)
+		reading := alarmReadingAnomaly + seed.Suffix + "Residual"
 		rules = append(rules,
 			alarmRule{
 				ID:           fmt.Sprintf("helmcentral:anomaly-%s-%s-high", seed.IDSuffix, slug),
 				Label:        fmt.Sprintf("%s %s", displayName, seed.HighLabel),
 				Enabled:      false,
-				Path:         path,
+				ItemID:       itemID,
+				SourceGroup:  string(sourceEngine),
+				Reading:      reading,
 				Op:           alarmOpAbove,
 				Value:        seed.ThresholdSI,
 				DwellSeconds: 60,
@@ -160,7 +162,9 @@ func anomalyEngineSeedRules(instance, displayName string) []alarmRule {
 				ID:           fmt.Sprintf("helmcentral:anomaly-%s-%s-low", seed.IDSuffix, slug),
 				Label:        fmt.Sprintf("%s %s", displayName, seed.LowLabel),
 				Enabled:      false,
-				Path:         path,
+				ItemID:       itemID,
+				SourceGroup:  string(sourceEngine),
+				Reading:      reading,
 				Op:           alarmOpBelow,
 				Value:        -seed.ThresholdSI,
 				DwellSeconds: 60,
@@ -254,7 +258,7 @@ func seedAnomalyRules(vessel vesselView) error {
 		if name == "" {
 			name = e.Instance
 		}
-		if err := seedAnomalySet(anomalyEngineSeedMarker(e.Instance), anomalyEngineSeedRules(e.Instance, name)); err != nil {
+		if err := seedAnomalySet(anomalyEngineSeedMarker(e.Instance), anomalyEngineSeedRules(e.EquipmentID, e.Instance, name)); err != nil {
 			return err
 		}
 	}

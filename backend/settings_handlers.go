@@ -483,8 +483,7 @@ func updateSettingsHandler(c echo.Context) error {
 		normalInputsChanged()
 	}
 
-	// A house bank may have just been chosen or changed: move the alarm rules
-	// that follow it, then seed whichever anomaly-v1 sub-sets that unlocks. A
+	// A house bank may have just been chosen or changed: seed whichever anomaly-v1 sub-sets that unlocks. A
 	// failure is logged, not returned: the save itself succeeded, every
 	// sub-set's marker makes seeding idempotent, and main.go retries it at the
 	// next start.
@@ -494,9 +493,6 @@ func updateSettingsHandler(c echo.Context) error {
 		if err != nil {
 			log.Printf("could not load the vessel after a settings save: %v", err)
 		} else {
-			if err := syncRoleBoundRules(vessel); err != nil {
-				log.Printf("could not move the house bank alarm rules after a settings save: %v", err)
-			}
 			if err := seedAnomalyRules(vessel); err != nil {
 				log.Printf("could not seed the anomaly alarm rules after a settings save: %v", err)
 			}

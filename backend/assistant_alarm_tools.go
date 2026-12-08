@@ -38,7 +38,7 @@ type assistantListAlarmRulesResult struct {
 }
 
 func alarmRuleListEntry(r alarmRule, derived bool) assistantAlarmRuleEntry {
-	d, _ := alarmDisplayFor(r.Path, r.PathRole)
+	d, _ := alarmDisplayFor(r.Path, r.unitRole())
 	e := assistantAlarmRuleEntry{
 		ID: r.ID, Label: r.Label, Path: r.Path, Op: r.Op, Value: d.toShown(r.Value), DisplayUnit: d.label,
 		State: r.State, DwellSecs: r.DwellSeconds, StaleSecs: r.StaleAfterSeconds, Enabled: r.Enabled, Origin: "own",
@@ -78,6 +78,10 @@ func (d assistantToolDeps) executeListAlarmRules(ctx context.Context, _ json.Raw
 	if err := d.documents().Read(lockMateListAlarmRules, func(q sqlQueryer) error {
 		var err error
 		stored, err = listAlarmRulesQ(q)
+		if err != nil {
+			return err
+		}
+		stored, err = resolveAlarmRulePathsQ(q, stored)
 		return err
 	}); err != nil {
 		return "", fmt.Errorf("list_alarm_rules: %w", err)

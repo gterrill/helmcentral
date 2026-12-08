@@ -238,7 +238,7 @@ func TestChangingTheHouseBankMovesRulesThatFollowIt(t *testing.T) {
 	if code, body := postSettings(t, settingsPath, func(p *settingsPayload) { p.Roles = &vesselRoles{HouseBank: bankA} }); code != http.StatusOK {
 		t.Fatalf("got %d %v", code, body)
 	}
-	rule, err := createAlarmRule(alarmRule{Label: "House low", PathRole: alarmPathRoleHouseBankSoC, Op: "below", Value: 0.2, State: "warn", Enabled: true})
+	rule, err := createAlarmRule(alarmRule{Label: "House low", Role: "house_bank", Reading: alarmStateOfChargeReading, Op: "below", Value: 0.2, State: "warn", Enabled: true})
 	if err != nil {
 		t.Fatalf("createAlarmRule: %v", err)
 	}
@@ -281,11 +281,11 @@ func TestRoleRuleNeedsAHouseBank(t *testing.T) {
 	t.Setenv("SETTINGS_FILE", settingsPath)
 	withTempAlarmRules(t)
 
-	_, err := createAlarmRule(alarmRule{Label: "House low", PathRole: alarmPathRoleHouseBankSoC, Op: "below", Value: 0.2, State: "warn", Enabled: true})
+	_, err := createAlarmRule(alarmRule{Label: "House low", Role: "house_bank", Reading: alarmStateOfChargeReading, Op: "below", Value: 0.2, State: "warn", Enabled: true})
 	if err == nil || !strings.Contains(err.Error(), "house bank") {
 		t.Fatalf("a rule that follows the house bank needs one chosen first, got %v", err)
 	}
-	if _, err := createAlarmRule(alarmRule{Label: "x", PathRole: "bogus", Op: "below", Value: 1, State: "warn", Enabled: true}); err == nil {
+	if _, err := createAlarmRule(alarmRule{Label: "x", Role: "bogus", Reading: "x", Op: "below", Value: 1, State: "warn", Enabled: true}); err == nil {
 		t.Fatalf("an unknown role must be refused")
 	}
 }

@@ -321,6 +321,10 @@ func mcpWriteAlarmRules(b *strings.Builder, d assistantToolDeps) {
 	if err := store.Read(lockMCPAlarmRules, func(q sqlQueryer) error {
 		var err error
 		stored, err = listAlarmRulesQ(q)
+		if err != nil {
+			return err
+		}
+		stored, err = resolveAlarmRulePathsQ(q, stored)
 		return err
 	}); err != nil {
 		fmt.Fprintf(b, "Not available: the alarm rules could not be read (%v).\n\n", err)

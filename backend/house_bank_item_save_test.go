@@ -23,7 +23,7 @@ func houseBankRuleFixture(t *testing.T) (bankID string, rule alarmRule) {
 	if code, body := postSettings(t, settingsPath, func(p *settingsPayload) { p.Roles = &vesselRoles{HouseBank: bank.ID} }); code != http.StatusOK {
 		t.Fatalf("got %d %v", code, body)
 	}
-	rule, err = createAlarmRule(alarmRule{Label: "House low", PathRole: alarmPathRoleHouseBankSoC, Op: "below", Value: 0.2, State: "warn", Enabled: true})
+	rule, err = createAlarmRule(alarmRule{Label: "House low", Role: "house_bank", Reading: alarmStateOfChargeReading, Op: "below", Value: 0.2, State: "warn", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,10 +104,10 @@ func TestARoleRuleCanBeEditedAndDisabledWhileTheHouseBankIsUnset(t *testing.T) {
 		t.Fatalf("editing an existing role rule with no bank must work: %v", err)
 	}
 
-	if _, err := createAlarmRule(alarmRule{Label: "Another", PathRole: alarmPathRoleHouseBankSoC, Op: "below", Value: 0.2, State: "warn", Enabled: true}); err == nil || !strings.Contains(err.Error(), "house bank") {
+	if _, err := createAlarmRule(alarmRule{Label: "Another", Role: "house_bank", Reading: alarmStateOfChargeReading, Op: "below", Value: 0.2, State: "warn", Enabled: true}); err == nil || !strings.Contains(err.Error(), "house bank") {
 		t.Fatalf("a new enabled rule still needs a bank, got %v", err)
 	}
-	if _, err := createAlarmRule(alarmRule{Label: "Parked", PathRole: alarmPathRoleHouseBankSoC, Op: "below", Value: 0.2, State: "warn", Enabled: false}); err != nil {
+	if _, err := createAlarmRule(alarmRule{Label: "Parked", Role: "house_bank", Reading: alarmStateOfChargeReading, Op: "below", Value: 0.2, State: "warn", Enabled: false}); err != nil {
 		t.Fatalf("a new disabled rule can wait for a bank: %v", err)
 	}
 }
@@ -115,7 +115,7 @@ func TestARoleRuleCanBeEditedAndDisabledWhileTheHouseBankIsUnset(t *testing.T) {
 // A rule with no path does not evaluate, so a stale op cannot fire on nothing.
 func TestARuleWithNoPathDoesNotEvaluate(t *testing.T) {
 	engine := newAlarmEngine()
-	rule := alarmRule{ID: "r1", Enabled: true, PathRole: alarmPathRoleHouseBankSoC, Label: "House low", Op: alarmOpStale, StaleAfterSeconds: 1, State: alarmStateWarn}
+	rule := alarmRule{ID: "r1", Enabled: true, Role: "house_bank", Reading: alarmStateOfChargeReading, Label: "House low", Op: alarmOpStale, StaleAfterSeconds: 1, State: alarmStateWarn}
 	read := func(string) alarmSample { return alarmSample{} }
 	now := time.Now()
 	engine.evaluate([]alarmRule{rule}, read, now)

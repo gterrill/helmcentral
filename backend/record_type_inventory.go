@@ -108,10 +108,18 @@ func equipmentRecordType() *recordType {
 		Describe: describeEquipment,
 		Href:     func(r recordSnapshot) string { return "/inventory/equipment/" + r.ID },
 		AfterCommit: func(res changeOpResult) error {
-			if res.Type == recordTypeEquipment && res.Action == changeUpdate {
+			if res.Type != recordTypeEquipment {
+				return nil
+			}
+			// An item written here may have claimed, released or deleted alarm
+			// rules, so the engine's copy is reloaded after every kind of write.
+			if res.Action == changeUpdate {
 				reseedAnomalyRulesAfterItemSave(res.ID)
 			}
-			return nil
+			if globalDocumentStore == nil {
+				return nil
+			}
+			return globalDocumentStore.reloadRulesAfterEquipmentWrite(nil)
 		},
 	}
 }
@@ -275,7 +283,20 @@ func equipmentDeleteEffects(q sqlQueryer, before recordSnapshot) ([]string, erro
 	if err != nil {
 		return nil, fmt.Errorf("count document links: %w", err)
 	}
+	alarms, err := count(`SELECT COUNT(*) FROM alarm_rules WHERE item_id = ?`)
+	if err != nil {
+		return nil, fmt.Errorf("count alarm rules: %w", err)
+	}
 	var out []string
+	if alarms > 0 {
+		// Deleting the item gives its alarms back to the vessel when it has a
+		// source to name them by, and removes them when it has none.
+		if strings.TrimSpace(stringOf(before.Fields["signalk_source"])) != "" {
+			out = append(out, fmt.Sprintf("returns its %s to the vessel", plural(alarms, "alarm", "alarms")))
+		} else {
+			out = append(out, fmt.Sprintf("removes its %s", plural(alarms, "alarm", "alarms")))
+		}
+	}
 	if rules > 0 {
 		out = append(out, fmt.Sprintf("removes its %s", plural(rules, "maintenance rule", "maintenance rules")))
 	}

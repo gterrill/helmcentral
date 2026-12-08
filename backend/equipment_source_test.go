@@ -406,3 +406,57 @@ func TestTanksWithinACategoryAreOrderedByLabel(t *testing.T) {
 		}
 	}
 }
+
+func tankRule(t *testing.T, itemID string) alarmRule {
+	t.Helper()
+	r := validRule()
+	r.ItemID, r.Reading, r.Path = itemID, "currentLevel", ""
+	created, err := createAlarmRule(r)
+	if err != nil {
+		t.Fatalf("rule on %s: %v", itemID, err)
+	}
+	return created
+}
+
+// A swap changes no rules: each stays on the physical tank it was written for
+// and now reads that tank's new source (ADR 0220, ADR 0314).
+func TestSwappingSourcesKeepsEachStoredRuleOnItsTank(t *testing.T) {
+	tankTest(t)
+	withTempAlarmRules(t)
+	a := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
+	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
+	ruleA, ruleB := tankRule(t, a), tankRule(t, b)
+
+	body := `{"name":"Fuel starboard","signalk_source":"tanks.fuel.5","take_source_from":"` + b + `","take_source_mode":"swap"}`
+	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
+	if err := updateEquipmentHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	gotA, gotB := mustGetRule(t, ruleA.ID), mustGetRule(t, ruleB.ID)
+	if gotA.ItemID != a || gotA.Path != "tanks.fuel.5.currentLevel" || gotB.ItemID != b || gotB.Path != "tanks.fuel.2.currentLevel" {
+		t.Fatalf("rules did not follow their tanks through the swap: a=%+v b=%+v", gotA, gotB)
+	}
+}
+
+// In a move the giver keeps its rules and they watch nothing, so the list says so.
+func TestAMoveLeavesTheGiversRulesWatchingNothing(t *testing.T) {
+	tankTest(t)
+	withTempAlarmRules(t)
+	giver := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
+	rule := tankRule(t, giver)
+	taker, err := globalDocumentStore.CreateEquipment(equipmentItem{Name: "Spare tank"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	taker.SignalKSource = "tanks.fuel.5"
+	if _, err := globalDocumentStore.UpdateEquipmentTakingSource(taker.ID, taker, giver, "move"); err != nil {
+		t.Fatal(err)
+	}
+	got := mustGetRule(t, rule.ID)
+	if got.ItemID != giver || got.Path != "" {
+		t.Fatalf("the giver keeps the rule and it watches nothing: %+v", got)
+	}
+}

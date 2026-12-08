@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -64,7 +65,6 @@ func createAlarmRulesSchema(db *sql.DB) error {
 			enabled                INTEGER NOT NULL,
 			path                   TEXT NOT NULL,
 			label                  TEXT NOT NULL,
-			path_role              TEXT NOT NULL DEFAULT '',
 			op                     TEXT NOT NULL,
 			value                  REAL NOT NULL,
 			hysteresis             REAL NOT NULL DEFAULT 0,
@@ -86,6 +86,19 @@ func createAlarmRulesSchema(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "alarm_rules", "mate_reviews", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	// A rule watches an item, a role or the Vessel (ADR 0314). Rows from before
+	// carry a literal path in the path column, which now holds the reading, so
+	// the defaults read them as Vessel rules on that path. The old path_role
+	// column stays in an old database, unread.
+	for _, col := range []struct{ name, def string }{
+		{"item_id", "TEXT NOT NULL DEFAULT 'vessel'"},
+		{"source_group", "TEXT NOT NULL DEFAULT ''"},
+		{"role", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if err := addColumnIfMissing(db, "alarm_rules", col.name, col.def); err != nil {
+			return err
+		}
+	}
 	if _, err := db.Exec(`
 		CREATE TABLE IF NOT EXISTS alarm_rule_seeded_sets (
 			marker    TEXT PRIMARY KEY,
@@ -96,7 +109,7 @@ func createAlarmRulesSchema(db *sql.DB) error {
 	return nil
 }
 
-const alarmRuleColumns = `id, enabled, path, label, path_role, op, value, hysteresis,
+const alarmRuleColumns = `id, enabled, path, label, item_id, source_group, role, op, value, hysteresis,
 	dwell_seconds, stale_after_seconds, alarm_level_value, capacity_path, state,
 	methods_json, notify_json, escalate_after_seconds, mate_reviews, seeded_by, created_at, updated_at`
 
@@ -137,7 +150,7 @@ func scanAlarmRule(row interface{ Scan(...any) error }) (alarmRule, error) {
 		methods, notify            sql.NullString
 		createdNanos, updatedNanos int64
 	)
-	if err := row.Scan(&r.ID, &enabled, &r.Path, &r.Label, &r.PathRole, &r.Op, &r.Value, &r.Hysteresis,
+	if err := row.Scan(&r.ID, &enabled, &r.Reading, &r.Label, &r.ItemID, &r.SourceGroup, &r.Role, &r.Op, &r.Value, &r.Hysteresis,
 		&r.DwellSeconds, &r.StaleAfterSeconds, &level, &r.CapacityPath, &r.State,
 		&methods, &notify, &r.EscalateAfterSeconds, &mateReviews, &seeded, &createdNanos, &updatedNanos); err != nil {
 		return alarmRule{}, err
@@ -179,7 +192,7 @@ func alarmRuleArgs(r alarmRule) ([]any, error) {
 	if strings.TrimSpace(r.SeededBy) != "" {
 		seeded = r.SeededBy
 	}
-	return []any{r.ID, boolToInt(r.Enabled), r.Path, r.Label, r.PathRole, r.Op, r.Value, r.Hysteresis,
+	return []any{r.ID, boolToInt(r.Enabled), r.Reading, r.Label, r.ItemID, r.SourceGroup, r.Role, r.Op, r.Value, r.Hysteresis,
 		r.DwellSeconds, r.StaleAfterSeconds, level, r.CapacityPath, r.State,
 		methods, notify, r.EscalateAfterSeconds, boolToInt(r.MateReviews), seeded,
 		alarmRuleStoreTime(r.CreatedAt), alarmRuleStoreTime(r.UpdatedAt)}, nil
@@ -193,7 +206,7 @@ func insertAlarmRuleTx(x alarmSQLExecer, r alarmRule) error {
 		return err
 	}
 	if _, err := x.Exec(`INSERT INTO alarm_rules (`+alarmRuleColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...); err != nil {
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, args...); err != nil {
 		return fmt.Errorf("insert alarm rule %q: %w", r.Label, err)
 	}
 	return nil
@@ -207,7 +220,7 @@ func updateAlarmRuleTx(x alarmSQLExecer, r alarmRule) error {
 		return err
 	}
 	// Everything after the id, then the id again for the WHERE.
-	res, err := x.Exec(`UPDATE alarm_rules SET enabled = ?, path = ?, label = ?, path_role = ?, op = ?,
+	res, err := x.Exec(`UPDATE alarm_rules SET enabled = ?, path = ?, label = ?, item_id = ?, source_group = ?, role = ?, op = ?,
 		value = ?, hysteresis = ?, dwell_seconds = ?, stale_after_seconds = ?, alarm_level_value = ?,
 		capacity_path = ?, state = ?, methods_json = ?, notify_json = ?, escalate_after_seconds = ?,
 		mate_reviews = ?, seeded_by = ?, created_at = ?, updated_at = ? WHERE id = ?`, append(args[1:], r.ID)...)
@@ -303,6 +316,22 @@ func reloadAlarmRulesCache(q sqlQueryer) error {
 	if err != nil {
 		return err
 	}
+	// A rule on an item that is not there is a store gone wrong. It is named in
+	// the log and loads as a rule that watches nothing, so the other rules still
+	// load; it is never re-pointed at the Vessel.
+	refs, err := equipmentRefsQ(q)
+	if err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, ref := range refs {
+		known[ref.ID] = true
+	}
+	for _, r := range rules {
+		if r.target() == alarmTargetItem && !known[r.ItemID] {
+			log.Printf("alarm rules: ERROR rule %q (%s) watches equipment item %q, which does not exist; it watches nothing until it is edited or deleted", r.Label, r.ID, r.ItemID)
+		}
+	}
 	next := make(map[string]*alarmRule, len(rules))
 	for i := range rules {
 		next[rules[i].ID] = &rules[i]
@@ -372,6 +401,11 @@ func seedAlarmRuleSet(marker string, rules []alarmRule, fixedIDs bool) error {
 	}
 	prepared := make([]alarmRule, len(rules))
 	for i, rule := range rules {
+		// A built-in rule is written by path and watches the Vessel, unless it
+		// names an item (the engine checks).
+		if rule.ItemID == "" && rule.Role == "" {
+			rule.ItemID, rule.Reading = alarmVesselItemID, rule.Path
+		}
 		if fixedIDs && strings.TrimSpace(rule.ID) == "" {
 			return fmt.Errorf("seeding %s rule %q: no fixed id", marker, rule.Label)
 		}
@@ -395,7 +429,7 @@ func seedAlarmRuleSet(marker string, rules []alarmRule, fixedIDs bool) error {
 			if !fixedIDs {
 				rule.ID = uuid.NewString()
 			} else if existing, err := alarmRuleByIDQ(tx, rule.ID); err == nil {
-				if existing.Path == rule.Path && existing.State == rule.State {
+				if existing.State == rule.State && sameAlarmTarget(tx, existing, rule) {
 					continue
 				}
 				return fmt.Errorf("seeding %s rule %q: id %q is already in use by %q", marker, rule.Label, rule.ID, existing.Label)

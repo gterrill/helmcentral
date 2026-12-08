@@ -382,8 +382,8 @@ func adoptHouseBankRules(socPath string) error {
 		return err
 	}
 	adopts := false
-	for _, rule := range listAlarmRules() {
-		if rule.PathRole == "" && rule.Path == socPath {
+	for _, rule := range listStoredAlarmRules() {
+		if rule.target() == alarmTargetVessel && rule.Reading == socPath {
 			adopts = true
 		}
 	}
@@ -396,10 +396,10 @@ func adoptHouseBankRules(socPath string) error {
 			return err
 		}
 		for _, rule := range rules {
-			if rule.PathRole != "" || rule.Path != socPath {
+			if rule.target() != alarmTargetVessel || rule.Reading != socPath {
 				continue
 			}
-			rule.PathRole = alarmPathRoleHouseBankSoC
+			rule.ItemID, rule.Role, rule.SourceGroup, rule.Reading = "", "house_bank", "", alarmStateOfChargeReading
 			rule.UpdatedAt = now
 			if err := updateAlarmRuleTx(tx, rule); err != nil {
 				return fmt.Errorf("saving alarm rules: %w", err)

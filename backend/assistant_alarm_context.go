@@ -384,7 +384,7 @@ func getAlarmRuleByPath(entry *assistantAlarmRuleEntry, path string) (string, bo
 		return "", false
 	}
 	if r, ok := getAlarmRule(entry.ID); ok && r.Path == path {
-		return r.PathRole, r.PathRole != ""
+		return r.unitRole(), r.unitRole() != ""
 	}
 	return "", false
 }

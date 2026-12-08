@@ -679,3 +679,32 @@ func TestZoneDerivedAlarmRulesAlternatorRowsNeverFallBackToTheEngine(t *testing.
 		}
 	}
 }
+
+// A rule Helmcentral derives from an item carries the item's id, so its
+// dependants are found by id rather than by guessing at the path.
+func TestDerivedTankRulesCarryTheirItemID(t *testing.T) {
+	tankTest(t)
+	id := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
+	found := false
+	for _, r := range tankDerivedAlarmRules() {
+		if r.ID == "tank:"+id {
+			found = true
+			if r.ItemID != id {
+				t.Fatalf("tank rule item id %q, want %q", r.ItemID, id)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no tank rule derived")
+	}
+}
+
+func TestPlainGaugeZoneRulesCarryNoItemID(t *testing.T) {
+	rule, err := gaugeZoneRule("zone:g:0", dashboardGaugeConfig{Path: "environment.depth.belowTransducer", Min: floatPtr(0), Max: floatPtr(10), Quantity: "raw", Unit: "raw", Zones: []gaugeZone{{From: 0, To: 2, State: alarmStateAlarm}}}, gaugeZone{From: 0, To: 2, State: alarmStateAlarm}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule.ItemID != "" {
+		t.Fatalf("a plain gauge keeps its path behaviour: %+v", rule)
+	}
+}
