@@ -1,4 +1,4 @@
-import { sourceKindOf, type DiscoveryItemRef, type VesselDiscoveryResponse } from '@/lib/vessel-settings'
+import { SOURCE_KIND_NOUNS, sourceKindOf, type DiscoveryItemRef, type SourceKind, type VesselDiscoveryResponse } from '@/lib/vessel-settings'
 
 /** The item that owns source in what the boat reports, if any. */
 export function sourceOwner(discovery: VesselDiscoveryResponse, source: string): DiscoveryItemRef | null {
@@ -7,12 +7,15 @@ export function sourceOwner(discovery: VesselDiscoveryResponse, source: string):
 
 /**
  * What saving an item will do to the item that owns the source it picked.
- * A swap hands the owner this item's old source, which only makes sense when
- * both are the same kind of source (a tank for a tank). Anything else is a
- * move: the owner is left with none. The server applies the same rule.
+ * The taken source's group decides the slot: a take into a group the taker
+ * already holds is a swap, which hands the owner this item's old source in that
+ * group, and a take into an empty slot is a move, which leaves the owner with
+ * none there. The server applies the same rule, one take per save.
  */
 export interface SourceTakePlan {
   mode: 'swap' | 'move'
+  /** The group of the taken source: the owner's slot that changes. */
+  group: SourceKind
   ownerId: string
   ownerName: string
   /** What a move would clear from the owner: bank or tank figures. */
@@ -21,34 +24,60 @@ export interface SourceTakePlan {
   oldSource: string
 }
 
+/**
+ * The take the draft stages, or null when it stages none. `newSources` is what
+ * the draft would hold, `oldSources` what the item holds now; the one source in
+ * `newSources` that `takeFrom` owns is the one taken.
+ */
 export function sourceTakePlan(
   takeFrom: string | undefined,
-  newSource: string,
-  oldSource: string,
+  newSources: Record<string, string>,
+  oldSources: Record<string, string>,
   discovery: VesselDiscoveryResponse,
 ): SourceTakePlan | null {
-  if (!takeFrom || newSource === '') return null
-  const owner = sourceOwner(discovery, newSource)
-  if (!owner || owner.id !== takeFrom) return null
-  const oldKind = sourceKindOf(oldSource)
-  const swap = oldSource !== '' && oldKind !== null && oldKind === sourceKindOf(newSource)
-  return { mode: swap ? 'swap' : 'move', ownerId: owner.id, ownerName: owner.name, ownerFigures: owner.figures ?? null, newSource, oldSource }
+  if (!takeFrom) return null
+  for (const [key, newSource] of Object.entries(newSources)) {
+    if (newSource === '') continue
+    const owner = sourceOwner(discovery, newSource)
+    if (!owner || owner.id !== takeFrom) continue
+    const group = sourceKindOf(newSource)
+    if (group === null || group !== key) continue
+    const oldSource = oldSources[group] ?? ''
+    return {
+      mode: oldSource !== '' ? 'swap' : 'move',
+      group,
+      ownerId: owner.id,
+      ownerName: owner.name,
+      ownerFigures: owner.figures ?? null,
+      newSource,
+      oldSource,
+    }
+  }
+  return null
+}
+
+/** What the owner is left without after a move: "no AC meter" for the meter, else "no source of its own", since the owner may still hold an AC meter. */
+function withoutWords(group: SourceKind): string {
+  return group === 'ac' ? `no ${SOURCE_KIND_NOUNS[group]}` : 'no source of its own'
 }
 
 /** The sentence the Save bar shows while the swap or move is staged. */
 export function sourceTakeMessage(plan: SourceTakePlan, itemName: string): string {
   const name = itemName.trim() === '' ? 'This item' : itemName.trim()
   if (plan.mode === 'swap') {
-    return `Swap sources with ${plan.ownerName}. ${name} gets ${plan.newSource}, ${plan.ownerName} gets ${plan.oldSource}.`
+    const what = plan.group === 'ac' ? 'AC meters' : 'sources'
+    return `Swap ${what} with ${plan.ownerName}. ${name} gets ${plan.newSource}, ${plan.ownerName} gets ${plan.oldSource}.`
   }
   const loses = plan.ownerFigures ? ` and loses its ${plan.ownerFigures} figures` : ''
-  return `Move ${plan.newSource} from ${plan.ownerName}. ${plan.ownerName} will have no source${loses}.`
+  return `Move ${plan.newSource} from ${plan.ownerName}. ${plan.ownerName} will have ${withoutWords(plan.group)}${loses}.`
 }
 
 export function sourceTakeLabel(plan: SourceTakePlan): string {
+  if (plan.group === 'ac') return plan.mode === 'swap' ? 'Swap AC meters' : 'Move AC meter'
   return plan.mode === 'swap' ? 'Swap sources' : 'Move source'
 }
 
 export function sourceTakeToast(plan: SourceTakePlan): string {
+  if (plan.group === 'ac') return plan.mode === 'swap' ? 'AC meters swapped' : 'AC meter moved'
   return plan.mode === 'swap' ? 'Sources swapped' : 'Source moved'
 }

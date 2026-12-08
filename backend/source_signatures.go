@@ -39,6 +39,8 @@ type sourceSignature struct {
 //	generator   state, or runtime: the Generator tile and overnight model.
 //	charger     current: charger output, shore-charger checks.
 //	inverter    AC output power, under the three names inverters publish it.
+//	ac          real power, under the three names an AC meter publishes it.
+//	            electrical.ac.loads carries none, so it is never offered.
 //	switch      state: whether it is on. Discovery never lists switches.
 var sourceSignatures = map[sourceGroup]sourceSignature{
 	sourceEngine:     {"RPM", []string{"revolutions"}},
@@ -49,6 +51,7 @@ var sourceSignatures = map[sourceGroup]sourceSignature{
 	sourceGenerator:  {"state", []string{"state", "runtime"}},
 	sourceCharger:    {"output current", []string{"current"}},
 	sourceInverter:   {"AC output power", []string{"ac.output.power", "acout.power", "acOutputPower"}},
+	sourceAC:         {"real power", []string{"phase.A.realPower", "phaseA.realPower", "realPower"}},
 	sourceSwitch:     {"state", []string{"state"}},
 }
 

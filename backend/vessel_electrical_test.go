@@ -67,12 +67,11 @@ func TestValidateVesselRolesElectrical(t *testing.T) {
 		wantErr string
 	}{
 		{"all unset", vesselRoles{}, ""},
-		{"all set", vesselRoles{Generator: "g3", GeneratorACInstance: "5", ShoreCharger: "c276", Inverter: "i5", VoltageReadoutBattery: "b239"}, ""},
+		{"all set", vesselRoles{Generator: "g3", ShoreCharger: "c276", Inverter: "i5", VoltageReadoutBattery: "b239"}, ""},
 		{"generator is a charger", vesselRoles{Generator: "c276"}, "roles.generator"},
 		{"charger is a generator", vesselRoles{ShoreCharger: "g3"}, "roles.shore_charger"},
 		{"inverter missing", vesselRoles{Inverter: "gone"}, "roles.inverter"},
 		{"readout is an inverter", vesselRoles{VoltageReadoutBattery: "i5"}, "roles.voltage_readout_battery"},
-		{"slash ac", vesselRoles{GeneratorACInstance: "a/b"}, "roles.generator_ac_instance"},
 	}
 	for _, c := range cases {
 		got := validateVesselRoles(c.in, items, nil)
@@ -98,13 +97,21 @@ func TestUpdateSettingsSavesAndRejectsElectricalRoles(t *testing.T) {
 		return item.ID
 	}
 	gen := mk("Genset", "electrical.generator.3")
+	genItem, err := store.GetEquipment(gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genItem.Sources = sourcesMap("electrical.generator.3", "electrical.ac.5")
+	if _, err := store.UpdateEquipment(gen, genItem); err != nil {
+		t.Fatal(err)
+	}
 	charger := mk("Shore charger", "electrical.chargers.276")
 	inverter := mk("Inverter", "electrical.inverters.5")
 	readout := mk("Aft house", "electrical.batteries.239")
 	solar := mk("Port array", "electrical.solar.289")
 
 	code, _ := postSettings(t, settingsPath, func(p *settingsPayload) {
-		p.Roles = &vesselRoles{Generator: gen, GeneratorACInstance: " 5 ", ShoreCharger: charger, Inverter: inverter, VoltageReadoutBattery: readout}
+		p.Roles = &vesselRoles{Generator: gen, ShoreCharger: charger, Inverter: inverter, VoltageReadoutBattery: readout}
 	})
 	if code != http.StatusOK {
 		t.Fatalf("got %d", code)
@@ -135,7 +142,7 @@ func TestUpdateSettingsSavesAndRejectsElectricalRoles(t *testing.T) {
 
 func TestElectricalStateReadsTheConfiguredInstances(t *testing.T) {
 	vessel := saveElectricalVessel(t, vesselView{
-		Electrical: vesselElectricalSettings{GeneratorACInstance: "5", ShoreChargerInstance: "5", InverterInstance: "5", VoltageReadoutBattery: "239"},
+		Electrical: vesselElectricalSettings{GeneratorInstance: "3", GeneratorACInstance: "5", ShoreChargerInstance: "5", InverterInstance: "5", VoltageReadoutBattery: "239"},
 		Batteries:  []vesselBatterySetting{{Instance: "239", Name: "Aft House"}},
 	})
 	seedSelfTree(t, electricalInstancesTree)
@@ -554,25 +561,6 @@ func TestVesselDiscoveryOffersOnlyACNodesThatCarryRealPower(t *testing.T) {
 	if strings.Join(ids, ",") != "5,6,7" {
 		t.Fatalf("got %v, want 5,6,7", ids)
 	}
-	for _, g := range got.Groups {
-		if g.Kind == "ac" && g.Mappable {
-			t.Fatalf("an AC input is not something an item can own")
-		}
-	}
-}
-
-func TestLoadVesselRolesTrimsTheACInstance(t *testing.T) {
-	settingsPath := writeTestSettings(t, "127.0.0.1", 3000)
-	if err := os.WriteFile(settingsPath, []byte("roles:\n  generator_ac_instance: ' 5 '\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	v, err := loadVesselView(settingsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Electrical.GeneratorACInstance != "5" {
-		t.Fatalf("got %+v", v.Electrical)
-	}
 }
 
 func TestElectricalPayloadSaysWhetherAHouseBankIsChosen(t *testing.T) {
@@ -619,7 +607,7 @@ func TestElectricalPayloadHouseBankConfiguredIsUnknownWhenSettingsAreUnreadable(
 }
 
 func TestElectricalUnsetLineLeavesOutRolesAnsweredNone(t *testing.T) {
-	v := vesselView{RolesNone: map[string]bool{"generator": true, "generator_ac_instance": true, "inverter": true}}
+	v := vesselView{RolesNone: map[string]bool{"generator": true, "inverter": true}}
 	got := electricalUnsetLine(v)
 	if strings.Contains(got, "generator") || strings.Contains(got, "inverter") {
 		t.Fatalf("none is an answer, not a gap: %q", got)
@@ -645,12 +633,5 @@ func TestElectricalPayloadHouseBankWithoutASourceIsUnresolvedNotUnchosen(t *test
 	p = buildElectricalStatePayload()
 	if p["house_bank_configured"] != false || p["house_bank_unresolved"] != false {
 		t.Fatalf("no bank: configured=%v unresolved=%v", p["house_bank_configured"], p["house_bank_unresolved"])
-	}
-}
-
-func TestElectricalUnsetLineLeavesOutTheGeneratorACInputWhenThereIsNoGenerator(t *testing.T) {
-	got := electricalUnsetLine(vesselView{RolesNone: map[string]bool{"generator": true}})
-	if strings.Contains(got, "generator") {
-		t.Fatalf("no generator means no AC input to choose: %q", got)
 	}
 }

@@ -29,6 +29,8 @@ interface ElectricalState {
   /** A generator instance is chosen in the roles. */
   generator_configured: boolean | null
   generator_none?: boolean
+  /** The generator item's name when it holds no AC meter; '' (or absent) when it has one. */
+  generator_ac_missing?: string
   /** A house bank is chosen in the roles; null when the backend cannot read them. */
   house_bank_configured: boolean | null
   /** The chosen house bank's item has no SignalK source (or is gone). */
@@ -74,6 +76,8 @@ export interface ElectricalStateValue {
   /** A generator instance is chosen in the roles; null while that is not known. */
   generatorConfigured: boolean | null
   generatorNone: boolean
+  /** The generator item's name when it holds no AC meter, else ''. The tile says so in place of real power. */
+  generatorACMissing: string
   /** A house bank is chosen in the roles; null while that is not known. */
   houseBankConfigured: boolean | null
   houseBankUnresolved: boolean
@@ -106,6 +110,7 @@ export const INITIAL_ELECTRICAL_STATE: ElectricalStateValue = {
   generatorRealPowerW: null,
   generatorConfigured: null,
   generatorNone: false,
+  generatorACMissing: '',
   houseBankConfigured: null,
   houseBankUnresolved: false,
   alternator0: NO_ALTERNATOR,
@@ -159,6 +164,7 @@ function parseElectricalState(data: ElectricalState): ElectricalStateValue {
     generatorRealPowerW: nonNegative(data.generator_real_power_w),
     generatorConfigured: typeof data.generator_configured === 'boolean' ? data.generator_configured : null,
     generatorNone: data.generator_none === true,
+    generatorACMissing: typeof data.generator_ac_missing === 'string' ? data.generator_ac_missing : '',
     houseBankConfigured: typeof data.house_bank_configured === 'boolean' ? data.house_bank_configured : null,
     houseBankUnresolved: data.house_bank_unresolved === true,
     alternator0: { currentA: parseAlt(data.alternator_0_current_a), voltageV: parseAlt(data.alternator_0_voltage_v), powerW: parseAlt(data.alternator_0_power_w), temperatureC: parseAlt(data.alternator_0_temperature_c) },

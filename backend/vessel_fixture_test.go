@@ -172,14 +172,21 @@ func saveVesselFixture(t *testing.T, settingsPath string, v vesselView) error {
 	if roles.VoltageReadoutBattery, err = role(sourceBattery, v.Electrical.VoltageReadoutBattery); err != nil {
 		return err
 	}
-	roles.GeneratorACInstance = v.Electrical.GeneratorACInstance
+	// The generator's AC meter is a source of the generator item.
+	if ac := v.Electrical.GeneratorACInstance; ac != "" && roles.Generator != "" {
+		item, err := store.GetEquipment(roles.Generator)
+		if err != nil {
+			return err
+		}
+		item.Sources = sourcesMap(tileSource(item), sourcePath(sourceAC, ac))
+		if _, err := store.UpdateEquipment(item.ID, item); err != nil {
+			return err
+		}
+	}
 	for _, spec := range roleSpecs {
 		if v.RolesNone[spec.field] {
 			*spec.get(&roles) = roleNone
 		}
-	}
-	if v.RolesNone["generator_ac_instance"] {
-		roles.GeneratorACInstance = roleNone
 	}
 
 	invalidateSourceItems()

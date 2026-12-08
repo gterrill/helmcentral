@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestParseSourceRecognisesTheEightShapes(t *testing.T) {
+func TestParseSourceRecognisesTheShapes(t *testing.T) {
 	cases := []struct {
 		source   string
 		group    sourceGroup
@@ -27,7 +27,9 @@ func TestParseSourceRecognisesTheEightShapes(t *testing.T) {
 		{"electrical.batteries", "", "", false},
 		{"tanks.fuel", "", "", false},
 		{"navigation.speedOverGround", "", "", false},
-		{"electrical.ac.5", "", "", false},
+		{"electrical.ac.5", sourceAC, "5", true},
+		{"electrical.ac.5.phase.A", "", "", false},
+		{"electrical.ac.5.phase.A.realPower", "", "", false},
 		{"propulsion.", "", "", false},
 	}
 	for _, c := range cases {
@@ -89,7 +91,7 @@ func TestEquipmentSourceIsStoredDerivedAndUnique(t *testing.T) {
 
 func TestEquipmentSourceMustBeOneTheBoatCanReport(t *testing.T) {
 	store := newTestDocumentStore(t)
-	for _, source := range []string{"propulsion.port.runTime", "navigation.position", "free text", "electrical.ac.5"} {
+	for _, source := range []string{"propulsion.port.runTime", "navigation.position", "free text", "electrical.ac.5.phase.A"} {
 		_, err := store.CreateEquipment(equipmentItem{Name: "X", Sources: oneSource(source)})
 		if !errors.Is(err, errEquipmentSourceInvalid) {
 			t.Errorf("%q: expected the source to be refused, got %v", source, err)

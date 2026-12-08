@@ -30,7 +30,7 @@ func stepByID(t *testing.T, s setupStatus, id string) setupStep {
 func fullPowerNone() map[string]bool {
 	return map[string]bool{
 		"port_alternator": true, "starboard_alternator": true, "shore_charger": true,
-		"inverter": true, "generator": true, "generator_ac_instance": true,
+		"inverter": true, "generator": true,
 	}
 }
 
@@ -88,7 +88,7 @@ func TestSetupStatusProgressesAndNoneCountsAsDone(t *testing.T) {
 	if power.State != "todo" {
 		t.Fatalf("power todo while roles are open: %+v", power)
 	}
-	for _, name := range []string{"Port alternator", "Starboard alternator", "Shore charger", "Inverter", "Generator", "Generator AC input"} {
+	for _, name := range []string{"Port alternator", "Starboard alternator", "Shore charger", "Inverter", "Generator"} {
 		if !strings.Contains(power.Detail, name) {
 			t.Errorf("detail should name %q: %q", name, power.Detail)
 		}
@@ -108,7 +108,7 @@ func TestSetupStatusProgressesAndNoneCountsAsDone(t *testing.T) {
 func TestSetupStatusDetailNamesOnlyTheOpenPowerRoles(t *testing.T) {
 	vessel := vesselView{
 		Alternators: vesselAlternatorSettings{PortInstance: "2"},
-		RolesNone:   map[string]bool{"inverter": true, "generator": true, "generator_ac_instance": true},
+		RolesNone:   map[string]bool{"inverter": true, "generator": true},
 	}
 	st := stepByID(t, buildSetupStatus(vessel, connectedDiscovery(), setupMate{}), "power")
 	if strings.Contains(st.Detail, "Port alternator") || strings.Contains(st.Detail, "Inverter") {
@@ -249,7 +249,7 @@ func TestGetSetupStatusHandlerReadsRolesWithNone(t *testing.T) {
 	code, body := postSettings(t, settingsPath, func(p *settingsPayload) {
 		p.Roles = &vesselRoles{
 			HouseBank: bank.ID, PortAlternator: roleNone, StarboardAlternator: roleNone, ShoreCharger: roleNone,
-			Inverter: roleNone, Generator: roleNone, GeneratorACInstance: roleNone,
+			Inverter: roleNone, Generator: roleNone,
 		}
 	})
 	if code != http.StatusOK {

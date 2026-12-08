@@ -138,7 +138,6 @@ func TestValidateVesselRolesAlternators(t *testing.T) {
 		{"same", vesselRoles{PortAlternator: "a2", StarboardAlternator: "a2"}, "roles.starboard_alternator"},
 		{"not an item", vesselRoles{PortAlternator: "nope"}, "roles.port_alternator"},
 		{"wrong kind", vesselRoles{PortAlternator: "b1"}, "roles.port_alternator"},
-		{"dotted ac instance", vesselRoles{GeneratorACInstance: "2.current"}, "roles.generator_ac_instance"},
 	}
 	for _, c := range cases {
 		got := validateVesselRoles(c.in, items, nil)

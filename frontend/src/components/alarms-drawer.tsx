@@ -1,3 +1,4 @@
+import { SOURCE_KIND_NOUNS, type SourceKind } from '@/lib/vessel-settings'
 import { BellRing, Pencil, Plus, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -18,6 +19,7 @@ import {
   ALARM_VESSEL_ITEM_ID,
   newAlarmRuleDraft,
   useAlarmRuleHolders,
+  type AlarmHolderItem,
   type AlarmRuleHolders,
   useAlarmLog,
   type AlarmOperator,
@@ -686,11 +688,25 @@ interface RuleFormProps {
 
 const WATCHES_VESSEL = 'vessel'
 
+/** The key of one source of one item: an item that holds two is listed twice. */
+function holderKey(id: string, group: string | undefined): string {
+  return `${id}:${group ?? ''}`
+}
+
+/** The holder entry for an item's source group; with no group, the item's only (or first) entry. */
+function holderFor(holders: AlarmRuleHolders, id: string | undefined, group: string | undefined): AlarmHolderItem | undefined {
+  if (!id) return undefined
+  const entries = holders.items.filter((item) => item.id === id)
+  return (group ? entries.find((item) => item.source_group === group) : undefined) ?? (group ? undefined : entries[0])
+}
+
 /** The select's value for what a draft watches. */
-function watchesValue(draft: AlarmRuleDraft): string {
+function watchesValue(draft: AlarmRuleDraft, holders: AlarmRuleHolders): string {
   if (draft.role) return `role:${draft.role}`
   if (draft.item_id === ALARM_VESSEL_ITEM_ID) return WATCHES_VESSEL
-  return draft.item_id ? `item:${draft.item_id}` : ''
+  if (!draft.item_id) return ''
+  // A draft with no group yet watches the item's first source.
+  return `item:${holderKey(draft.item_id, draft.source_group ?? holderFor(holders, draft.item_id, undefined)?.source_group)}`
 }
 
 /** The draft with what it watches changed; a role names no item, an item carries its source group. */
@@ -698,8 +714,8 @@ function withWatches(draft: AlarmRuleDraft, value: string, holders: AlarmRuleHol
   const next = { ...draft, item_id: undefined, source_group: undefined, role: undefined } as AlarmRuleDraft
   if (value.startsWith('role:')) return { ...next, role: value.slice('role:'.length) }
   if (value.startsWith('item:')) {
-    const id = value.slice('item:'.length)
-    return { ...next, item_id: id, source_group: holders.items.find((item) => item.id === id)?.source_group }
+    const [id, group] = value.slice('item:'.length).split(':')
+    return { ...next, item_id: id, source_group: group || holderFor(holders, id, undefined)?.source_group }
   }
   return { ...next, item_id: ALARM_VESSEL_ITEM_ID }
 }
@@ -712,10 +728,17 @@ interface WatchedTarget {
   problem?: string
 }
 
-function watchedTarget(draft: AlarmRuleDraft, holders: AlarmRuleHolders): WatchedTarget {
+/** "an AC meter", "a tank source": what an item that lost a source no longer has. */
+function lostSourceWords(group: string | undefined): string {
+  if (group === 'ac') return 'an AC meter'
+  const noun = SOURCE_KIND_NOUNS[group as SourceKind]
+  return noun ? `a ${noun} source` : 'that source'
+}
+
+function watchedTarget(draft: AlarmRuleDraft, holders: AlarmRuleHolders, itemName?: string): WatchedTarget {
   if (draft.role) {
     const role = holders.roles.find((r) => r.role === draft.role)
-    const item = holders.items.find((i) => i.id === role?.item_id)
+    const item = holderFor(holders, role?.item_id, role?.source_group)
     if (!role?.item_id) {
       return { kind: 'role', path: '', problem: `${role?.label ?? 'This role'} is not chosen, so this alarm watches nothing. Choose one under Settings, SignalK, Roles.` }
     }
@@ -723,7 +746,11 @@ function watchedTarget(draft: AlarmRuleDraft, holders: AlarmRuleHolders): Watche
     return { kind: 'role', path: draft.reading ? `${item.source}.${draft.reading}` : '' }
   }
   if (!draft.item_id || draft.item_id === ALARM_VESSEL_ITEM_ID) return { kind: 'vessel', path: draft.reading }
-  const item = holders.items.find((i) => i.id === draft.item_id)
+  const item = holderFor(holders, draft.item_id, draft.source_group)
+  // The item still holds other sources, but not the one this rule is on.
+  if (!item && holders.items.some((i) => i.id === draft.item_id)) {
+    return { kind: 'item', path: '', problem: `${itemName ?? 'This item'} no longer has ${lostSourceWords(draft.source_group)}, so this alarm watches nothing.` }
+  }
   if (!item?.source) {
     return { kind: 'item', path: '', problem: 'This item has no SignalK source, so this alarm watches nothing. Give it one on its equipment page.' }
   }
@@ -740,16 +767,24 @@ function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, it
   const itemMissingFromHolders = Boolean(draft.item_id)
     && !draft.role
     && draft.item_id !== ALARM_VESSEL_ITEM_ID
-    && !holders.items.some((item) => item.id === draft.item_id)
+    && holderFor(holders, draft.item_id, draft.source_group) === undefined
   // Two items of one name are told apart by their source, e.g. both engines.
+  // An item that holds two sources is listed once per source, so it is
+  // labelled once and each entry adds its own group ("Generator · AC meter").
   const itemLabels = labelEquipmentList(
-    holders.items.map((item) => ({ id: item.id, name: item.name, alias: null, location: item.source ?? null })),
+    holders.items
+      .filter((item, index) => holders.items.findIndex((other) => other.id === item.id) === index)
+      .map((item) => ({ id: item.id, name: item.name, alias: null, location: item.source ?? null })),
   )
   const itemLabel = (id: string | undefined, fallback: string): string => {
     const label = id ? itemLabels.get(id) : undefined
     return label ? joinEquipmentLabel(label) : fallback
   }
-  const watched = watchedTarget(draft, holders)
+  const holderLabel = (item: AlarmHolderItem): string => {
+    const base = itemLabel(item.id, item.name)
+    return item.group_label ? `${base} · ${item.group_label}` : base
+  }
+  const watched = watchedTarget(draft, holders, itemName)
   const unit = unitsByPath.get(watched.path)
   const hasUnit = typeof unit === 'string' && unit.trim() !== ''
 
@@ -775,7 +810,7 @@ function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, it
           <select
             id="alarm-watches"
             className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-            value={watchesValue(draft)}
+            value={watchesValue(draft, holders)}
             onChange={(e) => onChange(withWatches(draft, e.target.value, holders))}
           >
             {needsItem && <option value="">Choose an item</option>}
@@ -783,10 +818,10 @@ function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, it
             {(holders.items.length > 0 || itemMissingFromHolders) && (
               <optgroup label="Equipment">
                 {itemMissingFromHolders && (
-                  <option value={`item:${draft.item_id}`}>{itemName ?? 'This item'}</option>
+                  <option value={`item:${holderKey(draft.item_id ?? '', draft.source_group)}`}>{itemName ?? 'This item'}</option>
                 )}
                 {holders.items.map((item) => (
-                  <option key={item.id} value={`item:${item.id}`}>{itemLabel(item.id, item.name)}</option>
+                  <option key={holderKey(item.id, item.source_group)} value={`item:${holderKey(item.id, item.source_group)}`}>{holderLabel(item)}</option>
                 ))}
               </optgroup>
             )}

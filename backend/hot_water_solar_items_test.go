@@ -420,7 +420,7 @@ func TestDeletingAWatchedSolarItemRemovesOnlyItsIdFromTheList(t *testing.T) {
 	settingsPath := getEnv("SETTINGS_FILE", "")
 	settingsWriteMu.Lock()
 	settings, _ := readSettings(settingsPath)
-	block, _ := rolesBlockMap(vesselRoles{HouseBank: f.bankID, GeneratorACInstance: "ac1", SolarItemsToWatch: []string{roof.ID, arch.ID}})
+	block, _ := rolesBlockMap(vesselRoles{HouseBank: f.bankID, Inverter: roleNone, SolarItemsToWatch: []string{roof.ID, arch.ID}})
 	settings["roles"] = block
 	if err := writeSettings(settingsPath, settings); err != nil {
 		t.Fatal(err)
@@ -435,7 +435,7 @@ func TestDeletingAWatchedSolarItemRemovesOnlyItsIdFromTheList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(roles.SolarItemsToWatch) != 1 || roles.SolarItemsToWatch[0] != arch.ID || roles.HouseBank != f.bankID || roles.GeneratorACInstance != "ac1" {
+	if len(roles.SolarItemsToWatch) != 1 || roles.SolarItemsToWatch[0] != arch.ID || roles.HouseBank != f.bankID || roles.Inverter != roleNone {
 		t.Fatalf("roles after the delete: %+v", roles)
 	}
 

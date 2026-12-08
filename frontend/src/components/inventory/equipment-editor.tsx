@@ -65,7 +65,7 @@ import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
 import { fetchNote, saveNote } from '@/lib/note-api'
 import { tileSource } from '@/lib/equipment-sources'
-import { hourMeterSourceFor } from '@/lib/vessel-settings'
+import { hourMeterSourceFor, type SourceKind } from '@/lib/vessel-settings'
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
 import { sourceTakeLabel, sourceTakeMessage, sourceTakePlan, sourceTakeToast } from '@/lib/equipment-source-take'
@@ -283,7 +283,7 @@ export function EquipmentEditor(
   // Taking an item's source away, or moving it, is confirmed when something
   // uses the item: the list of what is asked for at save, like the profile
   // change above, and answered through the same kind of promise.
-  const [sourceChange, setSourceChange] = useState<{ dependants: EquipmentDependants; clearing: boolean; itemName: string } | null>(null)
+  const [sourceChange, setSourceChange] = useState<{ dependants: EquipmentDependants; clearing: boolean; itemName: string; group: SourceKind } | null>(null)
   const sourceDecision = useRef<{ resolve: () => void; reject: (err: Error) => void } | null>(null)
   const profilePreviewSeq = useRef(0)
   const profilePreviewPending = useRef(false)
@@ -447,11 +447,12 @@ export function EquipmentEditor(
   const dirty = draftDirty || linksDirty
   // Picking a source another item owns is a swap or move, spelled out in the
   // Save bar and confirmed by saving.
+  const savedSources = useMemo(() => item?.sources ?? {}, [item])
+  // The hour meter is the item's own source's: a generator's runtime, never the AC meter's.
   const draftSource = tileSource(draft)?.source ?? ''
-  const savedSource = item ? tileSource(item)?.source ?? '' : ''
   const takePlan = useMemo(
-    () => sourceTakePlan(draft.take_source_from, draftSource, savedSource, discovery),
-    [draft.take_source_from, draftSource, savedSource, discovery],
+    () => sourceTakePlan(draft.take_source_from, draft.sources, savedSources, discovery),
+    [draft.take_source_from, draft.sources, savedSources, discovery],
   )
 
   // finding 8 (pre-release review): photos still waiting for Retry on the
@@ -806,13 +807,20 @@ export function EquipmentEditor(
       // Unmapping or moving the source of an item that something uses is
       // confirmed first, with what uses it. An item that nothing uses, or one
       // being mapped for the first time, asks nothing.
-      if (id !== null && item && savedSource.trim() !== '' && draftSource.trim() !== savedSource.trim()) {
-        const dependants = await fetchEquipmentDependants(id)
-        if (hasDependants(dependants)) {
-          await new Promise<void>((resolve, reject) => {
-            sourceDecision.current = { resolve, reject }
-            setSourceChange({ dependants, clearing: draftSource.trim() === '', itemName: item.name })
-          })
+      // Each source that changes is asked about on its own: an AC meter
+      // taken off an item is not the item's whole source going.
+      if (id !== null && item) {
+        for (const [group, savedSource] of Object.entries(item.sources)) {
+          // The own source changing kind (a battery to a tank) is a change of source, not a clear.
+          const draftSource = group === 'ac' ? (draft.sources.ac ?? '') : (tileSource(draft)?.source ?? '')
+          if (savedSource.trim() === '' || draftSource.trim() === savedSource.trim()) continue
+          const dependants = await fetchEquipmentDependants(id, group)
+          if (hasDependants(dependants)) {
+            await new Promise<void>((resolve, reject) => {
+              sourceDecision.current = { resolve, reject }
+              setSourceChange({ dependants, clearing: draftSource.trim() === '', itemName: item.name, group: group as SourceKind })
+            })
+          }
         }
       }
       // Taking a source from another item changes that item's source too, so
@@ -821,11 +829,11 @@ export function EquipmentEditor(
         if (!takePlan) {
           throw new Error('That source has moved to another item. Reload the page and pick it again.')
         }
-        const dependants = await fetchEquipmentDependants(takePlan.ownerId)
+        const dependants = await fetchEquipmentDependants(takePlan.ownerId, takePlan.group)
         if (hasDependants(dependants)) {
           await new Promise<void>((resolve, reject) => {
             sourceDecision.current = { resolve, reject }
-            setSourceChange({ dependants, clearing: takePlan.mode === 'move', itemName: takePlan.ownerName })
+            setSourceChange({ dependants, clearing: takePlan.mode === 'move', itemName: takePlan.ownerName, group: takePlan.group })
           })
         }
       }
@@ -1432,6 +1440,7 @@ export function EquipmentEditor(
           <EquipmentSourceSection
             id={id}
             draft={draft}
+            savedSources={savedSources}
             setDraft={setDraft}
             discovery={discovery}
             canWrite={canWrite}
@@ -1536,11 +1545,15 @@ export function EquipmentEditor(
       <ConfirmDelete
         open={sourceChange !== null}
         onOpenChange={(isOpen) => { if (!isOpen) decideSourceChange(false) }}
-        title={sourceChange?.clearing ? `Clear the source of "${sourceChange.itemName}"?` : `Change the source of "${sourceChange?.itemName}"?`}
-        description={sourceChange?.clearing
-          ? 'This item will stop reading from the boat. Everything that uses it is affected.'
-          : 'This item will read from a different source. Everything that uses it is affected.'}
-        confirmLabel={sourceChange?.clearing ? 'Clear source' : 'Change source'}
+        title={sourceChange?.clearing ? `Clear the ${sourceChange.group === 'ac' ? 'AC meter' : 'source'} of "${sourceChange.itemName}"?` : `Change the ${sourceChange?.group === 'ac' ? 'AC meter' : 'source'} of "${sourceChange?.itemName}"?`}
+        description={sourceChange?.group === 'ac'
+          ? (sourceChange.clearing
+            ? 'This item will stop reading from that AC meter. Everything that uses it is affected.'
+            : 'This item will read from a different AC meter. Everything that uses it is affected.')
+          : (sourceChange?.clearing
+            ? 'This item will stop reading from the boat. Everything that uses it is affected.'
+            : 'This item will read from a different source. Everything that uses it is affected.')}
+        confirmLabel={sourceChange?.group === 'ac' ? (sourceChange.clearing ? 'Clear AC meter' : 'Change AC meter') : (sourceChange?.clearing ? 'Clear source' : 'Change source')}
         onConfirm={() => decideSourceChange(true)}
       >
         {sourceChange && (

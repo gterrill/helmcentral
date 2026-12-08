@@ -192,7 +192,7 @@ func validateEquipmentInput(req equipmentRequest, existingProfileID string) (equ
 		return equipmentItem{}, &inventoryValidationError{Field: "required_quantity", Message: "required_quantity cannot be negative"}
 	}
 
-	source, err := singleSource(req.Sources)
+	sources, err := checkSources(req.Sources)
 	if err != nil {
 		return equipmentItem{}, &inventoryValidationError{Field: "sources", Message: err.Error()}
 	}
@@ -212,7 +212,7 @@ func validateEquipmentInput(req equipmentRequest, existingProfileID string) (equ
 		BinID:            trimStringPtr(req.BinID),
 		LocationDetail:   strings.TrimSpace(req.LocationDetail),
 		InstallDate:      installDate,
-		Sources:          oneSource(source),
+		Sources:          sources,
 		CapacityAh:       req.CapacityAh,
 		Cells:            req.Cells,
 		WarnVoltage:      req.WarnVoltage,
@@ -469,19 +469,23 @@ func updateEquipmentHandler(c echo.Context) error {
 	}
 
 	// The item that is the hot water heater's switch keeps a switch that takes
-	// commands, whichever way its source changes (ADR 0311).
+	// commands, whichever way its source changes (ADR 0311). Only a take in the
+	// item's own source group moves a switch; an AC meter never does.
 	existingSource, newSource := tileSource(existing), tileSource(item)
 	changes := []itemSourceChange{{ID: existing.ID, OldSource: existingSource, NewSource: newSource}}
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
 		if owner, err := globalDocumentStore.GetEquipment(from); err == nil {
-			// A swap hands the owner this item's old source; a move leaves it none.
-			handedOver := ""
-			oldGroup, _, _ := parseSource(existingSource)
-			newGroup, _, _ := parseSource(newSource)
-			if existingSource != "" && oldGroup == newGroup {
-				handedOver = existingSource
+			ownerSource, handedOver := tileSource(owner), tileSource(owner)
+			if takenOwn := newSource != "" && newSource == ownerSource; takenOwn {
+				// A swap hands the owner this item's old source; a move leaves it none.
+				handedOver = ""
+				oldGroup, _, _ := parseSource(existingSource)
+				newGroup, _, _ := parseSource(newSource)
+				if existingSource != "" && oldGroup == newGroup {
+					handedOver = existingSource
+				}
 			}
-			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: tileSource(owner), NewSource: handedOver})
+			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: ownerSource, NewSource: handedOver})
 		}
 	}
 	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")

@@ -13,6 +13,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Breaking
 
+- **Assign the generator's AC meter to the generator item.** The **Generator AC
+  input** choice under Settings > SignalK > Roles is gone, because an AC meter
+  now belongs to an item. Your old choice is ignored, and Helmcentral says so in
+  the log at start-up. Open Settings > SignalK > Discovery, find the meter under
+  **AC meters**, choose **Assign to item** and pick the generator item. Until you
+  do, the Generator tile shows no power figure and says "<generator name> has no
+  AC meter". That isn't a gap in the Setup list, because a generator can be
+  without one. Saving the Roles page drops the old choice from your settings.
 - **Choose the solar chargers for hot water again.** The heater now watches
   solar charger equipment items, not GX ids. Your old list is ignored, and
   Helmcentral says so in the log at start-up. Until you choose them, the heater
@@ -43,6 +51,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **An item can hold an AC meter as well as its own source.** The generator's
+  Power on the Generator tile now comes from the AC meter on the generator item.
+  On an item's page, **SignalK sources** has a row for each source, and **Add a
+  source** puts an AC meter beside the item's own source. A swap or a move
+  works on one source at a time, and the message in the Save bar names it, for
+  example "Move electrical.ac.1 from Shore meter. Shore meter will have no AC
+  meter." An alarm on an item that holds two sources asks which one it watches,
+  and the Watches list shows "Generator · AC meter".
 - **The Vessel now appears in Inventory as an item of its own.** It stands for
   the boat itself and holds every reading no other item owns, such as depth and
   wind. Open it to rename it to your boat's name, then attach hull documents and

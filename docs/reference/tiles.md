@@ -221,8 +221,9 @@ live figure does.
 ## Generator fields
 
 The Generator tile reads the generator you picked under Settings, SignalK,
-Roles: its state, runtime, and the power on the generator AC input, with Start
-and Stop buttons. The Roles list offers your generator items, then a **From the
+Roles. It shows the state and runtime, with Start and Stop buttons. The power
+comes from the AC meter on the generator item. A generator item with no AC meter
+shows "<name> has no AC meter" in place of the power. The Roles list offers your generator items, then a **From the
 boat** group of generators the boat reports that no item owns. Choosing one makes
 the item and picks it.
 

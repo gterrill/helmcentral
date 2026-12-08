@@ -1,23 +1,26 @@
 import { useState, type Dispatch, type SetStateAction } from 'react'
 
 import { FormRow, FormSection } from '@/components/patterns'
+import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { sourceOwner } from '@/lib/equipment-source-take'
-import { sourcesOf, tileSource } from '@/lib/equipment-sources'
+import { acSource, addableGroups, tileSource, withGroupSource } from '@/lib/equipment-sources'
 import type { EquipmentInput } from '@/hooks/use-inventory'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import {
-  SOURCE_KINDS,
+  DISCOVERY_KINDS,
   SOURCE_KIND_LABELS,
+  SOURCE_KIND_NOUNS,
   discoveryRowFor,
   notReportingText,
   signatureWarning,
   trackingNote,
   sourceKindOf,
   type DiscoveryRow,
+  type SourceKind,
   type VesselDiscoveryResponse,
 } from '@/lib/vessel-settings'
 
@@ -25,6 +28,8 @@ interface EquipmentSourceSectionProps {
   /** The saved item's id; null on a brand new draft. */
   id: string | null
   draft: EquipmentInput
+  /** What the saved item holds now ({} for a new draft), to tell a staged take from a source already held. */
+  savedSources?: Record<string, string>
   setDraft: Dispatch<SetStateAction<EquipmentInput>>
   discovery: VesselDiscoveryResponse
   canWrite: boolean
@@ -36,55 +41,70 @@ function rowLabel(row: DiscoveryRow, timeZone: string | undefined): string {
   return reading === '' ? row.source : `${row.source} · ${reading}`
 }
 
+/** An item holds one source of its own and one AC meter: the two slots a take can fill. */
+function slotOf(group: SourceKind | null): 'own' | 'ac' {
+  return group === 'ac' ? 'ac' : 'own'
+}
+
 /**
- * The home of an equipment item's SignalK source: the one node the boat reports
- * that this item owns. An engine, a battery, an alternator, a solar controller,
- * a tank, a generator, a charger or an inverter owns one; other gear owns none.
- * The list is what the boat is reporting now plus whatever this item already
- * owns, so a source cannot be typed in. A source another item owns is listed
- * with its reading and its owner; choosing it stages a swap or move, which the
- * editor confirms in its Save bar. A new item cannot take one.
+ * The home of an equipment item's SignalK sources: what the boat reports that
+ * this item is. An item holds one source of its own (an engine, a battery, a
+ * tank, a generator and so on, or none for other gear) and may hold one AC meter
+ * beside it; the generator's real power is read from the generator item's AC
+ * meter. One row per source, each a list of what the boat is reporting now plus
+ * whatever this item already owns, so a source cannot be typed in. A source
+ * another item owns is listed with its reading and its owner; choosing it stages
+ * a swap or move, which the editor confirms in its Save bar. One swap or move is
+ * staged per save, and a new item cannot take one.
  *
  * A battery item also carries its bank's capacity, cell count and optional
  * voltage overrides, which no instrument reports reliably.
  */
-export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrite }: EquipmentSourceSectionProps) {
+export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft, discovery, canWrite }: EquipmentSourceSectionProps) {
   const draftSource = tileSource(draft)?.source ?? ''
+  const draftAC = acSource(draft)
   const kind = sourceKindOf(draftSource)
-  const known = discovery.groups.some((g) => g.rows.some((r) => r.source === draftSource))
   const timeZone = useVesselStateSelector(selectTimeZone)
-  const warning = signatureWarning(discoveryRowFor(discovery, draftSource))
   const noData = !discovery.connected && discovery.groups.length === 0
+  // The row of a source of one's own shows while the item holds one, and as the
+  // empty first row of an item that holds nothing at all.
+  const showOwnRow = draftSource !== '' || Object.keys(draft.sources).length === 0
+  const addable = addableGroups(draft.sources).filter((g) => !(showOwnRow && g !== 'ac'))
 
   const [pickError, setPickError] = useState('')
+  const [adding, setAdding] = useState<SourceKind | null>(null)
 
-  const pick = (source: string) => {
-    // sourcesOf throws for a source no item can own; say so here, never inside
-    // the state updater, where it would blank the editor.
-    let sources: Record<string, string>
-    try {
-      sources = sourcesOf(source)
-    } catch (err) {
-      setPickError(err instanceof Error ? err.message : 'That source cannot be chosen')
-      return
+  // The source this draft would take from another item, if any, and which slot
+  // it fills: a second take in the other slot would be two per save.
+  const stagedSlot = (() => {
+    for (const [group, source] of Object.entries(draft.sources)) {
+      const owner = sourceOwner(discovery, source)
+      if (owner && owner.id !== id && savedSources[group] !== source) return slotOf(group as SourceKind)
     }
+    return null
+  })()
+
+  const apply = (sources: Record<string, string>) => {
     setPickError('')
-    const owner = sourceOwner(discovery, source)
     setDraft((prev) => {
       const next = { ...prev, sources }
       // Choosing a source another item owns asks the server to take it from
       // that item when this one is saved.
-      if (owner && owner.id !== id) next.take_source_from = owner.id
+      const owners = Object.values(sources)
+        .map((source) => sourceOwner(discovery, source))
+        .filter((owner) => owner !== null && owner.id !== id)
+      if (owners.length > 0 && owners[0]) next.take_source_from = owners[0].id
       else delete next.take_source_from
+      const own = Object.entries(sources).find(([g]) => g !== 'ac')?.[1] ?? ''
       // Bank figures belong to a battery; the server refuses them anywhere else.
-      if (sourceKindOf(source) !== 'battery') {
+      if (sourceKindOf(own) !== 'battery') {
         next.capacity_ah = 0
         next.cells = 0
         next.warn_voltage = 0
         next.high_voltage = 0
       }
       // Tank levels belong to a tank, and the server refuses them anywhere else.
-      if (sourceKindOf(source) !== 'tank') {
+      if (sourceKindOf(own) !== 'tank') {
         next.tank_warn_percent = 0
         next.tank_alarm_percent = 0
         next.tank_alarms_off = false
@@ -93,60 +113,147 @@ export function EquipmentSourceSection({ id, draft, setDraft, discovery, canWrit
     })
   }
 
+  /** Sets one source of the draft. An own source replaces the item's other own source; None removes it. */
+  const pick = (slot: 'own' | 'ac', source: string) => {
+    if (source === '') {
+      const rest = Object.fromEntries(Object.entries(draft.sources).filter(([g]) => (slot === 'ac' ? g !== 'ac' : g === 'ac')))
+      apply(rest)
+      return
+    }
+    // A source that is none of the shapes cannot be chosen; say so here, never
+    // inside the state updater, where it would blank the editor.
+    const group = sourceKindOf(source)
+    if (group === null) {
+      setPickError(`${source} is not a source an item can own`)
+      return
+    }
+    apply(withGroupSource(draft.sources, group, source))
+    setAdding(null)
+  }
+
   const number = (value: string, parse: (v: string) => number): number => {
     const parsed = parse(value)
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
   }
 
+  /** The options of one group's rows (an owned one is disabled for a new item and for a second take). */
+  const rowOptions = (group: SourceKind) => {
+    const rows = discovery.groups.find((g) => g.kind === group)?.rows ?? []
+    return rows.map((row) => {
+      const takenBy = row.item && row.item.id !== id ? row.item.name : null
+      const conflicting = takenBy !== null && stagedSlot !== null && stagedSlot !== slotOf(group) && row.source !== draft.sources[group]
+      // A new item has no saved record to swap with, so it cannot take one.
+      return (
+        <option key={row.source} value={row.source} disabled={takenBy !== null && (id === null || conflicting)}>
+          {takenBy ? `${rowLabel(row, timeZone)} · on ${takenBy}` : rowLabel(row, timeZone)}
+        </option>
+      )
+    })
+  }
+
+  const warnings = (source: string) => {
+    const warning = signatureWarning(discoveryRowFor(discovery, source))
+    return warning !== '' ? <p role="alert" className="text-sm text-destructive">{warning}</p> : null
+  }
+
   return (
     <FormSection
-      title="SignalK source"
-      description="The one thing the boat reports that this item is: an engine, a battery, a tank and so on. Other gear leaves it empty. Tiles showing this item follow its source, and its name is what tiles, alarms and Mate call it."
+      title="SignalK sources"
+      description="What the boat reports that this item is: an engine, a battery, a tank and so on, plus an AC meter on a generator. Other gear leaves it empty. Tiles showing this item follow its sources, and its name is what tiles, alarms and Mate call it."
     >
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="equipment-signalk-source">Source</FieldLabel>
-          <select
-            id="equipment-signalk-source"
-            className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
-            value={draftSource}
-            disabled={!canWrite}
-            onChange={(e) => pick(e.target.value)}
-          >
-            <option value="">None</option>
-            {SOURCE_KINDS.map((k) => {
-              const group = discovery.groups.find((g) => g.kind === k)
-              if (!group || group.rows.length === 0) return null
-              return (
-                <optgroup key={k} label={SOURCE_KIND_LABELS[k]}>
-                  {group.rows.map((row) => {
-                    const takenBy = row.item && row.item.id !== id ? row.item.name : null
-                    // A new item has no saved record to swap with, so it cannot take one.
-                    return (
-                      <option key={row.source} value={row.source} disabled={takenBy !== null && id === null}>
-                        {takenBy ? `${rowLabel(row, timeZone)} · on ${takenBy}` : rowLabel(row, timeZone)}
-                      </option>
-                    )
-                  })}
-                </optgroup>
-              )
-            })}
-            {/* Discovery never lists a switch, so a switch item's own source is shown as it is. */}
-            {draftSource !== '' && !known && <option value={draftSource}>{kind === 'switch' ? draftSource : `${draftSource} · not reporting now`}</option>}
-          </select>
-          {noData ? (
-            <FieldDescription>Helmcentral has no data from SignalK yet, so there is nothing to pick from. Check the connection in Settings.</FieldDescription>
-          ) : (
+        {showOwnRow && (
+          <Field>
+            <FieldLabel htmlFor="equipment-signalk-source">Source</FieldLabel>
+            <select
+              id="equipment-signalk-source"
+              className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
+              value={draftSource}
+              disabled={!canWrite}
+              onChange={(e) => pick('own', e.target.value)}
+            >
+              <option value="">None</option>
+              {DISCOVERY_KINDS.filter((k) => k !== 'ac').map((k) => {
+                const group = discovery.groups.find((g) => g.kind === k)
+                if (!group || group.rows.length === 0) return null
+                return <optgroup key={k} label={SOURCE_KIND_LABELS[k]}>{rowOptions(k)}</optgroup>
+              })}
+              {/* Discovery never lists a switch, so a switch item's own source is shown as it is. */}
+              {draftSource !== '' && !discovery.groups.some((g) => g.rows.some((r) => r.source === draftSource)) && (
+                <option value={draftSource}>{kind === 'switch' ? draftSource : `${draftSource} · not reporting now`}</option>
+              )}
+            </select>
+            {noData ? (
+              <FieldDescription>Helmcentral has no data from SignalK yet, so there is nothing to pick from. Check the connection in Settings.</FieldDescription>
+            ) : (
+              <FieldDescription>
+                Only sources that report what this kind of item needs, now or when Helmcentral last saw them, can be chosen. A source belongs to one item: pick one that another item has to swap with it, or to move it here.
+              </FieldDescription>
+            )}
+            {warnings(draftSource)}
+          </Field>
+        )}
+
+        {draftAC !== '' && (
+          <Field>
+            <FieldLabel htmlFor="equipment-ac-source">AC meter</FieldLabel>
+            <select
+              id="equipment-ac-source"
+              className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
+              value={draftAC}
+              disabled={!canWrite}
+              onChange={(e) => pick('ac', e.target.value)}
+            >
+              <option value="">None</option>
+              {rowOptions('ac')}
+              {!discovery.groups.some((g) => g.rows.some((r) => r.source === draftAC)) && <option value={draftAC}>{`${draftAC} · not reporting now`}</option>}
+            </select>
             <FieldDescription>
-              Only sources that report what this kind of item needs, now or when Helmcentral last saw them, can be chosen. A source belongs to one item: pick one that another item has to swap with it, or to move it here.
+              The meter on this item&apos;s AC output. On the generator it is where the Generator tile&apos;s power comes from.
             </FieldDescription>
-          )}
-          {pickError !== '' && <p role="alert" className="text-sm text-destructive">{pickError}</p>}
-          {warning !== '' && <p role="alert" className="text-sm text-destructive">{warning}</p>}
-          {!noData && trackingNote(discovery.tracking) !== '' && (
-            <FieldDescription>{trackingNote(discovery.tracking)}</FieldDescription>
-          )}
-        </Field>
+            {warnings(draftAC)}
+          </Field>
+        )}
+
+        {adding !== null && (
+          <Field>
+            <FieldLabel htmlFor="equipment-add-source">{adding === 'ac' ? 'AC meter' : `Source (${SOURCE_KIND_NOUNS[adding]})`}</FieldLabel>
+            <div className="flex min-w-0 items-center gap-2">
+              <select
+                id="equipment-add-source"
+                className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
+                value=""
+                disabled={!canWrite}
+                onChange={(e) => pick(slotOf(adding), e.target.value)}
+              >
+                <option value="">Choose one…</option>
+                {rowOptions(adding)}
+              </select>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(null)}>Cancel</Button>
+            </div>
+          </Field>
+        )}
+
+        {canWrite && addable.length > 0 && adding === null && (
+          <Field>
+            <FieldLabel htmlFor="equipment-add-source-group">Add a source</FieldLabel>
+            <select
+              id="equipment-add-source-group"
+              className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm"
+              value=""
+              onChange={(e) => { if (e.target.value !== '') setAdding(e.target.value as SourceKind) }}
+            >
+              <option value="">Add a source…</option>
+              {addable.map((g) => <option key={g} value={g}>{g === 'ac' ? 'AC meter' : SOURCE_KIND_NOUNS[g]}</option>)}
+            </select>
+            <FieldDescription>An item holds one source of its own and one AC meter.</FieldDescription>
+          </Field>
+        )}
+
+        {pickError !== '' && <p role="alert" className="text-sm text-destructive">{pickError}</p>}
+        {!noData && trackingNote(discovery.tracking) !== '' && (
+          <FieldDescription>{trackingNote(discovery.tracking)}</FieldDescription>
+        )}
 
         {kind === 'battery' && (
           <FormRow>

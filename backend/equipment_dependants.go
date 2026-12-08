@@ -74,11 +74,23 @@ var dependantFeatures = []dependantFeature{
 	{[]sourceGroup{sourceTank}, "The Tanks tile"},
 }
 
-// equipmentDependantsFor computes the dependants of the item id from the
-// dashboard pages and ribbon, the roles block, the alarm rules (including the
-// ones raised from gauge zones) and the feature table. It returns the store's
-// not-found error for an item that does not exist.
+// dependantACFeature is the line an item's AC meter earns when the item is the
+// generator: the generator's real power comes from it.
+const dependantACFeature = "Generator real power on the Generator tile"
+
+// equipmentDependantsFor computes the dependants of the whole item id, for a
+// delete. It returns the store's not-found error for an item that does not
+// exist.
 func equipmentDependantsFor(id string) (equipmentDependants, error) {
+	return equipmentDependantsForGroup(id, "")
+}
+
+// equipmentDependantsForGroup computes the dependants of the item id from the
+// dashboard pages and ribbon, the roles block, the alarm rules (including the
+// ones raised from gauge zones) and the feature table. A group limits it to what
+// reads that one source of the item, for the editor asking before one source
+// goes; "" is the whole item.
+func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependants, error) {
 	out := equipmentDependants{ItemID: id,
 		Tiles: []dependantTile{}, Roles: []dependantRole{}, AlarmRules: []dependantAlarmRule{}, Features: []string{}}
 	item, err := globalDocumentStore.GetEquipment(id)
@@ -87,8 +99,17 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 	}
 	source := strings.TrimSpace(tileSource(item))
 	group, _, _ := parseSource(source)
+	if only != "" {
+		source = strings.TrimSpace(item.Sources[string(only)])
+		group = only
+	}
+	// The item's own source is read by the tiles, the roles and the checks
+	// below; its AC meter only by the generator's real power.
+	ownGroupAsked := only == "" || only != sourceAC
 
-	out.Tiles = collectDependantTiles(id, item.Name)
+	if ownGroupAsked {
+		out.Tiles = collectDependantTiles(id, item.Name)
+	}
 
 	roles, err := loadVesselRoles(getEnv("SETTINGS_FILE", "../settings.yaml"))
 	if err != nil {
@@ -96,19 +117,20 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 	}
 	var roleFields []string
 	for _, spec := range roleSpecs {
-		if *spec.get(&roles) == id {
+		if *spec.get(&roles) == id && (only == "" || spec.group == only) {
 			out.Roles = append(out.Roles, dependantRole{Role: spec.field, Label: spec.title})
 			roleFields = append(roleFields, spec.field)
 		}
 	}
+	holdsGenerator := roles.Generator == id
 
-	if slices.Contains(roles.SolarItemsToWatch, id) {
+	if slices.Contains(roles.SolarItemsToWatch, id) && (only == "" || only == sourceSolar) {
 		out.Roles = append(out.Roles, dependantRole{Role: "solar_items_to_watch", Label: "Hot water solar charger"})
 	}
 
-	out.AlarmRules = collectDependantRules(id, source, roleFields)
+	out.AlarmRules = collectDependantRules(id, source, roleFields, only)
 
-	if source != "" {
+	if source != "" && ownGroupAsked {
 		for _, f := range dependantFeatures {
 			for _, g := range f.groups {
 				if g == group {
@@ -116,6 +138,9 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 				}
 			}
 		}
+	}
+	if holdsGenerator && item.Sources[string(sourceAC)] != "" && (only == "" || only == sourceAC) {
+		out.Features = append(out.Features, dependantACFeature)
 	}
 	return out, nil
 }
@@ -186,7 +211,7 @@ func titleIfOwner(owner bool, name string) string {
 // from a tank's levels or an item's profile zones, which carry the item id. A
 // plain gauge's zones carry no item and are found by the prefix of the path
 // under the item's source (ADR 0314: they move to item and reading later).
-func collectDependantRules(id, source string, roleFields []string) []dependantAlarmRule {
+func collectDependantRules(id, source string, roleFields []string, only sourceGroup) []dependantAlarmRule {
 	rules := []dependantAlarmRule{}
 	seen := map[string]bool{}
 	add := func(r alarmRule, kind string) {
@@ -199,6 +224,9 @@ func collectDependantRules(id, source string, roleFields []string) []dependantAl
 	underSource := func(r alarmRule) bool {
 		return source != "" && (r.Path == source || strings.HasPrefix(r.Path, source+"."))
 	}
+	// The derived rules (a gauge's zones, a tank's levels) belong to the item's
+	// own source, never to its AC meter.
+	ownGroupAsked := only != sourceAC
 	holdsRole := map[string]bool{}
 	for _, f := range roleFields {
 		holdsRole[f] = true
@@ -211,9 +239,12 @@ func collectDependantRules(id, source string, roleFields []string) []dependantAl
 			} else {
 				add(r, dependantRuleOther)
 			}
-		case r.ItemID == id:
+		case r.ItemID == id && (only == "" || r.SourceGroup == string(only)):
 			add(r, dependantRuleOther)
 		}
+	}
+	if !ownGroupAsked {
+		return rules
 	}
 	for _, r := range zoneDerivedAlarmRules() {
 		if r.ItemID == id || (r.ItemID == "" && underSource(r)) {
@@ -229,8 +260,15 @@ func collectDependantRules(id, source string, roleFields []string) []dependantAl
 }
 
 // GET /api/inventory/equipment/:id/dependants
+//
+// With ?group=ac (or any source group) it lists only what reads that source of
+// the item; with none it is the whole item, as a delete needs.
 func equipmentDependantsHandler(c echo.Context) error {
-	dependants, err := equipmentDependantsFor(c.Param("id"))
+	only := sourceGroup(strings.TrimSpace(c.QueryParam("group")))
+	if only != "" && !validSourceGroup(only) {
+		return c.JSON(http.StatusBadRequest, map[string]string{"field": "group", "message": "unknown source group " + string(only)})
+	}
+	dependants, err := equipmentDependantsForGroup(c.Param("id"), only)
 	if err != nil {
 		return writeDocumentError(c, err)
 	}

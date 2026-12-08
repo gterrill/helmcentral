@@ -50,9 +50,9 @@ type vesselView struct {
 	// Tanks maps "<category>.<id>" (fuel.2), lower-cased, to the mapped item's
 	// name. The tank tile lists a tank only when it has one.
 	Tanks map[string]string
-	// RolesNone holds the roles (by field name, "generator_ac_instance"
-	// included) the operator answered "this boat has none". It reads as unset
-	// everywhere else in this view; only the setup status looks at it.
+	// RolesNone holds the roles (by field name) the operator answered "this boat
+	// has none". It reads as unset everywhere else in this view; only the setup
+	// status looks at it.
 	RolesNone map[string]bool
 	// RoleItems is the equipment item each role resolved to, by role field
 	// ("port_alternator"). A role that is unset, "none" or no longer fits is not in
@@ -65,9 +65,14 @@ type vesselView struct {
 type vesselElectricalSettings struct {
 	// GeneratorInstance is the <id> in electrical.generator.<id>.
 	GeneratorInstance string
-	// GeneratorACInstance is the <id> in electrical.ac.<id>, the AC input
-	// that measures the generator's real power.
+	// GeneratorACInstance is the <id> in electrical.ac.<id>, the AC meter the
+	// generator item holds: what measures the generator's real power. Blank when
+	// the generator has none.
 	GeneratorACInstance string
+	// GeneratorACMissing is the generator item's name when the generator role
+	// names an item that holds no AC meter, "" otherwise. It is not a setup gap:
+	// the Generator tile says "<name> has no AC meter" and shows no real power.
+	GeneratorACMissing string
 	// ShoreChargerInstance is the <id> in electrical.chargers.<id>.
 	ShoreChargerInstance string
 	// InverterInstance is the <id> in electrical.inverters.<id>.
@@ -227,7 +232,7 @@ func sourceItemsQ(q sqlQueryer) ([]sourceItem, error) {
 		}
 		it.TankAlarmsOff = alarmsOff != 0
 		it.Sources = oneSource(source)
-		if si, ok := newSourceItem(it); ok {
+		if si, ok := newSourceItemFor(it, source); ok {
 			items = append(items, si)
 		}
 	}
@@ -288,8 +293,15 @@ func loadVesselView(settingsPath string) (vesselView, error) {
 // resolveVesselView is the whole of how items and roles become a vesselView.
 func resolveVesselView(roles vesselRoles, items []sourceItem) vesselView {
 	var v vesselView
+	// byID holds each item's own source and acByID its AC meter, so an item
+	// that holds both is found by either.
 	byID := map[string]sourceItem{}
+	acByID := map[string]sourceItem{}
 	for _, it := range items {
+		if it.Group == sourceAC {
+			acByID[it.ID] = it
+			continue
+		}
 		byID[it.ID] = it
 		switch it.Group {
 		case sourceEngine:
@@ -351,23 +363,22 @@ func resolveVesselView(roles vesselRoles, items []sourceItem) vesselView {
 			v.Electrical.InverterInstance = it.Instance
 		case "generator":
 			v.Electrical.GeneratorInstance = it.Instance
+			// The generator's real power is read from the AC meter its item
+			// holds. With none there is no real power, and the tile says why.
+			if ac, ok := acByID[it.ID]; ok {
+				v.Electrical.GeneratorACInstance = ac.Instance
+			} else {
+				v.Electrical.GeneratorACMissing = it.Name
+			}
 		}
 	}
 	if id := roles.HouseBank; id != "" && id != roleNone && v.HouseBank == nil {
 		v.HouseBankUnresolved = true
 	}
-	// With no generator there is no generator AC input, whatever an earlier
-	// choice left in the block.
-	if roles.GeneratorACInstance != roleNone && roles.Generator != roleNone {
-		v.Electrical.GeneratorACInstance = roles.GeneratorACInstance
-	}
 	for _, spec := range roleSpecs {
 		if *spec.get(&roles) == roleNone {
 			v.markRoleNone(spec.field)
 		}
-	}
-	if roles.GeneratorACInstance == roleNone {
-		v.markRoleNone("generator_ac_instance")
 	}
 	return v
 }

@@ -122,7 +122,7 @@ beforeEach(() => {
         row('electrical.batteries.1', '1', [{ label: 'Voltage', text: '76.70 V' }], { bus_name: 'BlueSolar', charger_input: true }),
       ] },
       { kind: 'alternator', mappable: true, rows: [] },
-      { kind: 'ac', mappable: false, rows: [row('electrical.ac.5', '5', [{ label: 'Real power', text: '1250 W' }])] },
+      { kind: 'ac', mappable: true, signature_label: 'real power', rows: [row('electrical.ac.5', '5', [{ label: 'Real power', text: '1250 W' }])] },
     ],
     detectors: {
       frozen: { ready: false, missing: 'Assign an engine to a propulsion source' },
@@ -234,9 +234,11 @@ describe('Settings -> SignalK: Discovery', () => {
     await screen.findByText('propulsion.port')
     expect(screen.getByRole('heading', { name: 'Engines' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Batteries' })).toBeInTheDocument()
-    // A kind with nothing reporting is not listed, and neither are AC inputs.
+    // A kind with nothing reporting is not listed; an AC meter is a kind like the rest.
     expect(screen.queryByRole('heading', { name: 'Alternators' })).toBeNull()
-    expect(screen.queryByText('electrical.ac.5')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'AC meters' })).toBeInTheDocument()
+    expect(screen.getByText('electrical.ac.5')).toBeInTheDocument()
+    expect(screen.getByText('Real power 1250 W')).toBeInTheDocument()
     expect(screen.getByText('RPM 1800 rpm · Coolant 77 °C')).toBeInTheDocument()
     expect(screen.getByText('Voltage 27.20 V · State of charge 79%')).toBeInTheDocument()
   })
@@ -246,8 +248,35 @@ describe('Settings -> SignalK: Discovery', () => {
 
     await screen.findByText('propulsion.port')
     expect(screen.getByText('Port engine')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Assign to item' })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: 'Assign to item' })).toHaveLength(4)
+    // An AC meter is only ever assigned to an item that exists.
     expect(screen.getAllByRole('button', { name: 'Create item' })).toHaveLength(3)
+  })
+
+  it('offers an AC meter Assign only, to generator and Other items that have none', async () => {
+    equipmentItems = [
+      item({ id: 'gen-1', name: 'Generator', system: 'electrical', kind: 'generator', sources: { generator: 'electrical.generator.0' } }),
+      item({ id: 'gen-2', name: 'Spare generator', system: 'electrical', kind: 'generator', sources: { generator: 'electrical.generator.1', ac: 'electrical.ac.9' } }),
+      item({ id: 'shore', name: 'Shore meter', kind: 'other' }),
+      item({ id: 'bank-1', name: 'Lithium bank', system: 'electrical', kind: 'battery', sources: { battery: 'electrical.batteries.512' } }),
+    ]
+    render(<SignalKDiscoverySection />)
+
+    await screen.findByText('electrical.ac.5')
+    const ac = screen.getByText('electrical.ac.5').closest('div.grid') as HTMLElement
+    expect(within(ac).queryByRole('button', { name: 'Create item' })).toBeNull()
+    fireEvent.click(within(ac).getByRole('button', { name: 'Assign to item' }))
+    const picker = within(ac).getByLabelText('Item for electrical.ac.5')
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual(['Choose an item…', 'Generator', 'Shore meter'])
+    fireEvent.change(picker, { target: { value: 'gen-1' } })
+    fireEvent.click(within(ac).getByRole('button', { name: 'Assign' }))
+
+    // The item keeps its own source and gains the meter.
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment/gen-1') && (init as RequestInit | undefined)?.method === 'PUT')
+      expect(put).toBeDefined()
+      expect(JSON.parse(String((put![1] as RequestInit).body)).sources).toEqual({ generator: 'electrical.generator.0', ac: 'electrical.ac.5' })
+    })
   })
 
   it('says Not reporting for a source an item still owns that the boat has stopped reporting', async () => {
@@ -555,10 +584,9 @@ describe('Settings -> SignalK: Roles', () => {
     fireEvent.change(bank, { target: { value: 'bank-1' } })
     fireEvent.change(screen.getByLabelText('Port alternator'), { target: { value: 'alt-2' } })
     fireEvent.change(screen.getByLabelText('Starboard alternator'), { target: { value: 'alt-12' } })
-    fireEvent.change(screen.getByLabelText('Generator AC input'), { target: { value: '5' } })
 
     await waitFor(() => expect(pendingRoles()).toEqual({
-      ...emptyVesselRoles, house_bank: 'bank-1', port_alternator: 'alt-2', starboard_alternator: 'alt-12', generator_ac_instance: '5',
+      ...emptyVesselRoles, house_bank: 'bank-1', port_alternator: 'alt-2', starboard_alternator: 'alt-12',
     }))
   })
 
@@ -576,14 +604,6 @@ describe('Settings -> SignalK: Roles', () => {
     const charger = await screen.findByLabelText('Shore charger')
     expect((charger as HTMLSelectElement).value).toBe('gone-1')
     expect(within(charger).getByRole('option', { name: 'Item no longer assigned' })).toBeInTheDocument()
-  })
-
-  it('keeps a saved AC input the boat no longer reports, marked not reporting', async () => {
-    renderRoles({ ...emptyVesselRoles, generator_ac_instance: '9' })
-
-    const ac = await screen.findByLabelText('Generator AC input')
-    expect(within(ac).getByRole('option', { name: '9 · not reporting' })).toBeInTheDocument()
-    expect(within(ac).getByRole('option', { name: '5 · 1250 W' })).toBeInTheDocument()
   })
 
   it('shows each check as not set up with what is missing', async () => {
@@ -667,35 +687,16 @@ describe('Settings -> SignalK -> Roles: choosing from what the boat reports', ()
 
   it('leaves the boat\'s own name out when it gives none', async () => {
     renderRoles()
-    const generator = await screen.findByLabelText('Generator AC input')
-    expect(within(generator).getByRole('option', { name: '5 · 1250 W' })).toBeInTheDocument()
     const alt = await screen.findByLabelText('Port alternator')
     expect(alt.querySelector('optgroup')).toBeNull()
   })
 
-  it('disables the generator AC input, with a hint, when the boat has no generator', async () => {
-    renderRoles({ ...emptyVesselRoles, generator: 'none' })
-    const ac = await screen.findByLabelText('Generator AC input')
-    expect(ac).toBeDisabled()
-    expect(screen.getByText(/no generator/i)).toBeInTheDocument()
-  })
+  it('has no Generator AC input: the meter belongs to the generator item', async () => {
+    renderRoles()
 
-  it('does not list a saved "none" AC input as an instance that is not reporting', async () => {
-    renderRoles({ ...emptyVesselRoles, generator_ac_instance: 'none' })
-
-    const ac = await screen.findByLabelText('Generator AC input')
-    expect((ac as HTMLSelectElement).value).toBe('none')
-    expect(within(ac).getAllByRole('option', { name: 'This boat has none' })).toHaveLength(1)
-    expect(within(ac).queryByRole('option', { name: /not reporting/ })).toBeNull()
-  })
-
-  it('clears the generator AC input when the generator is set to none', async () => {
-    renderRoles({ ...emptyVesselRoles, generator: 'gen-1', generator_ac_instance: '5' })
-
-    const generator = await screen.findByLabelText('Generator')
-    fireEvent.change(generator, { target: { value: 'none' } })
-
-    await waitFor(() => expect(pendingRoles()).toEqual({ ...emptyVesselRoles, generator: 'none', generator_ac_instance: '' }))
+    await screen.findByLabelText('Generator')
+    expect(screen.queryByLabelText('Generator AC input')).toBeNull()
+    expect(pendingRoles()).not.toHaveProperty('generator_ac_instance')
   })
 
   it('says the boat is not reporting any of a kind when there is nothing to choose', async () => {
@@ -722,7 +723,7 @@ describe('Settings -> SignalK -> Roles: This boat has none', () => {
     renderRoles()
 
     await screen.findByLabelText('House bank')
-    for (const label of ['Port alternator', 'Starboard alternator', 'Shore charger', 'Inverter', 'Generator', 'Generator AC input']) {
+    for (const label of ['Port alternator', 'Starboard alternator', 'Shore charger', 'Inverter', 'Generator']) {
       expect(within(screen.getByLabelText(label)).getByRole('option', { name: 'This boat has none' })).toBeInTheDocument()
     }
     expect(within(screen.getByLabelText('House bank')).queryByRole('option', { name: 'This boat has none' })).toBeNull()

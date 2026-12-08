@@ -138,9 +138,7 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
   const choose = async (field: ItemRoleField, label: string, kind: SourceKind, value: string) => {
     setErrors((prev) => ({ ...prev, [field]: '' }))
     if (!value.startsWith(SOURCE_PREFIX)) {
-      // No generator means no generator AC input: drop the old choice so a
-      // stale value is not saved behind the disabled select.
-      setRole(field === 'generator' && value === ROLE_NONE ? { generator: value, generator_ac_instance: '' } : { [field]: value })
+      setRole({ [field]: value })
       return
     }
     setBusyField(field)
@@ -161,20 +159,16 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
     }
   }
 
-  const emptyLine = (kind: SourceKind | 'ac'): string | null => {
+  const emptyLine = (kind: SourceKind): string | null => {
     if (discoveryLoading) return null
     if (!discovery.connected) return "SignalK isn't connected."
-    const noun = kind === 'ac' ? 'AC inputs' : SOURCE_KIND_LABELS[kind].toLowerCase()
-    return `The boat isn't reporting any ${noun}.`
+    return `The boat isn't reporting any ${SOURCE_KIND_LABELS[kind].toLowerCase()}.`
   }
-  const acRows = discoveryRows(discovery, 'ac')
-  const noGenerator = roles.generator === ROLE_NONE
-  const acMissing = roles.generator_ac_instance !== '' && roles.generator_ac_instance !== ROLE_NONE && !acRows.some((r) => r.instance === roles.generator_ac_instance)
 
   return (
     <FormSection
       title="Roles"
-      description="Pick which equipment item plays each part. The Battery & Power tile, its dawn projection and state-of-charge bands, the Alternators tile, the Generator tile and the anomaly checks read these. Each list holds the items assigned to that kind of source, then the sources the boat is reporting: choosing one makes the item for it. Choosing a source from the boat creates its item straight away; the role itself is saved with Save. Anything left as Not set shows no data; This boat has none answers the question and shows no data either. The hot water heater is set up under Settings > Hot water."
+      description="Pick which equipment item plays each part. The Battery & Power tile, its dawn projection and state-of-charge bands, the Alternators tile, the Generator tile and the anomaly checks read these. Each list holds the items assigned to that kind of source, then the sources the boat is reporting: choosing one makes the item for it. Choosing a source from the boat creates its item straight away; the role itself is saved with Save. Anything left as Not set shows no data; This boat has none answers the question and shows no data either. The generator's AC meter is assigned to the generator item under Settings > SignalK > Discovery. The hot water heater is set up under Settings > Hot water."
     >
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         {ITEM_ROLES.map(({ field, label, kind }) => {
@@ -222,28 +216,6 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
             </div>
           )
         })}
-
-        <div className="grid min-w-0 gap-1.5">
-          <FieldLabel htmlFor="role-generator_ac_instance">Generator AC input</FieldLabel>
-          <select
-            id="role-generator_ac_instance"
-            className="h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm tabular-nums"
-            value={roles.generator_ac_instance}
-            disabled={noGenerator}
-            onChange={(e) => setRole({ generator_ac_instance: e.target.value })}
-          >
-            <option value="">Not set</option>
-            <option value={ROLE_NONE}>This boat has none</option>
-            {acRows.map((row) => (
-              <option key={row.instance} value={row.instance}>
-                {row.instance} · {row.metrics.find((m) => m.label === 'Real power')?.text ?? '--'}
-              </option>
-            ))}
-            {acMissing && <option value={roles.generator_ac_instance}>{roles.generator_ac_instance} · not reporting</option>}
-          </select>
-          {noGenerator && <p className="text-xs text-muted-foreground">Not needed: this boat has no generator.</p>}
-          {!noGenerator && acRows.length === 0 && !acMissing && emptyLine('ac') && <p className="text-xs text-muted-foreground">{emptyLine('ac')}</p>}
-        </div>
       </div>
 
       <div className="flex flex-col gap-2">

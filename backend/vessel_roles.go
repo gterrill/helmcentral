@@ -18,9 +18,8 @@ import (
 // item's source moves the role with it and nothing here holds a SignalK path.
 //
 // Nothing ships a default for any role: an absent block, or a role left blank,
-// means that figure has no data. Generator AC input is the one role that is
-// not an item: it is an electrical.ac.<id> instance (an AC meter), which no
-// item kind owns, so it stays the bare instance id it always was.
+// means that figure has no data. The generator's AC meter is no role: it is the
+// ac source of the item the generator role names (ADR 0314).
 
 type vesselRoles struct {
 	// HouseBank is the battery item whose state of charge, voltage and current
@@ -37,9 +36,6 @@ type vesselRoles struct {
 	ShoreCharger string `yaml:"shore_charger" json:"shore_charger"`
 	Inverter     string `yaml:"inverter" json:"inverter"`
 	Generator    string `yaml:"generator" json:"generator"`
-	// GeneratorACInstance is the <id> in electrical.ac.<id>, the AC input that
-	// measures the generator's real power.
-	GeneratorACInstance string `yaml:"generator_ac_instance" json:"generator_ac_instance"`
 	// HotWaterHeater is the switch item that powers the hot water heater. The
 	// item owns electrical.switches.<id>; the controller reads and writes its
 	// .state. Nothing acts until it is chosen, and the switch must accept a
@@ -55,6 +51,11 @@ type vesselRoles struct {
 	// "288". It is read so the file still parses and the entries can be named in
 	// the log, never used, and never written back (rolesBlockMap drops it).
 	LegacySolarChargers []string `yaml:"solar_chargers_to_watch,omitempty" json:"-"`
+	// LegacyGeneratorAC is the generator_ac_instance an older version stored,
+	// the <id> in electrical.ac.<id>. It is read so the file still parses and
+	// the value can be named in the log, never used, and never written back. The
+	// generator's AC meter is now a source of the generator item.
+	LegacyGeneratorAC string `yaml:"generator_ac_instance,omitempty" json:"-"`
 }
 
 // hotWaterRelayRe is the shape of the heater's old switch path, kept to
@@ -98,6 +99,31 @@ func noteLegacySolarChargers(entries []string) {
 	log.Printf("roles settings: solar_chargers_to_watch (%s) is from an older version and is ignored: the hot water heater now watches solar charger items, so choose the solar chargers again under Settings > Hot water", key)
 }
 
+// legacyGeneratorACLog remembers which old generator AC inputs have been
+// reported, so each is logged once per process.
+var legacyGeneratorACLog = struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}{seen: map[string]bool{}}
+
+// noteLegacyGeneratorAC logs, once per distinct value, the generator AC input an
+// older version stored. It is ignored: the generator's AC meter is a source of
+// the generator item, and the operator assigns it under Discovery.
+func noteLegacyGeneratorAC(value string) {
+	value = strings.TrimSpace(value)
+	// "none" said the boat has no such meter, so there is nothing to assign.
+	if value == "" || value == roleNone {
+		return
+	}
+	legacyGeneratorACLog.mu.Lock()
+	defer legacyGeneratorACLog.mu.Unlock()
+	if legacyGeneratorACLog.seen[value] {
+		return
+	}
+	legacyGeneratorACLog.seen[value] = true
+	log.Printf("roles settings: generator_ac_instance (%s) is from an older version and is ignored: the generator's AC meter is now a source of the generator item, so assign it to the generator item under Settings > SignalK > Discovery", value)
+}
+
 // plainPathSegments is true when every dotted segment is a name, never empty
 // or a dot-only segment.
 func plainPathSegments(path string) bool {
@@ -123,9 +149,7 @@ type roleSpec struct {
 
 // roleNone is the stored answer "this boat has none". It is distinct from a
 // blank role (not answered yet): it completes setup, and every reader treats
-// it exactly like unset for data. No item id can equal it (ids are UUIDs), and
-// no instance id is called "none" in practice, so it is reserved for the
-// generator's AC input too.
+// it exactly like unset for data. No item id can equal it (ids are UUIDs).
 const roleNone = "none"
 
 var roleSpecs = []roleSpec{
@@ -145,7 +169,6 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 		p := spec.get(&r)
 		*p = strings.TrimSpace(*p)
 	}
-	r.GeneratorACInstance = strings.TrimSpace(r.GeneratorACInstance)
 	var ids []string
 	seen := map[string]bool{}
 	for _, p := range r.SolarItemsToWatch {
@@ -171,7 +194,11 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles) *settingsValidationError {
 	byID := map[string]sourceItem{}
 	for _, it := range items {
-		byID[it.ID] = it
+		// An item that holds an AC meter beside its own source is listed twice; a
+		// role names the item by its own source.
+		if it.Group != sourceAC {
+			byID[it.ID] = it
+		}
 	}
 	for _, spec := range roleSpecs {
 		id := *spec.get(&r)
@@ -197,9 +224,6 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 	}
 	if r.PortAlternator != "" && r.PortAlternator != roleNone && r.PortAlternator == r.StarboardAlternator {
 		return &settingsValidationError{Field: "roles.starboard_alternator", Message: "port and starboard must be different alternators"}
-	}
-	if r.GeneratorACInstance != "" && !alternatorInstanceIDRe.MatchString(r.GeneratorACInstance) {
-		return &settingsValidationError{Field: "roles.generator_ac_instance", Message: "the generator's AC input must be an instance id (letters, digits, _ or -)"}
 	}
 	if len(r.SolarItemsToWatch) > maxSolarItemsToWatch {
 		return &settingsValidationError{Field: "roles.solar_items_to_watch", Message: fmt.Sprintf("choose at most %d solar chargers to watch", maxSolarItemsToWatch)}
@@ -245,6 +269,8 @@ func decodeRolesYAML(buf []byte) (vesselRoles, error) {
 	}
 	noteLegacySolarChargers(result.LegacySolarChargers)
 	result.LegacySolarChargers = nil
+	noteLegacyGeneratorAC(result.LegacyGeneratorAC)
+	result.LegacyGeneratorAC = ""
 	return normalizeVesselRoles(result), nil
 }
 
@@ -261,6 +287,7 @@ func parseRolesBlock(settings map[string]any) (vesselRoles, error) {
 // "roles".
 func rolesBlockMap(r vesselRoles) (map[string]any, error) {
 	r.LegacySolarChargers = nil
+	r.LegacyGeneratorAC = ""
 	buf, err := yaml.Marshal(r)
 	if err != nil {
 		return nil, fmt.Errorf("roles settings: marshalling roles block: %w", err)
