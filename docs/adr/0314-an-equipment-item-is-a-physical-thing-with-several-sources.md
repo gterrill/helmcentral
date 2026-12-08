@@ -297,3 +297,45 @@ comes back. It is a seed, not a conversion: nothing moves onto it.
 - **Mate's `vessel_particulars` record is a different record type.** It uses the
   same id string, but a Mate change names its type as well as its id, so the two
   never meet.
+
+## Built in PR 4a
+
+An item's SignalK source moves into a table of its own, with no change an
+operator can see. PR 4 is split in three: 4a is storage, 4b makes the API carry
+`sources` keyed by group, and 4c adds the `ac` group, the editor's Sources list
+and removes `generator_ac_instance`. Until 4b the API keeps `signalk_source` and
+`source_kind`, and an item holds at most one source.
+
+```sql
+equipment_sources(item_id, source_group, source)
+  PRIMARY KEY (item_id, source_group), UNIQUE(source),
+  item_id REFERENCES equipment(id) ON DELETE CASCADE, CHECK (item_id <> 'vessel')
+```
+
+- **One row per group per item, and each source on one item.** The primary key
+  and `UNIQUE(source)` replace the partial unique index on the old column, which
+  is dropped. The check keeps the Vessel sourceless in the table as well as in
+  the validators.
+- **Deleting an item removes its rows.** The business database enforces foreign
+  keys (`openSQLite` reads the pragma back), so the cascade fires, and the
+  delete path reads the source first so the item's rules go back to the Vessel.
+- **A swap or move deletes the giver's row before writing the taker's**, so
+  `UNIQUE(source)` never trips inside the transaction.
+- **A rule moves with its item only inside a group.** `updateEquipmentTx`
+  releases an item's rules to the Vessel when its group changes, as before.
+
+### The one-off copy
+
+When the table does not exist yet, one transaction creates it, copies each
+non-empty `equipment.signalk_source` into it and drops the old partial unique
+index. On every later start the table exists and nothing is copied, so a source
+the operator clears stays cleared. The old column is left as it was at upgrade
+and never written again, so a rollback to the previous build still finds its
+sources. It is a dead column, as `hour_meter_path` is.
+
+This is an operator-approved exception to "nothing converts". The operator
+decided it because the hot water heater's switch cannot be picked again by
+hand, so a plain "start empty" would lose a mapping that cannot be rebuilt. A
+stored value that does not parse, two items holding one source, or a source on
+the Vessel stops startup with an error naming the items. Nothing is skipped.
+The log carries one line with the number copied, and only when it copied any.

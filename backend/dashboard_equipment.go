@@ -68,7 +68,7 @@ func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 // equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
 // store lock for, such as a transaction.
 func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
-	rows, err := q.Query(`SELECT id, name, signalk_source, profile_id FROM equipment`)
+	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, e.profile_id FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}

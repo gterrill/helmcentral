@@ -51,6 +51,11 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Changed
 
+- **Equipment sources move to new storage on the first start.** Helmcentral
+  copies each item's source across by itself, so you've nothing to do and every
+  mapping stays as it was. If it can't read an item's source, start-up stops and
+  the log names the item. Clear or fix that item's source as the log says, then
+  restart.
 - **Equipment has a kind, and each kind has a built-in generic profile.** The
   kinds are engine, alternator, generator, battery, heater, tank, solar charger,
   charger, inverter, circuit and other. Items you made without a profile show as
