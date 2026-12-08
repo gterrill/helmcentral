@@ -27,6 +27,7 @@ import {
 import { COLLISION_ALARM_RULE_PREFIX, type ActiveAlarm, type AlarmMateReview } from '@/hooks/use-alarms'
 import { formatAppLocation } from '@/lib/app-location'
 import { runCostLabel } from '@/lib/watches'
+import { joinEquipmentLabel, labelEquipmentList } from '@/lib/maintenance-equipment-labels'
 import { forecastWarningDetailsUrl, type ForecastWarnings } from '@/hooks/use-forecast-warnings'
 import { useSignalKPaths } from '@/hooks/use-signalk-paths'
 import type { MateAskOptions } from '@/hooks/use-mate-sheet-request'
@@ -593,25 +594,27 @@ function RuleRow({ rule, unit, firing, onEdit, onDelete }: RuleRowProps) {
   return (
     <div className={rowClassName}>
       <div className="min-w-0">
-        <p className="truncate text-sm">
-          {rule.label}
+        {/* The label truncates on its own; the marks sit beside it and wrap
+            below on a phone, so a long label never hides them. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <p className="min-w-0 max-w-full truncate text-sm">{rule.label}</p>
           {!rule.enabled && (
-            <span className="ml-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Disabled</span>
+            <span className="shrink-0 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Disabled</span>
           )}
           {rule.derived && (
-            <span className="ml-2 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <span className="shrink-0 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
               {rule.id.startsWith(TANK_ALARM_RULE_PREFIX) ? 'From the tank levels' : 'From a gauge zone'}
             </span>
           )}
           {rule.needs_item && (
-            <span className="ml-2 text-[10px] uppercase tracking-[0.16em] text-amber-600 dark:text-amber-400">Choose its item</span>
+            <span className="shrink-0 text-[10px] uppercase tracking-[0.16em] text-amber-600 dark:text-amber-400">Choose its item</span>
           )}
           {firing && (
-            <span className="ml-2 rounded-xs bg-amber-100 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.16em] text-amber-700">
+            <span className="shrink-0 rounded-xs bg-amber-100 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.16em] text-amber-700">
               firing
             </span>
           )}
-        </p>
+        </div>
         <p className="wrap-break-word text-xs text-muted-foreground">
           <RuleCondition rule={rule} unit={unit} />
         </p>
@@ -738,6 +741,14 @@ function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, it
     && !draft.role
     && draft.item_id !== ALARM_VESSEL_ITEM_ID
     && !holders.items.some((item) => item.id === draft.item_id)
+  // Two items of one name are told apart by their source, e.g. both engines.
+  const itemLabels = labelEquipmentList(
+    holders.items.map((item) => ({ id: item.id, name: item.name, alias: null, location: item.source ?? null })),
+  )
+  const itemLabel = (id: string | undefined, fallback: string): string => {
+    const label = id ? itemLabels.get(id) : undefined
+    return label ? joinEquipmentLabel(label) : fallback
+  }
   const watched = watchedTarget(draft, holders)
   const unit = unitsByPath.get(watched.path)
   const hasUnit = typeof unit === 'string' && unit.trim() !== ''
@@ -775,7 +786,7 @@ function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, it
                   <option value={`item:${draft.item_id}`}>{itemName ?? 'This item'}</option>
                 )}
                 {holders.items.map((item) => (
-                  <option key={item.id} value={`item:${item.id}`}>{item.name}</option>
+                  <option key={item.id} value={`item:${item.id}`}>{itemLabel(item.id, item.name)}</option>
                 ))}
               </optgroup>
             )}
@@ -783,7 +794,7 @@ function RuleForm({ draft, error, isEditing, unitsByPath, holders, needsItem, it
               <optgroup label="Whichever item is chosen as">
                 {holders.roles.map((role) => (
                   <option key={role.role} value={`role:${role.role}`}>
-                    {role.item_name ? `${role.label} (${role.item_name})` : `${role.label} (none chosen)`}
+                    {role.item_name ? `${role.label} (${itemLabel(role.item_id, role.item_name)})` : `${role.label} (none chosen)`}
                   </option>
                 ))}
               </optgroup>

@@ -141,6 +141,27 @@ describe('RuleForm threshold unit', () => {
   })
 })
 
+describe('rule card marks', () => {
+  it('keeps the marks outside the truncated label so a long label cannot hide them', () => {
+    holdersMock.value = { vessel: { id: 'vessel', name: 'Vessel' }, items: [], roles: [] }
+    renderDrawer([rule({ label: 'Cummins QSB 6.7 boost pressure running high', needs_item: true, enabled: false })])
+    const label = screen.getByText('Cummins QSB 6.7 boost pressure running high')
+    expect(label.className).toContain('truncate')
+    for (const text of ['Choose its item', 'Disabled']) {
+      const mark = screen.getByText(text)
+      expect(label.contains(mark)).toBe(false)
+      expect(mark.closest('.truncate')).toBeNull()
+    }
+  })
+
+  it('keeps the derived mark outside the truncated label too', () => {
+    holdersMock.value = { vessel: { id: 'vessel', name: 'Vessel' }, items: [], roles: [] }
+    renderDrawer([rule({ label: 'A very long derived gauge zone alarm label', derived: true, id: 'gauge-zone:1' })])
+    const mark = screen.getByText('From a gauge zone')
+    expect(mark.closest('.truncate')).toBeNull()
+  })
+})
+
 describe('what a rule watches', () => {
   const tank = { id: 'tank-1', name: 'Fuel starboard', source_group: 'tank', source: 'tanks.fuel.2' }
   const bare = { id: 'tank-2', name: 'Spare tank', source_group: 'tank' }
@@ -225,6 +246,23 @@ describe('what a rule watches', () => {
     renderDrawer([rule({ path: 'tanks.fuel.2.currentLevel', item_id: 'tank-1', source_group: 'tank', reading: 'currentLevel', label: 'Fuel low' })])
     fireEvent.click(screen.getByRole('button', { name: /edit fuel low/i }))
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('tells two items with the same name apart by their source, and leaves a unique name alone', () => {
+    const port = { id: 'e1', name: 'Cummins QSB 6.7', source_group: 'engine', source: 'propulsion.port' }
+    const starboard = { id: 'e2', name: 'Cummins QSB 6.7', source_group: 'engine', source: 'propulsion.starboard' }
+    holdersMock.value = {
+      vessel: { id: 'vessel', name: 'Vessel' },
+      items: [port, starboard, tank],
+      roles: [{ role: 'port_engine', label: 'Port engine', source_group: 'engine', item_id: 'e1', item_name: 'Cummins QSB 6.7' }],
+    }
+    renderDrawer([])
+    fireEvent.click(screen.getByRole('button', { name: /add rule/i }))
+    const watches = screen.getByLabelText('Watches')
+    expect(within(watches).getByRole('option', { name: 'Cummins QSB 6.7 (propulsion.port)' })).toBeInTheDocument()
+    expect(within(watches).getByRole('option', { name: 'Cummins QSB 6.7 (propulsion.starboard)' })).toBeInTheDocument()
+    expect(within(watches).getByRole('option', { name: 'Fuel starboard' })).toBeInTheDocument()
+    expect(within(watches).getByRole('option', { name: 'Port engine (Cummins QSB 6.7 (propulsion.port))' })).toBeInTheDocument()
   })
 
   it('marks a rule stored before alarms followed equipment, and asks for its item', () => {
