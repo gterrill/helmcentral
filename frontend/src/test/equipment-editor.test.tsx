@@ -82,7 +82,7 @@ function makeItem(overrides: Partial<EquipmentItem> = {}): EquipmentItem {
     location_detail: '',
     install_date: '',
     signalk_source: '', capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, source_kind: '', hour_meter_source: '',
-    profile_id: '',
+    profile_id: '', kind: 'other',
     aliases: [],
     verified_aboard: false,
     notes: '',
@@ -111,7 +111,21 @@ const profiles = [
     schema_version: 1, kind: 'generator', id: 'cummins-onan-13-5kw-60hz', name: 'Onan 13.5kW',
     manufacturer: 'Onan', model: '13.5 kW MDKD', gauges: [],
   },
+  { schema_version: 1, kind: 'generator', id: 'old-profile', name: 'Old generator', gauges: [] },
+  { schema_version: 1, kind: 'engine', id: 'yanmar-4jh', name: 'Yanmar 4JH', gauges: [] },
+  { schema_version: 1, kind: 'engine', id: 'generic.engine', name: 'Engine' },
+  { schema_version: 1, kind: 'generator', id: 'generic.generator', name: 'Generator' },
+  { schema_version: 1, kind: 'battery', id: 'generic.battery', name: 'Battery' },
+  { schema_version: 1, kind: 'other', id: 'generic.other', name: 'Other' },
 ]
+
+const KIND_LABELS: Record<string, string> = {
+  engine: 'Engine', alternator: 'Alternator', generator: 'Generator', battery: 'Battery', heater: 'Heater', tank: 'Tank',
+  solar_charger: 'Solar charger', charger: 'Charger', inverter: 'Inverter', circuit: 'Circuit', vessel: 'Vessel', other: 'Other',
+}
+const kindsBody = Object.entries(KIND_LABELS).map(([kind, label]) => ({
+  kind, label, generic_profile_id: `generic.${kind}`, reserved: kind === 'vessel',
+}))
 
 // What the boat reports: a generator and an engine the item can own, a
 // battery owned by another item, and a battery bank source.
@@ -178,6 +192,9 @@ function stubFetch() {
     }
     if (u.includes('/api/inventory/zones')) {
       return Promise.resolve({ ok: true, json: async () => ({ zones }) })
+    }
+    if (u.endsWith('/api/equipment-kinds')) {
+      return Promise.resolve({ ok: true, json: async () => kindsBody })
     }
     if (u.includes('/api/equipment-profiles')) {
       return Promise.resolve({ ok: true, json: async () => ({ profiles, problems: [] }) })
@@ -344,6 +361,19 @@ async function waitForLoaded() {
   await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Generator'))
 }
 
+async function pickFrom(combobox: string, option: string) {
+  // The kinds and profiles arrive a moment after the item does.
+  await waitFor(() => expect(screen.getByRole('combobox', { name: combobox })).toBeEnabled())
+  fireEvent.click(screen.getByRole('combobox', { name: combobox }))
+  // The source select on the same page is a native one with its own "None".
+  const choice = (await screen.findAllByRole('option', { name: option })).find((el) => el.tagName !== 'OPTION')!
+  fireEvent.pointerDown(choice)
+  fireEvent.pointerUp(choice)
+  fireEvent.click(choice)
+}
+const pickKind = (label: string) => pickFrom('Kind', label)
+const pickMake = (name: string) => pickFrom('Make and model', name)
+
 // ADR 0142: Delete moved from its own always-visible button into Page's
 // overflow "More actions" menu (Page's secondaryActions slot, the Polaris
 // details-header convention this pattern library follows) - opening the
@@ -422,7 +452,8 @@ describe('EquipmentEditor', () => {
     expect(within(aside).getByLabelText('Zone')).toBeInTheDocument()
     expect(within(aside).getByLabelText('Bin')).toBeInTheDocument()
     expect(within(aside).getByLabelText('Location detail')).toBeInTheDocument()
-    expect(within(aside).getByLabelText('Profile')).toBeInTheDocument()
+    expect(within(aside).getByLabelText('Kind')).toBeInTheDocument()
+    expect(within(aside).getByLabelText('Make and model')).toBeInTheDocument()
     expect(within(aside).getByLabelText('Add alias')).toBeInTheDocument()
     expect(within(aside).getByLabelText('Install date')).toBeInTheDocument()
 
@@ -896,11 +927,8 @@ describe('EquipmentEditor', () => {
     render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
     await waitForLoaded()
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Profile' }))
-    const option = await screen.findByRole('option', { name: 'Onan 13.5kW' })
-    fireEvent.pointerDown(option)
-    fireEvent.pointerUp(option)
-    fireEvent.click(option)
+    await pickKind('Generator')
+    await pickMake('Onan 13.5kW')
 
     await waitFor(() => expect(screen.getByLabelText('Manufacturer')).toHaveValue('Onan'))
     expect(screen.getByLabelText('Model')).toHaveValue('13.5 kW MDKD')
@@ -908,11 +936,7 @@ describe('EquipmentEditor', () => {
 
   describe('changing the profile of an item with a schedule (ADR 0148)', () => {
     async function pickProfile(name: string) {
-      fireEvent.click(screen.getByRole('combobox', { name: 'Profile' }))
-      const option = await screen.findByRole('option', { name })
-      fireEvent.pointerDown(option)
-      fireEvent.pointerUp(option)
-      fireEvent.click(option)
+      await pickMake(name === 'No profile' ? 'None' : name)
     }
     const putCalls = () => fetchMock.mock.calls.filter(([url, init]) =>
       /\/equipment\/eq-1$/.test(String(url)) && (init as RequestInit | undefined)?.method === 'PUT')
@@ -1078,9 +1102,140 @@ describe('EquipmentEditor', () => {
     it('does not ask for a preview on an unsaved new item', async () => {
       render(<EquipmentEditor id={null} onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
       await screen.findByLabelText('Name')
+      await pickKind('Generator')
       await pickProfile('Onan 13.5kW')
       await screen.findByLabelText('Model')
       expect(fetchMock.mock.calls.some(([u]) => String(u).includes('profile-change-preview'))).toBe(false)
+    })
+  })
+
+  describe('kind and make and model (ADR 0314)', () => {
+    const putBodies = () => fetchMock.mock.calls
+      .filter(([url, init]) => /\/equipment\/eq-1$/.test(String(url)) && (init as RequestInit | undefined)?.method === 'PUT')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { profile_id: string })
+
+    it('shows an item with no profile as Other', async () => {
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Other'))
+    })
+
+    it('sets the kind\'s generic profile when a kind is chosen', async () => {
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await pickKind('Battery')
+      await waitFor(() => expect(fetchMock.mock.calls.some(([u]) =>
+        String(u).includes('/equipment/eq-1/maintenance/profile-change-preview?profile_id=generic.battery'))).toBe(true))
+      expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Battery')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(putBodies()).toHaveLength(1))
+      expect(putBodies()[0].profile_id).toBe('generic.battery')
+    })
+
+    it('puts the item back on the generic when the kind changes away from a make and model, after the jobs confirmation', async () => {
+      currentItem = makeItem({ profile_id: 'cummins-onan-13-5kw-60hz' })
+      profilePreviewBody = { kept: [], leaving: [{ service_id: 'belt', description: 'Drive belt' }], new: [] }
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await pickKind('Engine')
+      await screen.findByText('Drive belt')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      const dialog = await screen.findByRole('alertdialog')
+      expect(putBodies()).toHaveLength(0)
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change profile' }))
+      await waitFor(() => expect(putBodies()).toHaveLength(1))
+      expect(putBodies()[0].profile_id).toBe('generic.engine')
+    })
+
+    it('lists only the non-generic profiles of the item\'s kind under Make and model', async () => {
+      currentItem = makeItem({ profile_id: 'yanmar-4jh' })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Make and model' })).toHaveTextContent('Yanmar 4JH'))
+      fireEvent.click(screen.getByRole('combobox', { name: 'Make and model' }))
+      await screen.findAllByRole('option', { name: 'Yanmar 4JH' })
+      const names = screen.getAllByRole('option').filter((el) => el.tagName !== 'OPTION').map((el) => el.textContent)
+      expect(names).toEqual(expect.arrayContaining(['None', 'Yanmar 4JH']))
+      expect(names).not.toContain('Onan 13.5kW')
+      expect(names).not.toContain('Engine')
+      expect(names).not.toContain('Old generator')
+    })
+
+    it('offers a one-click hint from what the item reports, and the click sets the generic', async () => {
+      currentItem = makeItem({ signalk_source: 'electrical.batteries.0', source_kind: 'battery' })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      const hint = await screen.findByRole('button', { name: /make it a battery/i })
+      expect(screen.getByText(/reports as a battery/i)).toBeInTheDocument()
+      fireEvent.click(hint)
+
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Battery'))
+      expect(screen.queryByRole('button', { name: /make it a battery/i })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(putBodies()).toHaveLength(1))
+      expect(putBodies()[0].profile_id).toBe('generic.battery')
+    })
+
+    it('gives no hint when the item reports nothing that maps to a kind', async () => {
+      currentItem = makeItem({ signalk_source: 'electrical.switches.4', source_kind: 'switch' })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Other'))
+      expect(screen.queryByText(/reports as/i)).not.toBeInTheDocument()
+    })
+
+    it('keeps Make and model off until the kinds have loaded, and never blanks the profile from it', async () => {
+      currentItem = makeItem({ profile_id: 'generic.battery', kind: 'battery' })
+      const baseImpl = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url).endsWith('/api/equipment-kinds')) {
+          return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'kinds exploded' }) })
+        }
+        return baseImpl(url, init)
+      })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent(/battery/i))
+      expect(screen.getByRole('combobox', { name: 'Kind' })).toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Make and model' })).toBeDisabled()
+    })
+
+    it('trusts the server\'s kind for the saved profile when the profiles list fails to load', async () => {
+      currentItem = makeItem({ profile_id: 'yanmar-4jh', kind: 'engine' })
+      const baseImpl = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url).includes('/api/equipment-profiles')) {
+          return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'profiles exploded' }) })
+        }
+        return baseImpl(url, init)
+      })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Engine'))
+      await screen.findByText(/profiles exploded/)
+      expect(screen.queryByText(/can't be read/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/Choose a kind to replace it/)).not.toBeInTheDocument()
+    })
+
+    it('does nothing when None is chosen on an item that is already Other with no profile', async () => {
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await pickMake('None')
+      expect(fetchMock.mock.calls.some(([u]) => String(u).includes('profile-change-preview'))).toBe(false)
+      // Nothing changed, so the form is not dirty.
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveTextContent('Other')
+    })
+
+    it('shows an error naming the profile when it cannot be read, not Other', async () => {
+      currentItem = makeItem({ profile_id: 'gone-profile', kind: '' })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('gone-profile')
+      expect(screen.getByRole('combobox', { name: 'Kind' })).not.toHaveTextContent('Other')
     })
   })
 
@@ -1090,11 +1245,8 @@ describe('EquipmentEditor', () => {
     await waitForLoaded()
     expect(screen.getByLabelText('Manufacturer')).toHaveValue('Kohler')
 
-    fireEvent.click(screen.getByRole('combobox', { name: 'Profile' }))
-    const option = await screen.findByRole('option', { name: 'Onan 13.5kW' })
-    fireEvent.pointerDown(option)
-    fireEvent.pointerUp(option)
-    fireEvent.click(option)
+    await pickKind('Generator')
+    await pickMake('Onan 13.5kW')
 
     await waitFor(() => expect(screen.getByLabelText('Model')).toHaveValue('13.5 kW MDKD'))
     // The operator's own manufacturer survives - only the blank model filled in.

@@ -328,7 +328,7 @@ func documentErrorStatus(err error) (int, string) {
 		return http.StatusBadRequest, errEquipmentQuantityInvalid.Error()
 	case errors.Is(err, errEquipmentLocationMismatch):
 		return http.StatusBadRequest, errEquipmentLocationMismatch.Error()
-	case errors.Is(err, errEquipmentSourceInvalid):
+	case errors.Is(err, errEquipmentSourceInvalid), errors.Is(err, errEquipmentProfileReserved):
 		return http.StatusBadRequest, err.Error()
 	case isEquipmentSourceTaken(err), errors.Is(err, errEquipmentSourceMoved), errors.Is(err, errEquipmentSourceChanged):
 		return http.StatusConflict, err.Error()

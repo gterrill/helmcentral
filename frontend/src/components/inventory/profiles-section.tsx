@@ -19,8 +19,10 @@ import { Input } from '@/components/ui/input'
 import { apiBaseUrl } from '@/config/api'
 import { useEquipmentProfiles } from '@/hooks/use-equipment-profiles'
 import { ApiError, apiRequest } from '@/lib/api-query'
-import type { EngineProfile, EquipmentProfileValidationError } from '@/lib/engine-profiles'
+import type { EngineProfile, EquipmentKindId, EquipmentProfileValidationError } from '@/lib/engine-profiles'
+import { isGenericProfileId } from '@/lib/equipment-kinds'
 
+/** The kinds a new profile can start from a template for. */
 type ProfileKind = 'engine' | 'alternator' | 'generator' | 'battery'
 
 // Shown only before the first profile has actually loaded and settled (or
@@ -35,7 +37,7 @@ type ProfileKind = 'engine' | 'alternator' | 'generator' | 'battery'
 // nothing to act on.
 const defaultProfile = {
   schema_version: 1,
-  kind: 'engine' as ProfileKind,
+  kind: 'engine' as EquipmentKindId,
   id: '',
   name: '',
   file: '',
@@ -499,7 +501,7 @@ export function ProfilesSection({ canWrite = true }: ProfilesSectionProps) {
                 disabled={isEditing || saving || deleting}
               >
                 {profiles.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
+                  <option key={item.id} value={item.id}>{isGenericProfileId(item.id) ? `${item.name} (built in)` : item.name}</option>
                 ))}
               </select>
             </Field>
@@ -563,6 +565,9 @@ export function ProfilesSection({ canWrite = true }: ProfilesSectionProps) {
               <div>
                 <p className="text-sm font-medium">{profile.name}</p>
                 <p className="text-xs text-muted-foreground">{profile.file} · {profile.kind}</p>
+                {isGenericProfileId(profile.id) && (
+                  <p className="text-xs text-muted-foreground">This profile is built in, so it can be edited but not deleted.</p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -588,18 +593,20 @@ export function ProfilesSection({ canWrite = true }: ProfilesSectionProps) {
                   <Download className="h-4 w-4" />
                   Download
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="gap-2 text-destructive"
-                  aria-label="Delete equipment profile"
-                  onClick={handleDeleteClick}
-                  disabled={isCreating || deleting || loading || profiles.length === 0 || !canWrite}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  {deleting ? 'Deleting...' : 'Delete'}
-                </Button>
+                {!isGenericProfileId(profile.id) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="gap-2 text-destructive"
+                    aria-label="Delete equipment profile"
+                    onClick={handleDeleteClick}
+                    disabled={isCreating || deleting || loading || profiles.length === 0 || !canWrite}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {deleting ? 'Deleting...' : 'Delete'}
+                  </Button>
+                )}
               </div>
             </div>
           </div>

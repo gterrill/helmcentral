@@ -193,3 +193,16 @@ func TestTheSeedLeavesSwitchesOut(t *testing.T) {
 		t.Errorf("the seed asks for switches: %s", historyFluxRegex())
 	}
 }
+
+func TestSetupSaveMakesTheHeaterItemOnTheGenericHeaterProfile(t *testing.T) {
+	s := newHWSetupRig(t)
+	code, out := s.put(`{"hot_water_heater_source":"` + hwSwitchSource + `","floor_percent":40}`)
+	if code != 200 {
+		t.Fatalf("save: %d %+v", code, out)
+	}
+	id, _ := out["hot_water_heater"].(string)
+	item, err := globalDocumentStore.GetEquipment(id)
+	if err != nil || item.ProfileID != "generic.heater" {
+		t.Fatalf("the heater item must be a Heater, got profile %q (%v)", item.ProfileID, err)
+	}
+}

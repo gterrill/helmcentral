@@ -168,7 +168,7 @@ func TestCatalogueListAndCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profiles, _ := engineProfiles()
+	profiles, _ := operatorProfiles()
 	if len(profiles) != 2 {
 		t.Fatalf("cache not refreshed: %d", len(profiles))
 	}

@@ -79,7 +79,8 @@ func equipmentRecordType() *recordType {
 			{Name: "bin_id", Kind: kindID, Writable: true, Nullable: true, Ref: recordTypeBin, Description: "the bin it is in"},
 			{Name: "location_detail", Kind: kindString, Writable: true, Description: "free text about where, e.g. \"port side, behind the panel\""},
 			{Name: "install_date", Kind: kindDate, Writable: true, Description: "YYYY-MM-DD or blank"},
-			{Name: "profile_id", Kind: kindString, Writable: true, Description: "the equipment profile it follows"},
+			{Name: "profile_id", Kind: kindString, Writable: true, Description: "the equipment profile it follows: a make-and-model profile, or the kind's generic profile (generic.engine, generic.battery, generic.heater, generic.tank and so on; an empty value means Other)"},
+			{Name: "kind", Kind: kindString, Description: "what sort of thing it is, taken from its profile: engine, alternator, generator, battery, heater, tank, solar_charger, charger, inverter, circuit or other; empty when its profile cannot be read. Change it by setting profile_id to the kind's generic profile"},
 			{Name: "aliases", Kind: kindStringList, Writable: true, Description: "other names it goes by"},
 			{Name: "verified_aboard", Kind: kindBoolean, Writable: true, Description: "whether the operator has checked it is on the boat"},
 			{Name: "notes", Kind: kindString, Writable: true},
@@ -146,7 +147,7 @@ func equipmentSnapshot(it equipmentItem) recordSnapshot {
 			"part_number": it.PartNumber, "quantity": it.Quantity, "required_quantity": nilInt(it.RequiredQuantity),
 			"status": it.Status, "zone_id": nilStringPtr(it.ZoneID), "bin_id": nilStringPtr(it.BinID),
 			"location_detail": it.LocationDetail, "install_date": it.InstallDate,
-			"profile_id": it.ProfileID, "aliases": aliases, "verified_aboard": it.VerifiedAboard, "notes": it.Notes,
+			"profile_id": it.ProfileID, "kind": it.Kind, "aliases": aliases, "verified_aboard": it.VerifiedAboard, "notes": it.Notes,
 			"category": it.Category, "zone_name": it.ZoneName, "bin_code": it.BinCode,
 			"signalk_source": it.SignalKSource, "capacity_ah": it.CapacityAh, "cells": it.Cells,
 			"warn_voltage": it.WarnVoltage, "high_voltage": it.HighVoltage, "tank_warn_percent": it.TankWarnPercent, "tank_alarm_percent": it.TankAlarmPercent, "tank_alarms_off": it.TankAlarmsOff,
@@ -225,6 +226,8 @@ func mapInventoryError(err error) error {
 		return fieldErr("quantity", "quantity cannot be negative")
 	case errors.Is(err, errEquipmentSourceInvalid), isEquipmentSourceTaken(err):
 		return fieldErr("signalk_source", "%s", err)
+	case errors.Is(err, errEquipmentProfileReserved):
+		return fieldErr("profile_id", "a vessel profile is reserved for the Vessel and cannot be given to an item")
 	}
 	var inUse *inventoryInUseError
 	if errors.As(err, &inUse) {

@@ -317,6 +317,12 @@ func createDocumentsSchema(db *sql.DB) error {
 		return err
 	}
 
+	// An equipment item's kind is read from its profile row, so the table is
+	// there whichever store opens the database first.
+	if err := createProfileSchema(db); err != nil {
+		return err
+	}
+
 	if err := createPlansSchema(db); err != nil {
 		return err
 	}

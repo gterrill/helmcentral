@@ -59,10 +59,35 @@ func createProfileSchema(db *sql.DB) error {
 	return nil
 }
 
+// marshalProfileBody encodes a profile the way every stored row holds it.
+func marshalProfileBody(p engineProfile) (string, error) {
+	body, err := json.Marshal(p)
+	if err != nil {
+		return "", fmt.Errorf("profile store: encode %s: %w", p.ID, err)
+	}
+	return string(body), nil
+}
+
 // newProfileStore opens the profile table on ds's database handle. ds must
 // outlive the returned store, and nothing inside an inTx callback may call a
 // documentStore method (they take the same mutex and connection).
 func newProfileStore(ds *documentStore) (*profileStore, error) {
+	store, err := openProfileStore(ds)
+	if err != nil {
+		return nil, err
+	}
+	// The generic profiles are rows like any other, put back if missing and
+	// never overwritten, so the operator's edits to one survive a restart.
+	if err := seedGenericProfiles(ds.db); err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
+// openProfileStore is newProfileStore without the seeding: what a dry run of
+// convert-profile-rules opens, since it promises to write nothing. The server's
+// own start-up goes through newProfileStore.
+func openProfileStore(ds *documentStore) (*profileStore, error) {
 	if err := createProfileSchema(ds.db); err != nil {
 		return nil, err
 	}
@@ -201,10 +226,12 @@ func (s *profileStore) allRows() ([]profileRow, error) {
 	return out, nil
 }
 
+// count is the number of profiles the operator holds: the built-in generics,
+// which every store seeds, do not count.
 func (s *profileStore) count() (int, error) {
 	var n int
 	err := s.ds.Read(lockProfilesCount, func(q sqlQueryer) error {
-		if err := q.QueryRow(`SELECT COUNT(*) FROM equipment_profiles`).Scan(&n); err != nil {
+		if err := q.QueryRow(`SELECT COUNT(*) FROM equipment_profiles WHERE id NOT LIKE 'generic.%'`).Scan(&n); err != nil {
 			return fmt.Errorf("profile store: count: %w", err)
 		}
 		return nil

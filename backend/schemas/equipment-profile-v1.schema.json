@@ -6,7 +6,8 @@
     { "$ref": "#/definitions/engineProfile" },
     { "$ref": "#/definitions/alternatorProfile" },
     { "$ref": "#/definitions/generatorProfile" },
-    { "$ref": "#/definitions/batteryProfile" }
+    { "$ref": "#/definitions/batteryProfile" },
+    { "$ref": "#/definitions/otherKindProfile" }
   ],
   "definitions": {
     "baseProfile": {
@@ -15,7 +16,7 @@
       "required": ["schema_version", "kind", "id", "name"],
       "properties": {
         "schema_version": { "type": "integer", "const": 1 },
-        "kind": { "type": "string", "enum": ["engine", "alternator", "generator"] },
+        "kind": { "type": "string", "enum": ["engine", "alternator", "generator", "heater", "tank", "solar_charger", "charger", "inverter", "circuit", "vessel", "other"] },
         "id": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
         "manufacturer": { "type": "string" },
@@ -31,11 +32,7 @@
           "type": "array",
           "items": { "$ref": "#/definitions/service" }
         }
-      },
-      "anyOf": [
-        { "required": ["gauges"] },
-        { "required": ["service"] }
-      ]
+      }
     },
     "engineProfile": {
       "allOf": [
@@ -100,10 +97,31 @@
         }
       ]
     },
+    "otherKindProfile": {
+      "allOf": [
+        { "$ref": "#/definitions/baseProfile" },
+        {
+          "properties": {
+            "kind": { "enum": ["heater", "tank", "solar_charger", "charger", "inverter", "circuit", "vessel", "other"] },
+            "gauges": {
+              "type": "array",
+              "items": {
+                "allOf": [
+                  { "$ref": "#/definitions/gauge" },
+                  {
+                    "required": ["path_suffix"]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "batteryProfile": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "kind", "id", "name", "chemistry"],
+      "required": ["schema_version", "kind", "id", "name"],
       "properties": {
         "schema_version": { "type": "integer", "const": 1 },
         "kind": { "const": "battery" },

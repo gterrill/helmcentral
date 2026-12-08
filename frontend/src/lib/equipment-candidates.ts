@@ -1,6 +1,7 @@
 import type { EngineProfile } from '@/lib/engine-profiles'
 import type { TileItem } from '@/lib/equipment-tiles'
 import type { SourceKind } from '@/lib/vessel-settings'
+import { kindForSourceGroup } from '@/lib/equipment-kinds'
 
 /**
  * Which inventory items could be a given kind of equipment, for the tile picker
@@ -12,6 +13,11 @@ import type { SourceKind } from '@/lib/vessel-settings'
  *   system Electrical, or a profile of the same kind (alternator, generator,
  *   battery);
  * - a tank: system Fuel or Water.
+ *
+ * An item that has a kind is judged by it: a battery is a candidate for a
+ * battery row whatever its system, and a tank is never a candidate for an
+ * engine row. Only an item of kind Other (or one whose kind is not known) falls
+ * back to the system and profile rule above. The Vessel is never a candidate.
  *
  * Tools, consumables and spares are left out when the item model can tell: a
  * spare carries a part number or a target stock, a consumable is held in
@@ -49,6 +55,9 @@ export function candidateItems(kind: SourceKind, items: readonly TileItem[], pro
   const profileKind = PROFILE_KINDS[kind]
   return items.filter((item) => {
     if (item.signalk_source !== '' || !isInstalledEquipment(item)) return false
+    if (item.kind === 'vessel') return false
+    const rowKind = kindForSourceGroup(kind)
+    if (item.kind !== undefined && item.kind !== '' && item.kind !== 'other') return rowKind !== null && item.kind === rowKind
     if (SYSTEMS[kind].includes(item.system ?? '')) return true
     const profile = item.profile_id ? profiles.find((p) => p.id === item.profile_id) : undefined
     return profileKind !== undefined && profile?.kind === profileKind
