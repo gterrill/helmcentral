@@ -64,6 +64,9 @@ func loadProfileCatalogue(fsys fs.FS) ([]catalogueEntry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("profile catalogue %s: %w", name, err)
 		}
+		if err := refuseGenericProfileID(profile.ID); err != nil {
+			return nil, fmt.Errorf("profile catalogue %s: %w", name, err)
+		}
 		if other, dup := seen[profile.ID]; dup {
 			return nil, fmt.Errorf("profile catalogue %s: id %q is already defined by %s", name, profile.ID, other)
 		}
@@ -167,6 +170,9 @@ func copyCatalogueProfileHandler(c echo.Context) error {
 		profile.ID = newID
 	}
 	if err := validateProfileID(profile.ID); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
+	if err := refuseGenericProfileID(profile.ID); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 	if err := validateEngineProfile(profile); err != nil {

@@ -54,6 +54,40 @@ describe('candidateItems', () => {
   })
 })
 
+describe('candidateItems by kind', () => {
+  const inventory: TileItem[] = [
+    item({ id: 'bank', name: 'House bank', system: 'other', kind: 'battery' }),
+    item({ id: 'tank', name: 'Day tank', system: 'propulsion', kind: 'tank' }),
+    item({ id: 'odd', name: 'Odd engine', system: 'propulsion', kind: 'other' }),
+    item({ id: 'vessel', name: 'Vessel', system: 'propulsion', kind: 'vessel' }),
+    item({ id: 'pv', name: 'Roof panels', system: 'other', kind: 'solar_charger' }),
+  ]
+  const ids = (kind: Parameters<typeof candidateItems>[0]) => candidateItems(kind, inventory, profiles).map((i) => i.id)
+
+  it('offers a battery item to a battery row whatever its system', () => {
+    expect(ids('battery')).toEqual(['bank'])
+  })
+
+  it('does not offer a tank item to an engine row, even in Propulsion', () => {
+    expect(ids('engine')).toEqual(['odd'])
+  })
+
+  it('keeps the system rule for an item of kind Other', () => {
+    expect(ids('engine')).toContain('odd')
+    expect(ids('tank')).toEqual(['tank'])
+  })
+
+  it('maps a solar row to the solar charger kind', () => {
+    expect(ids('solar')).toEqual(['pv'])
+  })
+
+  it('never offers the Vessel', () => {
+    for (const kind of ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator', 'charger', 'inverter'] as const) {
+      expect(ids(kind)).not.toContain('vessel')
+    }
+  })
+})
+
 describe('candidateLabels', () => {
   it('tells two items with one name apart by location, then serial', () => {
     const a = item({ id: 'a', name: 'Cummins QSB 6.7', serial: '1001', zone_name: 'Engine room' })

@@ -805,6 +805,7 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, trackRoutes()...)
 	routes = append(routes, passageRoutes()...)
 	routes = append(routes, profileRoutes()...)
+	routes = append(routes, equipmentKindRoutes()...)
 	routes = append(routes, generatorRoutes()...)
 	routes = append(routes, hotWaterRoutes()...)
 	routes = append(routes, autopilotRoutes()...)

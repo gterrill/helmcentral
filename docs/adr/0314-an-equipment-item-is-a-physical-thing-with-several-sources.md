@@ -243,3 +243,30 @@ Solar chargers to watch become a list of solar items.
   group instead.
 - Tiles keep naming items, and an equipment tile can show readings from any of
   the item's sources.
+
+## Built in PR 3a
+
+Kinds and generic profiles landed first, ahead of the Vessel row. The operator
+settled four points on the way:
+
+- **Generic profiles are seeded rows.** Each kind has a row `generic.<kind>` in
+  the profiles table, inserted when the store opens and left alone if it already
+  exists. An edit to one survives a restart, and a row that goes missing comes
+  back empty. The operator can edit a generic's limits and service but cannot
+  delete it, change its kind or id, or give another profile the `generic.`
+  prefix. A constant in code would have made the first edit impossible.
+- **No profile reads as Other, and the editor hints.** Existing items convert
+  to nothing. An item whose source group maps to a kind (a battery source, an
+  engine source) shows a one-click hint to make it that kind. A profile that is
+  missing or failed to load gives no kind, shown as an error that names the
+  profile, never as Other.
+- **The server never fills a profile in from the source group.** Discovery's and
+  Roles' Create item send the generic of the row's group explicitly, and the
+  server stores what it is given. A kind taken from the source would have
+  returned the heater-as-relay problem this ADR set out to end.
+- **Changing the kind resets the item to that kind's generic.** The existing
+  profile-change preview lists the maintenance jobs that leave, and the operator
+  confirms them.
+
+The vessel kind exists as a generic so 3b can use it, and the store refuses it
+on any ordinary item, whoever asks: the REST handlers, Mate and import.

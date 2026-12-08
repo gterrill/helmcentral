@@ -40,7 +40,7 @@ function makeItem(overrides: Partial<EquipmentItem> = {}): EquipmentItem {
     location_detail: '',
     install_date: '',
     signalk_source: '', capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, source_kind: '', hour_meter_source: '',
-    profile_id: '',
+    profile_id: '', kind: 'other',
     aliases: [],
     verified_aboard: false,
     notes: '',

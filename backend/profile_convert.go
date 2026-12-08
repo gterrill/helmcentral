@@ -178,7 +178,9 @@ func runConvertProfileRulesCommand(args []string) int {
 		return 1
 	}
 	defer ds.Close()
-	store, err := newProfileStore(ds)
+	// Not newProfileStore: that seeds the generic profiles, and a dry run
+	// writes nothing. The server seeds them when it starts.
+	store, err := openProfileStore(ds)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert-profile-rules: %v\n", err)
 		return 1

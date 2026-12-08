@@ -157,7 +157,7 @@ func TestConvertDashboardTilesToEquipment(t *testing.T) {
 
 	// Zones moved to the profile where it had none, and the profile's own
 	// gearbox zone won over the tile's.
-	profiles, _ := engineProfiles()
+	profiles, _ := operatorProfiles()
 	var got engineProfile
 	for _, p := range profiles {
 		if p.ID == "yanmar-4jh" {
@@ -288,7 +288,12 @@ func TestConvertDashboardTilesConvertsUnitsAndDropsFuelBarZones(t *testing.T) {
 	}
 
 	profiles, _ := engineProfiles()
-	zones := profiles[0].Gauges[0].Zones
+	var zones []engineProfileZone
+	for _, p := range profiles {
+		if p.ID == barProfileWithoutZones().ID {
+			zones = p.Gauges[0].Zones
+		}
+	}
 	if len(zones) != 1 || zones[0].Direction != "below" || zones[0].Threshold == nil || *zones[0].Threshold < 0.99 || *zones[0].Threshold > 1.01 {
 		t.Errorf("14.5 psi is 1 bar on the profile, got %+v", zones)
 	}

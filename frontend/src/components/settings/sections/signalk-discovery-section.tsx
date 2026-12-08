@@ -19,6 +19,7 @@ import { markChargerInput, useVesselDiscovery } from '@/hooks/use-vessel-discove
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
+import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
 import {
   DISCOVERY_KINDS,
   SOURCE_KIND_LABELS,
@@ -192,6 +193,9 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
     ...BLANK_DRAFT,
     name: newName.trim(),
     system: systemForKind(kind),
+    // The server never fills a profile in from the source: the new item is
+    // sent on the generic profile of what the row reports.
+    profile_id: genericProfileForSourceGroup(kind),
     signalk_source: row.source,
   }))
 

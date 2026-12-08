@@ -114,10 +114,23 @@ Equipment profiles are reference data about a make and model: its gauges, its
 alarm bands and its manufacturer service intervals. They sit here, beside the
 gear that uses them.
 
-When you pick a profile on an equipment record, the blank manufacturer and
-model fields fill themselves in. The profile stays shared and unchanged, and
-the record just points at it. Gear with no profile is normal, and most of a
-boat will never have one.
+Every equipment record has a **Kind**: engine, alternator, generator, battery,
+heater, tank, solar charger, charger, inverter, circuit or other. Choosing a
+kind puts the record on that kind's generic profile, a built-in, empty profile
+you can edit but not delete. Under **Make and model** you can then pick a profile
+for the actual machine, and the blank manufacturer and model fields fill
+themselves in. The profile stays shared and unchanged, and the record just
+points at it. Gear with no make and model is normal, and most of a boat will
+never have one.
+
+A record with no profile at all shows as **Other**, and nothing is converted
+for you. When the record reports from a source, such as a battery, the page
+suggests the kind: "Reports as a battery: make it a Battery". One click sets it.
+If a record's profile can't be read, the page says so and names the profile
+instead of showing Other. Changing the kind moves the record back to the new
+kind's generic profile, so leaving a make and model asks you to confirm the
+service jobs that go with it. Items you create from Settings → SignalK start on
+their kind's generic profile.
 
 For the profile format itself, see
 [Equipment profiles](../reference/equipment-profiles.md).

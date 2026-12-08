@@ -206,18 +206,22 @@ type equipmentItem struct {
 	Quantity     int    `json:"quantity"`
 	// RequiredQuantity is how many of a spare the boat should carry; nil when
 	// nobody has said. On hand below it is "out of stock" for a spare.
-	RequiredQuantity *int      `json:"required_quantity"`
-	Status           string    `json:"status"`
-	ZoneID           *string   `json:"zone_id"`
-	BinID            *string   `json:"bin_id"`
-	LocationDetail   string    `json:"location_detail"`
-	InstallDate      string    `json:"install_date"`
-	ProfileID        string    `json:"profile_id"`
-	Aliases          []string  `json:"aliases"`
-	VerifiedAboard   bool      `json:"verified_aboard"`
-	Notes            string    `json:"notes"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	RequiredQuantity *int    `json:"required_quantity"`
+	Status           string  `json:"status"`
+	ZoneID           *string `json:"zone_id"`
+	BinID            *string `json:"bin_id"`
+	LocationDetail   string  `json:"location_detail"`
+	InstallDate      string  `json:"install_date"`
+	ProfileID        string  `json:"profile_id"`
+	// Kind is derived from the profile on every read and ignored on a write:
+	// "other" for an item with no profile, "" when its profile is missing or
+	// does not load.
+	Kind           string    `json:"kind"`
+	Aliases        []string  `json:"aliases"`
+	VerifiedAboard bool      `json:"verified_aboard"`
+	Notes          string    `json:"notes"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 
 	// SignalKSource is the one SignalK node this item owns (ADR 0187), for
 	// example propulsion.port or electrical.batteries.1; "" when it owns none.
@@ -1042,6 +1046,9 @@ func equipmentByID(q sqlQueryer, id string) (equipmentItem, error) {
 		return equipmentItem{}, err
 	}
 	it.ExclusivePhotoIDs = exclusive
+	if it.Kind, err = itemKind(q, it.ProfileID); err != nil {
+		return equipmentItem{}, err
+	}
 	return it, nil
 }
 
@@ -1115,6 +1122,9 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 		return equipmentItem{}, err
 	}
 	if err := validateEquipmentSource(tx, "", &item); err != nil {
+		return equipmentItem{}, err
+	}
+	if err := refuseReservedProfileTx(tx, item.ProfileID); err != nil {
 		return equipmentItem{}, err
 	}
 	item.Category = deriveEquipmentCategory(item.SignalKSource)
@@ -1205,6 +1215,9 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 		return equipmentItem{}, errEquipmentNotFound
 	}
 	if err := validateEquipmentSource(tx, id, &item); err != nil {
+		return equipmentItem{}, err
+	}
+	if err := refuseReservedProfileTx(tx, item.ProfileID); err != nil {
 		return equipmentItem{}, err
 	}
 	item.Category = deriveEquipmentCategory(item.SignalKSource)
@@ -1484,6 +1497,9 @@ func (s *documentStore) ListEquipment(filter equipmentFilter) ([]equipmentItem, 
 	}
 	photoMap, err := photoIDsForEquipmentIDs(s.db, ids)
 	if err != nil {
+		return nil, err
+	}
+	if err := fillItemKinds(s.db, out); err != nil {
 		return nil, err
 	}
 	for i := range out {

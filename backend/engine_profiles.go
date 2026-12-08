@@ -175,7 +175,7 @@ func validateEngineProfile(p engineProfile) error {
 	if p.SchemaVersion != 1 {
 		return fmt.Errorf("unsupported schema_version %d", p.SchemaVersion)
 	}
-	if p.Kind != profileKindEngine && p.Kind != profileKindAlternator && p.Kind != profileKindGenerator && p.Kind != profileKindBattery {
+	if !validEquipmentKind(p.Kind) {
 		return fmt.Errorf("unsupported kind %q", p.Kind)
 	}
 	if strings.TrimSpace(p.ID) == "" {
@@ -184,12 +184,30 @@ func validateEngineProfile(p engineProfile) error {
 	if strings.TrimSpace(p.Name) == "" {
 		return fmt.Errorf("profile requires a name")
 	}
-
-	if p.Kind == profileKindBattery {
-		return validateBatteryProfile(p)
+	// The vessel kind belongs to the Vessel's own generic profile alone.
+	if p.Kind == profileKindVessel && p.ID != genericProfileID(profileKindVessel) {
+		return fmt.Errorf("kind %q is reserved for the Vessel and cannot be used by profile %q", p.Kind, p.ID)
 	}
 
-	if len(p.Gauges) == 0 && len(p.Service) == 0 {
+	// The generic. prefix belongs to the built-in profiles: one per kind,
+	// each tied to its own kind. A generic may be left empty.
+	generic := false
+	if isGenericProfileID(p.ID) {
+		kind, ok := genericProfileKind(p.ID)
+		if !ok {
+			return fmt.Errorf("profile id %q is reserved: the generic. prefix belongs to the built-in profiles", p.ID)
+		}
+		if p.Kind != kind {
+			return fmt.Errorf("%s is the built-in profile for kind %q, so its kind cannot change", p.ID, kind)
+		}
+		generic = true
+	}
+
+	if p.Kind == profileKindBattery {
+		return validateBatteryProfile(p, generic)
+	}
+
+	if len(p.Gauges) == 0 && len(p.Service) == 0 && !generic {
 		return fmt.Errorf("profile has neither gauges nor service intervals")
 	}
 	if len(p.Gauges) > engineProfileMaxGauges {
@@ -255,11 +273,13 @@ func validateEngineProfile(p engineProfile) error {
 // Kind == profileKindBattery: chemistry plus per-cell charge thresholds
 // instead of gauges/zones. Called only after the shared id/name/schema
 // checks above, with p.Kind already normalised.
-func validateBatteryProfile(p engineProfile) error {
-	if strings.TrimSpace(p.Chemistry) == "" {
+func validateBatteryProfile(p engineProfile, generic bool) error {
+	// The built-in generic battery starts with no chemistry and no slots; the
+	// operator may fill in either, and what they add is checked as usual.
+	if strings.TrimSpace(p.Chemistry) == "" && !generic {
 		return fmt.Errorf("battery profile requires a chemistry")
 	}
-	if p.FullSOC == nil && p.ChargeWarn == nil && p.ChargeHigh == nil {
+	if p.FullSOC == nil && p.ChargeWarn == nil && p.ChargeHigh == nil && !generic {
 		return fmt.Errorf("battery profile has no threshold slots at all (full_soc, charge_warn or charge_high)")
 	}
 
@@ -640,6 +660,9 @@ func createEquipmentProfileHandler(c echo.Context) error {
 	if err := validateProfileID(id); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
+	if err := refuseGenericProfileID(id); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
 	if globalProfileStore == nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "profile store is not open"})
 	}
@@ -708,6 +731,9 @@ func deleteEquipmentProfileHandler(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}
 
+	if isGenericProfileID(id) {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "this profile is built in and cannot be deleted"})
+	}
 	if globalProfileStore == nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "profile store is not open"})
 	}

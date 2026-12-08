@@ -62,9 +62,10 @@ the generic one for a kind.
 _Avoid_: Template, equipment type
 
 **Generic profile**:
-The profile for a kind with no make or model, such as "Alternator". It is what
-an item has until the operator names its make and model, which they never have
-to.
+The built-in profile for a kind with no make or model, such as "Alternator". The
+operator can edit it but not delete it. It is what an item has until the
+operator names its make and model, which they never have to. An item with no
+profile chosen is Other.
 _Avoid_: Default profile, blank profile
 
 **Kind**:

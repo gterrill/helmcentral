@@ -523,7 +523,7 @@ func TestProfileDeleteWhileAnItemUsesItIs409(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Affected) != 1 || body.Affected[0].EquipmentID != item.ID {
 		t.Fatalf("the refusal must list the items, got %s", rec.Body.String())
 	}
-	if ps, _ := engineProfiles(); len(ps) != 2 {
+	if ps, _ := operatorProfiles(); len(ps) != 2 {
 		t.Fatalf("a refused delete must keep the profile")
 	}
 	if _, err := store.db.Exec(`UPDATE equipment SET profile_id = '' WHERE id = ?`, item.ID); err != nil {

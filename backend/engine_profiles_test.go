@@ -120,7 +120,7 @@ const goodAlternatorProfile = `{
 func TestLoadEngineProfiles(t *testing.T) {
 	setupEngineProfiles(t, map[string]string{"test.json": goodProfile})
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(problems) != 0 {
 		t.Fatalf("expected no problems, got %+v", problems)
 	}
@@ -164,7 +164,7 @@ func TestLoadEngineProfilesReportsBadFilesWithoutLosingGoodOnes(t *testing.T) {
 	}
 	setupEngineProfiles(t, cases)
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(profiles) != 1 || profiles[0].ID != "test-engine" {
 		t.Fatalf("expected only the good profile to load, got %+v", profiles)
 	}
@@ -183,7 +183,7 @@ func TestLoadEngineProfilesAcceptsSingleHeroGauge(t *testing.T) {
 		"hero.json": `{"id":"h","name":"H","gauges":[{"path_suffix":"oilPressure","label":"Oil","hero":true,"display":"numeric","quantity":"pressure","unit":"psi"}]}`,
 	})
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(problems) != 0 {
 		t.Fatalf("expected a single hero gauge to be accepted, got %+v", problems)
 	}
@@ -199,7 +199,7 @@ func TestLoadEngineProfilesAcceptsServiceSlots(t *testing.T) {
 		"slots.json": `{"id":"s","name":"S","gauges":[],"service":[{"id":"oil","description":"Engine oil"}]}`,
 	})
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(problems) != 0 {
 		t.Fatalf("expected an unset interval to be accepted, got %+v", problems)
 	}
@@ -217,7 +217,7 @@ func TestLoadEngineProfilesRejectsARowWhoseDocumentHasAnotherID(t *testing.T) {
 	seedRawProfileRow(t, store, "other-id", goodProfile)
 	loadEngineProfiles()
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(profiles) != 0 || len(problems) != 1 || problems[0].ID != "other-id" {
 		t.Fatalf("expected the mismatched row to be reported, got %+v / %+v", profiles, problems)
 	}
@@ -227,7 +227,7 @@ func TestLoadEngineProfilesWithAnEmptyTable(t *testing.T) {
 	newTestProfileStore(t)
 	loadEngineProfiles()
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(profiles) != 0 || len(problems) != 0 {
 		t.Fatalf("an empty table is not an error, got %+v / %+v", profiles, problems)
 	}
@@ -254,6 +254,7 @@ func TestEngineProfilesHandler(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("failed to decode: %v", err)
 	}
+	body.Profiles = withoutGenerics(body.Profiles)
 	if len(body.Profiles) != 1 || len(body.Problems) != 1 {
 		t.Fatalf("expected one profile and one problem, got %+v", body)
 	}
@@ -282,6 +283,7 @@ func TestEquipmentProfilesHandlerSupportsKindFilter(t *testing.T) {
 	if err := json.Unmarshal(allRec.Body.Bytes(), &allBody); err != nil {
 		t.Fatalf("failed to decode all response: %v", err)
 	}
+	allBody.Profiles = withoutGenerics(allBody.Profiles)
 	if len(allBody.Profiles) != 2 {
 		t.Fatalf("expected both profiles, got %+v", allBody.Profiles)
 	}
@@ -300,6 +302,7 @@ func TestEquipmentProfilesHandlerSupportsKindFilter(t *testing.T) {
 	if err := json.Unmarshal(engineRec.Body.Bytes(), &engineBody); err != nil {
 		t.Fatalf("failed to decode engine response: %v", err)
 	}
+	engineBody.Profiles = withoutGenerics(engineBody.Profiles)
 	if len(engineBody.Profiles) != 1 || engineBody.Profiles[0].Kind != "engine" {
 		t.Fatalf("expected one engine profile, got %+v", engineBody.Profiles)
 	}
@@ -340,7 +343,7 @@ func TestUpdateEngineProfileHandler(t *testing.T) {
 		t.Fatalf("expected 200, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(problems) != 0 {
 		t.Fatalf("expected no profile load problems after update, got %+v", problems)
 	}
@@ -534,7 +537,7 @@ func TestCreateEquipmentProfileHandler(t *testing.T) {
 		t.Fatalf("expected 201, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	profiles, _ := engineProfiles()
+	profiles, _ := operatorProfiles()
 	if len(profiles) != 2 {
 		t.Fatalf("expected two profiles after create, got %+v", profiles)
 	}
@@ -561,7 +564,7 @@ func TestCreateEquipmentProfileHandlerAcceptsAlternatorKind(t *testing.T) {
 		t.Fatalf("expected 201 for alternator kind, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	profiles, _ := engineProfiles()
+	profiles, _ := operatorProfiles()
 	if len(profiles) != 2 {
 		t.Fatalf("expected two profiles after alternator create, got %+v", profiles)
 	}
@@ -668,7 +671,7 @@ func TestDeleteEquipmentProfileHandler(t *testing.T) {
 		t.Fatalf("expected 204, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	profiles, _ := engineProfiles()
+	profiles, _ := operatorProfiles()
 	if len(profiles) != 1 || profiles[0].ID != "test-engine" {
 		t.Fatalf("expected generator deleted, got %+v", profiles)
 	}
@@ -868,7 +871,7 @@ func TestValidateEngineProfileRejectsBadServiceIDs(t *testing.T) {
 func TestValidateEngineProfileAcceptsBatteryKind(t *testing.T) {
 	setupEngineProfiles(t, map[string]string{"battery.json": goodBatteryProfile})
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(problems) != 0 {
 		t.Fatalf("expected the battery profile to load clean, got %+v", problems)
 	}
@@ -907,7 +910,7 @@ func TestValidateEngineProfileBatteryThresholdsAreSlots(t *testing.T) {
 	}`
 	setupEngineProfiles(t, map[string]string{"battery.json": body})
 
-	profiles, problems := engineProfiles()
+	profiles, problems := operatorProfiles()
 	if len(problems) != 0 {
 		t.Fatalf("expected an all-slot battery profile to load clean, got %+v", problems)
 	}
@@ -1047,7 +1050,7 @@ func TestCreateEquipmentProfileHandlerAcceptsBatteryKind(t *testing.T) {
 		t.Fatalf("expected 201 for battery kind, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	profiles, _ := engineProfiles()
+	profiles, _ := operatorProfiles()
 	var found bool
 	for _, profile := range profiles {
 		if profile.Kind == profileKindBattery {

@@ -36,6 +36,9 @@ import {
 } from '@/components/ui/alert-dialog'
 import { apiBaseUrl } from '@/config/api'
 import { useEquipmentProfiles } from '@/hooks/use-equipment-profiles'
+import { useEquipmentKinds } from '@/hooks/use-equipment-kinds'
+import { isGenericProfileId, kindForSourceGroup } from '@/lib/equipment-kinds'
+import type { EquipmentKindId } from '@/lib/engine-profiles'
 import { previewProfileChange, useMaintenanceLogEntries, useMaintenanceRules, type MaintenanceProfileChangePreview } from '@/hooks/use-maintenance'
 import { photoFilename, usePhotoStaging, type FailedPhotoUpload, type LocalPhoto } from '@/hooks/use-photo-staging'
 import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
@@ -104,7 +107,8 @@ function DocumentTypeIcon({ doc }: { doc: DisplayedDocument }) {
 
 const NO_ZONE_VALUE = '__no_zone__'
 const NO_BIN_VALUE = '__no_bin__'
-const NO_PROFILE_VALUE = '__no_profile__'
+/** Make and model "None": the kind's generic profile. */
+const NO_MAKE_VALUE = '__no_make__'
 
 function draftFromItem(item: EquipmentItem): EquipmentInput {
   return {
@@ -231,13 +235,20 @@ class ProfileChangeDeclined extends Error {
   }
 }
 
+/** "a battery", "an engine"; with capital true, the label as it is written ("a Battery"). */
+function indefinite(label: string, keepCase = false): string {
+  const word = keepCase ? label : label.toLowerCase()
+  return `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${word}`
+}
+
 export function EquipmentEditor(
   { id, onBack, onCreated, onDeleted, onDiscarded, canWrite = true, initialZoneId = null, initialBinId = null, list, onOpenNeighbour }: EquipmentEditorProps,
 ) {
   const { item, documents, loading, error, refresh, update, remove, patchLinkedDocuments, setItem, refreshDocuments } = useEquipmentItem(id)
   const { zones } = useInventoryZones()
   const pager = useEquipmentPager(id, list, onOpenNeighbour)
-  const { profiles } = useEquipmentProfiles(true)
+  const { profiles, loading: profilesLoading, error: profilesError } = useEquipmentProfiles(true)
+  const { kinds } = useEquipmentKinds(true)
   const { discovery } = useVesselDiscovery()
   // Code-review finding: the delete confirmation only ever said "This
   // removes the equipment record," giving no hint that deleting an item
@@ -506,6 +517,25 @@ export function EquipmentEditor(
     pending?.reject(new SourceChangeDeclined())
   }, [])
   useEffect(() => { clearSourceChange() }, [id, clearSourceChange])
+
+  // The item's kind follows its profile: no profile is Other. The profiles
+  // list answers first. When it can't (still loading, or it failed to load),
+  // the saved profile's kind comes from the server. A profile that is not in
+  // a list that did load is unknown, and shown as an error rather than guessed.
+  const draftKind: EquipmentKindId | 'unknown' | 'loading' | 'unavailable' = (() => {
+    if (draft.profile_id === '') return 'other'
+    const found = profiles.find((p) => p.id === draft.profile_id)
+    if (found) return found.kind ?? 'engine'
+    if (id !== null && item && item.profile_id === draft.profile_id) {
+      if (item.kind !== '') return item.kind
+      return 'unknown'
+    }
+    if (profilesLoading) return 'loading'
+    return profilesError ? 'unavailable' : 'unknown'
+  })()
+  const kindLabel = (kind: string) => kinds.find((k) => k.kind === kind)?.label ?? kind
+  const genericFor = (kind: string) => kinds.find((k) => k.kind === kind)?.generic_profile_id ?? ''
+  const hintKind = draftKind === 'other' ? kindForSourceGroup(item?.source_kind) : null
 
   const handleProfileChange = (profileId: string) => {
     const seq = (profilePreviewSeq.current += 1)
@@ -1145,27 +1175,81 @@ export function EquipmentEditor(
             <FormSection title="Organisation">
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="equipment-profile">Profile</FieldLabel>
-                  <Select value={draft.profile_id || NO_PROFILE_VALUE} onValueChange={(v) => handleProfileChange(v === NO_PROFILE_VALUE ? '' : (v ?? ''))}>
-                    <SelectTrigger id="equipment-profile" aria-label="Profile">
-                      <SelectValue>{(v: string) => (v === NO_PROFILE_VALUE ? 'No profile' : profiles.find((p) => p.id === v)?.name ?? v)}</SelectValue>
+                  <FieldLabel htmlFor="equipment-kind">Kind</FieldLabel>
+                  <Select
+                    value={draftKind === 'unknown' || draftKind === 'loading' || draftKind === 'unavailable' ? null : draftKind}
+                    disabled={kinds.length === 0}
+                    onValueChange={(v) => { const generic = v ? genericFor(v) : ''; if (generic !== '') handleProfileChange(generic) }}
+                  >
+                    <SelectTrigger id="equipment-kind" aria-label="Kind">
+                      <SelectValue>{(v: string | null) => (v ? kindLabel(v) : 'Choose a kind')}</SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
-                      <SelectItem value={NO_PROFILE_VALUE}>No profile</SelectItem>
-                      {profiles.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                      {kinds.filter((k) => !k.reserved).map((k) => <SelectItem key={k.kind} value={k.kind}>{k.label}</SelectItem>)}
                     </SelectPopup>
                   </Select>
                   <FieldDescription>
-                    Fills in a blank manufacturer and model, and supplies the item's service schedule.
-                    Gear with no profile is normal.
+                    What sort of thing this is. Choosing a kind puts the item back on that kind's generic profile.
                   </FieldDescription>
-                  {profilePreviewError && (
+                  {profilesError && (
                     <p role="alert" className="text-sm text-destructive">
-                      Couldn't check what this changes in the service schedule: {profilePreviewError}
+                      Couldn't load the profiles: {profilesError}. The item's profile is unchanged.
                     </p>
                   )}
-                  {profilePreview && <ProfileChangeSummary preview={profilePreview} />}
+                  {draftKind === 'unknown' && (
+                    <p role="alert" className="text-sm text-destructive">
+                      This item's profile "{draft.profile_id}" can't be read, so its kind is not known. Choose a kind to replace it.
+                    </p>
+                  )}
+                  {hintKind !== null && genericFor(hintKind) !== '' && (
+                    <p className="text-sm text-muted-foreground">
+                      Reports as {indefinite(kindLabel(hintKind))}:{' '}
+                      <Button type="button" variant="ghost" size="sm" className="h-auto px-1 py-0 underline" onClick={() => handleProfileChange(genericFor(hintKind))}>
+                        make it {indefinite(kindLabel(hintKind), true)}
+                      </Button>
+                    </p>
+                  )}
                 </Field>
+
+                {draftKind !== 'unknown' && draftKind !== 'loading' && draftKind !== 'unavailable' && (
+                  <Field>
+                    <FieldLabel htmlFor="equipment-profile">Make and model</FieldLabel>
+                    <Select
+                      value={isGenericProfileId(draft.profile_id) || draft.profile_id === '' ? NO_MAKE_VALUE : draft.profile_id}
+                      disabled={kinds.length === 0 || profilesError !== null}
+                      onValueChange={(v) => {
+                        // None is the kind's generic, or no profile at all for an
+                        // item that is Other with none. Nothing is sent when the
+                        // value would not change, and never a blank profile for a
+                        // kind that has a generic.
+                        const target = v === NO_MAKE_VALUE || !v ? (draft.profile_id === '' ? '' : genericFor(draftKind)) : v
+                        if (target === draft.profile_id) return
+                        if (target === '' && draft.profile_id !== '') return
+                        handleProfileChange(target)
+                      }}
+                    >
+                      <SelectTrigger id="equipment-profile" aria-label="Make and model">
+                        <SelectValue>{(v: string) => (v === NO_MAKE_VALUE ? 'None' : profiles.find((p) => p.id === v)?.name ?? v)}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value={NO_MAKE_VALUE}>None</SelectItem>
+                        {profiles
+                          .filter((p) => (p.kind ?? 'engine') === draftKind && !isGenericProfileId(p.id))
+                          .map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                      </SelectPopup>
+                    </Select>
+                    <FieldDescription>
+                      Fills in a blank manufacturer and model, and supplies the item's service schedule.
+                      Gear with no make and model is normal.
+                    </FieldDescription>
+                    {profilePreviewError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        Couldn't check what this changes in the service schedule: {profilePreviewError}
+                      </p>
+                    )}
+                    {profilePreview && <ProfileChangeSummary preview={profilePreview} />}
+                  </Field>
+                )}
 
                 <Field>
                   <FieldLabel>Aliases</FieldLabel>

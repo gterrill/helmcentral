@@ -489,7 +489,30 @@ describe('Settings -> SignalK: Discovery', () => {
     await waitFor(() => {
       const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment') && (init as RequestInit | undefined)?.method === 'POST')
       expect(post).toBeDefined()
-      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Starboard main', system: 'propulsion', signalk_source: 'propulsion.starboard' })
+      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Starboard main', system: 'propulsion', profile_id: 'generic.engine', signalk_source: 'propulsion.starboard' })
+    })
+  })
+
+  it('creates an item for a solar row on the solar charger generic', async () => {
+    discoveryBody = {
+      ...discoveryBody,
+      groups: [
+        ...(discoveryBody as { groups: unknown[] }).groups,
+        { kind: 'solar', mappable: true, rows: [row('electrical.solar.288', '288', [{ label: 'Power', text: '410 W' }])] },
+      ],
+    } as typeof discoveryBody
+    render(<SignalKDiscoverySection />)
+
+    await screen.findByText('electrical.solar.288')
+    const solar = screen.getByText('electrical.solar.288').closest('div.grid') as HTMLElement
+    fireEvent.click(within(solar).getByRole('button', { name: 'Create item' }))
+    fireEvent.change(within(solar).getByLabelText('Name for the new solar controller item'), { target: { value: 'Roof array' } })
+    fireEvent.click(within(solar).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => {
+      const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment') && (init as RequestInit | undefined)?.method === 'POST')
+      expect(post).toBeDefined()
+      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'Roof array', profile_id: 'generic.solar_charger', signalk_source: 'electrical.solar.288' })
     })
   })
 
@@ -608,7 +631,7 @@ describe('Settings -> SignalK -> Roles: choosing from what the boat reports', ()
 
     await waitFor(() => expect(pendingRoles()).toEqual({ ...emptyVesselRoles, house_bank: 'eq-new' }))
     const post = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith('/api/inventory/equipment') && (init as RequestInit | undefined)?.method === 'POST')
-    expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'House bank', system: 'electrical', signalk_source: 'electrical.batteries.0' })
+    expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ name: 'House bank', system: 'electrical', profile_id: 'generic.battery', signalk_source: 'electrical.batteries.0' })
   })
 
   it('never flashes "Item no longer assigned" while the new item is still being read back', async () => {

@@ -41,6 +41,19 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   are deleted. The list of what depends on the equipment names them before you
   confirm.
 
+### Changed
+
+- **Equipment has a kind, and each kind has a built-in generic profile.** The
+  kinds are engine, alternator, generator, battery, heater, tank, solar charger,
+  charger, inverter, circuit and other. Items you made without a profile show as
+  Other until you choose their kind, and the item's page suggests one from what
+  it reports, for example "Reports as a battery: make it a Battery". Nothing
+  stops working. The old Profile choice is now two: **Kind**, then **Make and
+  model**. Choosing a kind puts the item back on that kind's generic profile,
+  and the page asks you to confirm any service jobs that go. You can edit a
+  generic profile in Inventory, Profiles, but you can't delete it. Items you
+  create from Settings, SignalK start on their kind's generic profile.
+
 ## [0.71.0] - 2026-12-04
 
 ### Breaking

@@ -8,6 +8,7 @@ import { BLANK_DRAFT, createEquipment, useEquipment, type EquipmentItem } from '
 import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
+import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
 import {
   OPTIONAL_ROLE_FIELDS,
   ROLE_NONE,
@@ -146,6 +147,7 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
         ...BLANK_DRAFT,
         name: label,
         system: systemForKind(kind),
+        profile_id: genericProfileForSourceGroup(kind),
         signalk_source: value.slice(SOURCE_PREFIX.length),
       })
       setMadeItems((prev) => [...prev, { ...created, source_kind: kind }])

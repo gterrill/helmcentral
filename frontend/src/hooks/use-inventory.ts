@@ -4,6 +4,7 @@ import { ApiError, apiRequest, declareQuery, fetchQuery, getQueryData, invalidat
 import { invalidateJobsAndServices } from '@/hooks/use-open-jobs'
 import type { EquipmentDependants } from '@/lib/equipment-dependants'
 import type { SourceKind } from '@/lib/vessel-settings'
+import type { EquipmentKindId } from '@/lib/engine-profiles'
 
 // ADR 0123: the Inventory panel's data layer - the equipment registry and
 // its zones/bins. Reads go through useApiQuery and writes through apiRequest
@@ -165,6 +166,8 @@ export interface EquipmentItem {
   /** The live hour meter derived from the source, such as 'propulsion.port.runTime'; '' when it has none. */
   hour_meter_source: string
   profile_id: string
+  /** Derived from the profile on every read: 'other' with no profile, '' when the profile cannot be read. */
+  kind: EquipmentKindId | ''
   aliases: string[]
   verified_aboard: boolean
   notes: string

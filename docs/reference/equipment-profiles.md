@@ -6,13 +6,47 @@ service intervals. An equipment item follows a profile, and every tile that
 shows the item reads the profile's gauges and bands live. You set a limit once,
 and the tile and its alarm both follow it.
 
-Three kinds of equipment are covered, set by the profile's `kind` field:
+Every profile has a `kind`, which says what sort of thing the equipment is. The
+kinds are engine, alternator, generator, battery, heater, tank, solar charger,
+charger, inverter, circuit, vessel and other. The vessel kind is kept for the
+vessel itself, so no ordinary item can use it. The first three also decide which
+path suffixes a profile may use:
 
 | `kind` | Covers | Path suffixes |
 | --- | --- | --- |
 | `engine` | Main propulsion engines | Anything except `phase.` or `total.` |
 | `alternator` | Engine-driven alternators | Anything except `phase.` or `total.` |
 | `generator` | AC gensets | Must start with `phase.` or `total.` |
+
+## Kinds and generic profiles
+
+Each kind has one **generic profile**. It's built in, it's called by the kind's
+name (Engine, Battery, Tank and so on) and it starts out empty: no gauges, no
+service jobs and no limits. When you pick a kind for an item in
+**Inventory → Equipment**, the item moves onto that kind's generic profile. Then
+you can add a make and model if the catalogue or your own list has one.
+
+- **You can edit a generic profile.** Add limits, gauges or service jobs to it
+  and every item on that kind's generic profile follows. What you add is
+  checked the same way as any other profile.
+- **You can't delete one.** **Inventory → Profiles** marks them as built in and
+  offers no Delete. If one goes missing from your records it comes back empty
+  the next time Helmcentral starts.
+- **You can't change its kind or id**, and no other profile may use an id that
+  starts with `generic.`. Creating, saving or copying one from the catalogue is
+  refused.
+- **An item with no profile is Other.** Nothing is converted for you. Items you
+  made before kinds existed stay as they are and read as Other until you choose
+  a kind. If the item reports from a source, such as a battery, the item's page
+  offers a one-click hint, for example "Reports as a battery: make it a
+  Battery".
+- **An unreadable profile gives no kind.** If an item's profile is missing or
+  failed to load, the item's page says so and names the profile, instead of
+  showing Other.
+
+A house bank on the generic battery profile isn't ready for the full-bank
+charging check, the same as a bank with no profile, because the generic has no
+charge limits until you add them.
 
 Your profiles are stored with the rest of your boat's records. You manage them
 from **Inventory → Profiles**, where you can add, edit, download and delete
@@ -129,8 +163,9 @@ From an alternator manual, the temperature limit and the output voltage window.
 ### Fields worth explaining
 
 **`schema_version` and `kind`.** Both are required. `schema_version` is `1`.
-Anything else is refused rather than guessed at. `kind` is `engine`,
-`alternator` or `generator`, and it decides which path suffixes are legal. A
+Anything else is refused rather than guessed at. `kind` is one of the kinds listed
+above, and for an engine, alternator or generator it decides which path suffixes
+are legal. A
 profile's kind has to suit the equipment that follows it. A profile written
 before these fields existed still loads, read as a version 1 engine profile.
 
@@ -197,7 +232,8 @@ Inventory names the profile that failed and why. These are the common causes:
 | `GET /api/equipment-profiles/:id/download` | The same, as a file attachment. |
 | `POST /api/equipment-profiles` | Create. Refuses an id that already exists. |
 | `PUT /api/equipment-profiles/:id` | Replace. |
-| `DELETE /api/equipment-profiles/:id` | Remove the profile. |
+| `DELETE /api/equipment-profiles/:id` | Remove the profile. Refuses a generic profile, which is built in. |
+| `GET /api/equipment-kinds` | The kinds in order, each with its label and the id of its generic profile. The vessel kind is marked reserved. |
 | `GET /api/equipment-profiles/catalogue` | The profiles that ship with Helmcentral, and whether each is already in your list. |
 | `POST /api/equipment-profiles/catalogue/:id` | Copy a catalogue profile into your list. Refuses an id that already exists. A body of `{"id": "new-id"}` saves the copy under another id. |
 

@@ -570,6 +570,28 @@ describe('ProfilesSection', () => {
     expect(screen.getByRole('button', { name: 'Download equipment profile' })).toBeEnabled()
   })
 
+  it('marks a generic profile as built in and offers no Delete for it', async () => {
+    const generic = { schema_version: 1, kind: 'tank', id: 'generic.tank', name: 'Tank' }
+    const baseImpl = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/equipment-profiles') && (!init || init.method === undefined)) {
+        return Promise.resolve({ ok: true, json: async () => ({ profiles: [profile, generic], problems: [] }) })
+      }
+      return baseImpl(url, init)
+    })
+    render(<ProfilesSection />)
+    await waitForFirstProfile()
+    // An ordinary profile keeps its Delete.
+    expect(screen.getByRole('button', { name: 'Delete equipment profile' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'generic.tank' } })
+
+    await waitFor(() => expect(screen.getByLabelText('Profile name')).toHaveValue('Tank'))
+    expect(screen.getByRole('option', { name: 'Tank (built in)' })).toBeInTheDocument()
+    expect(screen.getByText(/built in, so it can be edited but not deleted/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete equipment profile' })).not.toBeInTheDocument()
+  })
+
   it('surfaces a failed profile fetch as an error instead of an empty profile list', async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (String(url).includes('/api/equipment-profiles') && (!init || init.method === undefined)) {
