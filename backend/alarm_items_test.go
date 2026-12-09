@@ -406,3 +406,36 @@ func TestActiveAlarmsStillListWithNoItemFieldsWhenTheItemsCannotBeRead(t *testin
 		t.Fatalf("the failure should be logged, log was %q", logged.String())
 	}
 }
+
+// PR 7a: a quiet source's alarm sits on the item, so the card says where.
+func TestQuietItemAlarmCarriesItsItemAndTheOneItIsPartOf(t *testing.T) {
+	store := whereTest(t)
+	engine, err := store.CreateEquipment(equipmentItem{Name: "Port engine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alt, err := store.CreateEquipment(equipmentItem{
+		Name: "Port alternator", System: sourceSystem(sourceAlternator), Quantity: 1,
+		Sources: oneSource("electrical.alternator.1"), PartOf: &engine.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidateSourceItems()
+	rules := quietItemDerivedAlarmRules()
+	if len(rules) != 1 {
+		t.Fatalf("rules %+v", rules)
+	}
+	eng := newAlarmEngine()
+	read := func(string) alarmSample { return alarmSample{Value: 1, Present: true, LastSeen: alarmNow} }
+	eng.evaluate(rules, read, alarmNow)
+	eng.evaluate(rules, read, alarmNow.Add(61*time.Second))
+	active := withLiveAlarmItems(eng.active())
+	if len(active) != 1 {
+		t.Fatalf("active %+v", active)
+	}
+	got := active[0]
+	if got.ItemID != alt.ID || got.ItemName != "Port alternator" || got.PartOf != engine.ID || got.PartOfName != "Port engine" {
+		t.Fatalf("got %+v", got)
+	}
+}

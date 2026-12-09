@@ -274,7 +274,12 @@ func tankDerivedAlarmRules() []alarmRule {
 
 	tankRuleMemo.mu.Lock()
 	defer tankRuleMemo.mu.Unlock()
-	if err == nil && tankRuleMemo.valid && sameSourceItems(tankRuleMemo.items, items) && tankRuleMemo.defaults == defaults {
+	if err != nil {
+		// A failed read must not drop the rules: the engine would clear every
+		// live tank alarm and raise it again, unacknowledged, on recovery.
+		return tankRuleMemo.rules
+	}
+	if tankRuleMemo.valid && sameSourceItems(tankRuleMemo.items, items) && tankRuleMemo.defaults == defaults {
 		return tankRuleMemo.rules
 	}
 
@@ -344,10 +349,11 @@ func sameSourceItems(a, b []sourceItem) bool {
 }
 
 // derivedAlarmRules is every rule Helmcentral derives rather than stores: gauge
-// zones (ADR 0050) and tank levels (ADR 0214).
+// zones (ADR 0050), tank levels (ADR 0214) and quiet item sources (ADR 0314).
 func derivedAlarmRules() []alarmRule {
 	zones := zoneDerivedAlarmRules()
-	return append(zones[:len(zones):len(zones)], tankDerivedAlarmRules()...)
+	rules := append(zones[:len(zones):len(zones)], tankDerivedAlarmRules()...)
+	return append(rules, quietItemDerivedAlarmRules()...)
 }
 
 // tankAlarmBody is the card body and the notification text: the level, then

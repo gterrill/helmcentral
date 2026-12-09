@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"log"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1316,5 +1320,232 @@ func TestLearnAndSaveEngineBaselineSavesOnceEnoughIsLearned(t *testing.T) {
 	buckets := got.Engines["port"]["oilPressure"]
 	if len(buckets) != 1 || buckets[0].Median != 2500 {
 		t.Fatalf("expected a learned port/oilPressure bucket with median 2500 (388100-385600), got %+v", buckets)
+	}
+}
+
+// --- PR 7a: a quiet source is an alarm on its item (ADR 0314) --------------
+
+// feedQuietSource publishes 40 updates ten seconds apart ending at stop, on a
+// bus-typed source, so the silent-source check watches it.
+func feedQuietSource(snapshot *signalKSnapshot, source, path string, stop time.Time) {
+	for i := 0; i < 40; i++ {
+		at := stop.Add(-time.Duration(40-i) * 10 * time.Second)
+		snapshot.applyDelta(signalKDelta{Context: "vessels.self", Updates: []signalKUpdate{{
+			SourceRef: source, Source: map[string]any{"type": "NMEA2000"},
+			Timestamp: at.Format(time.RFC3339), Values: []signalKValue{{Path: path, Value: 0.5}},
+		}}}, at)
+	}
+}
+
+func withQuietRefs(t *testing.T, refs []equipmentRef, err error) {
+	t.Helper()
+	original := quietItemRefs
+	quietItemRefs = func() ([]equipmentRef, error) { return refs, err }
+	t.Cleanup(func() { quietItemRefs = original })
+}
+
+func quietReading(snapshot *signalKSnapshot) anomalyReading {
+	applyNumeric(snapshot, "vessels.self", "navigation.speedOverGround", 5, anomalyDetectorTestNow)
+	return computeAnomalyReading(snapshot, filepath.Join(os.TempDir(), "does-not-exist-quiet.yaml"), newAnomalyTrackers(), &twinSteadinessTrackers{}, anomalyDetectorTestNow)
+}
+
+func silentEntryIdentifiers(reading anomalyReading) []string {
+	var ids []string
+	for _, e := range reading.Sensors[anomalySensorSilentSourceCountPath] {
+		ids = append(ids, e.Identifier)
+	}
+	return ids
+}
+
+var quietFuelTank = equipmentRef{ID: "tank", Name: "Diesel tank", Source: "tanks.fuel.0", Group: sourceTank}
+
+func TestComputeAnomalyReadingSharedCardDropsItemDevicesAndKeepsTheRest(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	stop := anomalyDetectorTestNow.Add(-4 * time.Minute)
+	feedQuietSource(snapshot, "n2k.tank.1", "tanks.fuel.0.currentLevel", stop)
+	feedQuietSource(snapshot, "n2k.depth.1", "environment.depth.belowTransducer", stop)
+
+	reading := quietReading(snapshot)
+
+	if got := silentEntryIdentifiers(reading); len(got) != 1 || got[0] != "n2k.depth.1" {
+		t.Fatalf("the card keeps only devices no item holds, got %v", got)
+	}
+	if reading.Values[anomalySensorSilentSourceCountPath] != 1 {
+		t.Fatalf("the count equals the card's entries, got %v", reading.Values[anomalySensorSilentSourceCountPath])
+	}
+	if strings.Contains(reading.Evidence[anomalySensorSilentSourceCountPath], "n2k.tank.1") {
+		t.Fatalf("evidence still names the item's device: %q", reading.Evidence[anomalySensorSilentSourceCountPath])
+	}
+	path := quietItemPath("tank", "tank")
+	if reading.Values[path] != 1 {
+		t.Fatalf("the item's quiet value is 1, got %v (%v)", reading.Values[path], reading.Values)
+	}
+	if reading.Evidence[path] != "Diesel tank has stopped sending." {
+		t.Fatalf("evidence %q", reading.Evidence[path])
+	}
+}
+
+func TestComputeAnomalyReadingAStaleUnwatchedSiblingDoesNotMakeItPartial(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "n2k.tank.1", "tanks.fuel.0.currentLevel", anomalyDetectorTestNow.Add(-4*time.Minute))
+	// Three updates once, long ago: never watched, so never silent, and not sending.
+	for i := 0; i < 3; i++ {
+		at := anomalyDetectorTestNow.Add(-time.Hour + time.Duration(i)*time.Second)
+		snapshot.applyDelta(signalKDelta{Context: "vessels.self", Updates: []signalKUpdate{{
+			SourceRef: "n2k.tank.9", Source: map[string]any{"type": "NMEA2000"},
+			Timestamp: at.Format(time.RFC3339), Values: []signalKValue{{Path: "tanks.fuel.0.capacity", Value: 0.5}},
+		}}}, at)
+	}
+	reading := quietReading(snapshot)
+	if got := reading.Evidence[quietItemPath("tank", "tank")]; got != "Diesel tank has stopped sending." {
+		t.Fatalf("body %q", got)
+	}
+}
+
+func TestComputeAnomalyReadingAFreshSiblingMakesItPartial(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "n2k.tank.1", "tanks.fuel.0.currentLevel", anomalyDetectorTestNow.Add(-4*time.Minute))
+	feedQuietSource(snapshot, "n2k.tank.2", "tanks.fuel.0.capacity", anomalyDetectorTestNow)
+	reading := quietReading(snapshot)
+	if got := reading.Evidence[quietItemPath("tank", "tank")]; got != "Some of Diesel tank's readings have stopped." {
+		t.Fatalf("body %q", got)
+	}
+}
+
+func TestComputeAnomalyReadingAFreshItemReadsZeroAndLeavesTheCardAlone(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "n2k.tank.1", "tanks.fuel.0.currentLevel", anomalyDetectorTestNow)
+
+	reading := quietReading(snapshot)
+	if v, ok := reading.Values[quietItemPath("tank", "tank")]; !ok || v != 0 {
+		t.Fatalf("a fresh item reads 0, got %v %v", v, ok)
+	}
+	if reading.Values[anomalySensorSilentSourceCountPath] != 0 {
+		t.Fatalf("count %v", reading.Values[anomalySensorSilentSourceCountPath])
+	}
+}
+
+func TestComputeAnomalyReadingADeviceOnItemAndVesselPathsIsReportedOnTheItemOnly(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	stop := anomalyDetectorTestNow.Add(-4 * time.Minute)
+	feedQuietSource(snapshot, "n2k.gw.1", "tanks.fuel.0.currentLevel", stop)
+	feedQuietSource(snapshot, "n2k.gw.1", "environment.depth.belowTransducer", stop)
+
+	reading := quietReading(snapshot)
+	if got := silentEntryIdentifiers(reading); len(got) != 0 {
+		t.Fatalf("the shared card must not repeat it, got %v", got)
+	}
+	if reading.Values[anomalySensorSilentSourceCountPath] != 0 {
+		t.Fatalf("count %v", reading.Values[anomalySensorSilentSourceCountPath])
+	}
+	if reading.Values[quietItemPath("tank", "tank")] != 1 {
+		t.Fatalf("the item is reported: %v", reading.Values)
+	}
+}
+
+func TestComputeAnomalyReadingANonItemDeviceIsStillExcusedByTheKeyOffWindow(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	engineStop := anomalyDetectorTestNow.Add(-10 * time.Minute)
+	feedQuietSource(snapshot, "n2k.engine.port", "propulsion.port.revolutions", engineStop)
+	feedQuietSource(snapshot, "n2k.dcdc.1", "electrical.dcdc.1.voltage", engineStop.Add(30*time.Second))
+	feedQuietSource(snapshot, "n2k.gps.1", "navigation.position", anomalyDetectorTestNow)
+
+	reading := quietReading(snapshot)
+	if got := silentEntryIdentifiers(reading); len(got) != 0 {
+		t.Fatalf("excused by the window, got %v", got)
+	}
+}
+
+func alternatorItem() equipmentRef {
+	return equipmentRef{ID: "alt", Name: "Port alternator", Source: "electrical.alternator.1", Group: sourceAlternator}
+}
+
+func TestComputeAnomalyReadingAnAlternatorGoingQuietWithTheKeyOffIsExcused(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{alternatorItem()}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	engineStop := anomalyDetectorTestNow.Add(-10 * time.Minute)
+	feedQuietSource(snapshot, "n2k.engine.port", "propulsion.port.revolutions", engineStop)
+	feedQuietSource(snapshot, "n2k.alt.1", "electrical.alternator.1.current", engineStop.Add(30*time.Second))
+	feedQuietSource(snapshot, "n2k.gps.1", "navigation.position", anomalyDetectorTestNow)
+
+	reading := quietReading(snapshot)
+	if v, ok := reading.Values[quietItemPath("alt", "alternator")]; !ok || v != 0 {
+		t.Fatalf("30 s after key-off the alternator is excused, got %v %v", v, ok)
+	}
+}
+
+func TestComputeAnomalyReadingAnAlternatorQuietFiveMinutesAfterKeyOffIsRaised(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{alternatorItem()}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	engineStop := anomalyDetectorTestNow.Add(-10 * time.Minute)
+	feedQuietSource(snapshot, "n2k.engine.port", "propulsion.port.revolutions", engineStop)
+	feedQuietSource(snapshot, "n2k.alt.1", "electrical.alternator.1.current", engineStop.Add(5*time.Minute))
+	feedQuietSource(snapshot, "n2k.gps.1", "navigation.position", anomalyDetectorTestNow)
+
+	reading := quietReading(snapshot)
+	if reading.Values[quietItemPath("alt", "alternator")] != 1 {
+		t.Fatalf("raised, got %v", reading.Values)
+	}
+}
+
+func TestComputeAnomalyReadingAnEngineOnALostConnectionIsRaisedAndOnKeyOffIsNot(t *testing.T) {
+	engine := equipmentRef{ID: "eng", Name: "Port engine", Source: "propulsion.port", Group: sourceEngine}
+	withQuietRefs(t, []equipmentRef{engine}, nil)
+	stop := anomalyDetectorTestNow.Add(-10 * time.Minute)
+
+	lost := newAnomalyTestSnapshot() // the whole connection went quiet with it
+	feedQuietSource(lost, "n2k.engine.port", "propulsion.port.revolutions", stop)
+	feedQuietSource(lost, "n2k.depth.1", "environment.depth.belowTransducer", stop)
+	if got := quietReading(lost).Values[quietItemPath("eng", "engine")]; got != 1 {
+		t.Fatalf("a lost connection raises the engine, got %v", got)
+	}
+
+	keyOff := newAnomalyTestSnapshot() // the connection is alive: a key-off
+	feedQuietSource(keyOff, "n2k.engine.port", "propulsion.port.revolutions", stop)
+	feedQuietSource(keyOff, "n2k.gps.1", "navigation.position", anomalyDetectorTestNow)
+	if got := quietReading(keyOff).Values[quietItemPath("eng", "engine")]; got != 0 {
+		t.Fatalf("a key-off raises nothing, got %v", got)
+	}
+}
+
+func TestComputeAnomalyReadingUnreadableRefsKeepEveryDeviceOnTheCardAndLogOnce(t *testing.T) {
+	withQuietRefs(t, nil, errors.New("disk on fire"))
+	resetVesselReadLog()
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "n2k.tank.1", "tanks.fuel.0.currentLevel", anomalyDetectorTestNow.Add(-4*time.Minute))
+	reading := quietReading(snapshot)
+	quietReading(snapshot)
+
+	if got := silentEntryIdentifiers(reading); len(got) != 1 || got[0] != "n2k.tank.1" {
+		t.Fatalf("every device stays on the card, got %v", got)
+	}
+	for path := range reading.Values {
+		if strings.Contains(path, ".anomaly.items.") {
+			t.Fatalf("no item is judged, got %s", path)
+		}
+	}
+	if n := strings.Count(logged.String(), "disk on fire"); n != 1 {
+		t.Fatalf("logged %d times, want once: %q", n, logged.String())
+	}
+}
+
+func TestComputeAnomalyReadingTheItemAlarmCarriesTheSilentDevicesEntry(t *testing.T) {
+	withQuietRefs(t, []equipmentRef{quietFuelTank}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "n2k.tank.1", "tanks.fuel.0.currentLevel", anomalyDetectorTestNow.Add(-4*time.Minute))
+	reading := quietReading(snapshot)
+	entries := reading.Sensors[quietItemPath("tank", "tank")]
+	if len(entries) != 1 || entries[0].Identifier != "n2k.tank.1" {
+		t.Fatalf("entries %+v", entries)
 	}
 }

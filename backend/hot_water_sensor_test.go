@@ -147,7 +147,10 @@ func TestAFreshSensorReadingIsInTheStatusAndRaisesNothing(t *testing.T) {
 	}
 }
 
-func TestAQuietSensorRaisesAfterTheDwellAndTheHeaterRunsAsBefore(t *testing.T) {
+// PR 7a: the sensor is one of the heater item's sources like any other, so a
+// quiet one is the general "<Item> Temperature Sensor Silent" alarm. The
+// controller raises nothing of its own, and the tile still shows a dash.
+func TestAQuietSensorRaisesNoControllerAlarmAndTheTileShowsADash(t *testing.T) {
 	quiet := map[string]func(r *hwRig){
 		"absent": func(r *hwRig) {},
 		"null": func(r *hwRig) {
@@ -165,22 +168,9 @@ func TestAQuietSensorRaisesAfterTheDwellAndTheHeaterRunsAsBefore(t *testing.T) {
 			setup(r)
 			r.tick()
 			r.setStage(hwTestShore, "bulk") // shore power: the heater wants to be on
-			events := r.advance(hotWaterProblemDwell - 5*time.Second)
+			events := r.advance(hotWaterProblemDwell + 10*time.Second)
 			if raisedTemperature(r) || hasAlarm(events, alarmEventRaised, "Hot Water Temperature Missing") {
-				t.Fatal("raised before the dwell")
-			}
-			events = r.advance(10 * time.Second)
-			if !hasAlarm(events, alarmEventRaised, "Hot Water Temperature Missing") {
-				t.Fatalf("not raised after the dwell: %+v", events)
-			}
-			var body string
-			for _, a := range r.c.active() {
-				if a.RuleID == "hot-water-temperature" {
-					body = a.Message
-				}
-			}
-			if body != "Hot water heater's temperature sensor isn't reporting. The heater runs as before." {
-				t.Fatalf("body: %q", body)
+				t.Fatalf("the controller no longer raises a sensor alarm: %+v", events)
 			}
 			if r.putCount() != 1 || !r.puts[0] {
 				t.Fatalf("the heater still runs on shore power: %v", r.puts)
@@ -189,21 +179,27 @@ func TestAQuietSensorRaisesAfterTheDwellAndTheHeaterRunsAsBefore(t *testing.T) {
 			if !st.Want || !st.HasTemperatureSensor || st.WaterTemperature != nil {
 				t.Fatalf("status: %+v", st)
 			}
+			for _, p := range st.Problems {
+				if p.ID == "hot-water-temperature" {
+					t.Fatalf("no sensor problem: %+v", st.Problems)
+				}
+			}
 		})
 	}
 }
 
-func TestAReadingJustInsideTheStaleSettingIsNotQuiet(t *testing.T) {
+func TestAReadingJustInsideTheStaleSettingStillShows(t *testing.T) {
 	r := newHWRig(t)
 	r.fitSensor()
 	r.setTemperature(331.15, 9*time.Minute)
 	r.advance(hotWaterProblemDwell + 5*time.Second)
-	if raisedTemperature(r) {
-		t.Fatal("nine minutes old is inside the ten-minute setting")
+	st, _ := r.c.status()
+	if st.WaterTemperature == nil || *st.WaterTemperature != 331.15 {
+		t.Fatalf("nine minutes old is inside the ten-minute setting: %+v", st)
 	}
 }
 
-func TestNoSensorMeansNoTemperatureAlarmAndNoTileLine(t *testing.T) {
+func TestNoSensorMeansNoTileLine(t *testing.T) {
 	r := newHWRig(t)
 	r.advance(hotWaterProblemDwell + 5*time.Second)
 	st, _ := r.c.status()
@@ -212,35 +208,18 @@ func TestNoSensorMeansNoTemperatureAlarmAndNoTileLine(t *testing.T) {
 	}
 }
 
-func TestClearingTheSensorClearsTheAlarm(t *testing.T) {
+func TestClearingTheSensorRemovesTheTileLine(t *testing.T) {
 	r := newHWRig(t)
 	r.fitSensor()
 	r.advance(hotWaterProblemDwell + 5*time.Second)
-	if !raisedTemperature(r) {
-		t.Fatal("not raised")
-	}
 	r.wiring.TemperaturePath, r.wiring.HeaterName = "", ""
-	events := r.tick()
-	if !hasAlarm(events, alarmEventCleared, "Hot Water Temperature Missing") || raisedTemperature(r) {
-		t.Fatalf("not cleared: %+v", events)
-	}
+	r.tick()
 	if st, _ := r.c.status(); st.HasTemperatureSensor {
-		t.Fatalf("the tile line goes too: %+v", st)
+		t.Fatalf("the tile line goes: %+v", st)
 	}
 }
 
-func TestTheSensorAlarmClearsWhenTheSensorReportsAgain(t *testing.T) {
-	r := newHWRig(t)
-	r.fitSensor()
-	r.advance(hotWaterProblemDwell + 5*time.Second)
-	r.setTemperature(320, time.Second)
-	events := r.tick()
-	if !hasAlarm(events, alarmEventCleared, "Hot Water Temperature Missing") {
-		t.Fatalf("not cleared: %+v", events)
-	}
-}
-
-func TestTheSensorAlarmIsRaisedWithTheRelayUnreadable(t *testing.T) {
+func TestAQuietSensorDoesNotHideTheRulesOwnAlarms(t *testing.T) {
 	r := newHWRig(t)
 	r.fitSensor()
 	r.mu.Lock()
@@ -250,8 +229,66 @@ func TestTheSensorAlarmIsRaisedWithTheRelayUnreadable(t *testing.T) {
 	if !hasAlarm(events, alarmEventRaised, "Hot Water Relay Missing") {
 		t.Fatalf("the relay alarm is the rules' own: %+v", events)
 	}
-	if !hasAlarm(events, alarmEventRaised, "Hot Water Temperature Missing") {
-		t.Fatalf("the sensor alarm is raised whatever the rules decide: %+v", events)
+	if hasAlarm(events, alarmEventRaised, "Hot Water Temperature Missing") {
+		t.Fatalf("no sensor alarm from the controller: %+v", events)
+	}
+}
+
+// Every hot water alarm is on the heater item (PR 7a), including a charger or
+// solar reading problem.
+func TestEveryHotWaterProblemCarriesTheHeatersID(t *testing.T) {
+	r := newHWRig(t)
+	r.wiring.HeaterID = "heater-1"
+	r.mu.Lock()
+	delete(r.samples, hwTestRelay)
+	r.mu.Unlock()
+	events := r.advance(hotWaterProblemDwell + 5*time.Second)
+	raised := 0
+	for _, e := range events {
+		if e.Kind == alarmEventRaised {
+			raised++
+			if e.Status.ItemID != "heater-1" {
+				t.Fatalf("event %q is on item %q", e.Rule.Label, e.Status.ItemID)
+			}
+		}
+	}
+	if raised == 0 {
+		t.Fatal("no problem raised")
+	}
+	for _, a := range r.c.active() {
+		if a.ItemID != "heater-1" {
+			t.Fatalf("active alarm %q is on item %q", a.RuleID, a.ItemID)
+		}
+	}
+	if len(r.c.active()) == 0 {
+		t.Fatal("no active alarm")
+	}
+}
+
+func TestWithNoHeaterSetUpAHotWaterProblemCarriesNoItem(t *testing.T) {
+	r := newHWRig(t)
+	r.mu.Lock()
+	delete(r.samples, hwTestRelay)
+	r.mu.Unlock()
+	events := r.advance(hotWaterProblemDwell + 5*time.Second)
+	for _, e := range events {
+		if e.Status.ItemID != "" {
+			t.Fatalf("event %q is on item %q", e.Rule.Label, e.Status.ItemID)
+		}
+	}
+	for _, a := range r.c.active() {
+		if a.ItemID != "" {
+			t.Fatalf("active alarm %q is on item %q", a.RuleID, a.ItemID)
+		}
+	}
+}
+
+func TestLoadingTheWiringNamesTheHeaterItem(t *testing.T) {
+	s := newHWSetupRig(t)
+	heater := s.sensorHeater()
+	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
+	if w := s.wiring(); w.HeaterID != heater.ID {
+		t.Fatalf("wiring %+v, want heater %s", w, heater.ID)
 	}
 }
 

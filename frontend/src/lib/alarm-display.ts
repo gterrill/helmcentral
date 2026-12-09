@@ -74,7 +74,10 @@ export function sensorHealthLines(alarm: ActiveAlarm): SensorHealthEntry[] {
  * button reads.
  */
 export function ignorableSensors(alarm: ActiveAlarm): { identifier: string; label: string }[] {
-  return sensorHealthLines(alarm).map((e) => ({ identifier: e.identifier, label: e.label }))
+  // A quiet item alarm (ADR 0314) keeps the Ignore the shared silent card had
+  // for the device behind it; its lines are the card's own message, not a list.
+  const lines = isQuietItemAlarm(alarm) ? (alarm.live_sensors ?? []) : sensorHealthLines(alarm)
+  return lines.map((e) => ({ identifier: e.identifier, label: e.label }))
 }
 
 // The English word for each tendency path's window, used in the card
@@ -307,6 +310,10 @@ export function alarmConditionSentence(alarm: ActiveAlarm, options?: { forecastD
   // how it clears is the footer's (alarmFooterText).
   if (isTankAlarm(alarm)) return message
 
+  // A quiet item source (ADR 0314) says which source stopped, in words the
+  // server sets; the count that tripped the rule is not for the operator.
+  if (isQuietItemAlarm(alarm)) return message
+
   if (op === undefined) {
     // An alarm with no rule behind it: a bus notification (the backend has
     // already stripped internal ids) or a source like the stream watchdog,
@@ -370,6 +377,13 @@ export function alarmConditionSentence(alarm: ActiveAlarm, options?: { forecastD
   const direction = op === 'below' ? 'above' : 'below'
   const clears = formatAlarmReading(clearValue, unit)
   return `Now ${now}. Clears ${direction} ${clears}.`
+}
+
+/** Quiet item sources are derived on the server from each item's sources (ADR 0314). */
+export const QUIET_ITEM_ALARM_RULE_PREFIX = 'quiet:'
+
+export function isQuietItemAlarm(alarm: ActiveAlarm): boolean {
+  return alarm.rule_id.startsWith(QUIET_ITEM_ALARM_RULE_PREFIX)
 }
 
 /** Tank level alarms are derived on the server from each tank's levels (ADR 0214). */

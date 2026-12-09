@@ -69,15 +69,13 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   its own is still refused as the hot water heater, and the message now says why:
   a heater on a shared circuit can't be controlled, so give it a switch of its
   own.
-- **The Hot Water tile shows the tank temperature, and an alarm tells you when
-  the sensor goes quiet.** If you've assigned a temperature sensor to the heater
-  item, the tile shows a line such as "Tank 58 °C" in your units, or "Tank --"
-  when the sensor has nothing to say. If the sensor stops reporting, or its
-  reading is older than the time set under "A reading counts as missing after",
-  a "Hot Water Temperature Missing" alarm is raised. The heater carries on as
-  before, because the temperature never decides anything. A boat with no sensor
-  sees no line and no alarm, and Settings > Hot water shows which sensor is
-  assigned.
+- **The Hot Water tile shows the tank temperature.** If you've assigned a
+  temperature sensor to the heater item, the tile shows a line such as "Tank 58
+  °C" in your units, or "Tank --" when the sensor has nothing to say. If the
+  sensor stops reporting, you get the heater's "Temperature Sensor Silent" alarm.
+  The heater carries on as before, because the temperature never decides
+  anything. A boat with no sensor sees no line and no alarm, and Settings > Hot
+  water shows which sensor is assigned.
 - **Assign a temperature sensor to an item.** A temperature sensor on a GX input,
   such as one in the hot water tank, now shows up in Settings > SignalK >
   Discovery under **Temperature sensors**, with its live reading. Choose **Assign
@@ -102,6 +100,26 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Changed
 
+- **Equipment gets its own "Silent" alarms.** When a source an item holds stops
+  sending, you get an alarm on that item, such as "Diesel tank Silent", "Port
+  engine Silent" or "Generator AC Meter Silent". It says "Diesel tank has stopped
+  sending", or "Some of Diesel tank's readings have stopped" when another device
+  under the same source is still sending. The card keeps an **Ignore** button for
+  the silent device. A sensor that is still connected but sends no value raises
+  no alarm, whether it's a tank sender or the heater's temperature sensor. When a gateway that serves several items
+  dies, each item has its own alarm. The shared "Instruments Silent" card now
+  lists only the devices no item holds. When a device goes quiet is judged as
+  before: it isn't reported when the engines were switched off, when shore power
+  was lost, or when you've ignored it. The new alarms wait 60 seconds, aren't in
+  the rules list and can't be edited.
+- **The hot water heater's temperature sensor alarm is the general one.** A
+  quiet sensor raises "Hot water heater Temperature Sensor Silent" after 60
+  seconds, in place of the "Hot Water Temperature Missing" alarm that waited 30.
+  The tile still shows "Tank --" while the sensor has nothing to say. A sensor
+  that is still connected but sends no value raises no alarm; the tile shows a
+  dash.
+- **Hot water alarms name the heater.** Every hot water alarm now says which item
+  it is on, and the larger item that item is part of.
 - **A circuit can't be the hot water heater.** Switching a circuit switches
   everything on it, so Helmcentral now refuses a Circuit item as the heater and
   leaves circuits out of the switch list. If your heater's item is changed to a

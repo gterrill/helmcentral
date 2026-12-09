@@ -47,7 +47,6 @@ const (
 
 	hotWaterPutProblemID    = "hot-water-put"
 	hotWaterLeftOnProblemID = "hot-water-left-on"
-	hotWaterTempProblemID   = "hot-water-temperature"
 	hotWaterNotifyBasePath  = "notifications.helmcentral.hotWater."
 )
 
@@ -78,6 +77,8 @@ type hwWiring struct {
 	SocPath         string
 	// HeaterName is the heater item's name, for the words of its alarms.
 	HeaterName string
+	// HeaterID is the heater item's id: every hot water alarm is on that item.
+	HeaterID string
 	// TemperaturePath is the leaf of the heater item's temperature sensor. It is
 	// empty when the item holds none, and then nothing about a sensor is shown
 	// or raised.
@@ -147,11 +148,12 @@ type hotWaterController struct {
 	lastAt    time.Time
 	lastIn    hwInput
 
-	// temperature is what the heater's sensor read on the last tick, and
-	// tempProblem the standing alarm of a sensor that has gone quiet. The sensor
+	// temperature is what the heater's sensor read on the last tick. The sensor
 	// never decides anything (hotWaterTemperature).
 	temperature hwTemperature
-	tempProblem *hwProblem
+	// heaterID is the heater item's id as of the last tick: every alarm the
+	// controller raises is on that item. Empty when no heater is set up.
+	heaterID string
 
 	// ctlProblem is the standing problem of a write that failed or went
 	// unanswered; it clears when a write is next seen on the relay.
@@ -235,6 +237,7 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 	if it, ok := heaterSwitchItem(vessel, items); ok {
 		w.RelayPath = it.Source + ".state"
 		w.HeaterName = it.Name
+		w.HeaterID = it.ID
 		// A circuit keeps its relay path, so the switch is not let go, but the rules
 		// don't write it (hotWaterCircuitProblem).
 		w.OnCircuit = it.Kind == profileKindCircuit
@@ -521,29 +524,22 @@ type hwTemperature struct {
 	Kelvin float64
 }
 
-// hotWaterTemperature reads the heater's tank sensor, and says what alarm a
-// quiet one raises. A heater with no sensor has neither a reading nor an alarm.
-// A sensor that is absent, null or older than the stale setting is quiet. It is
-// a reading for the tile only: the rules never see it, so a quiet sensor does
+// hotWaterTemperature reads the heater's tank sensor for the tile. A heater
+// with no sensor has no reading. A sensor that is absent, null or older than the
+// stale setting has Fresh false and the tile shows a dash. A quiet sensor is no
+// alarm of the controller's: the sensor is one of the heater item's sources, so
+// the general "<Item> Temperature Sensor Silent" alarm covers it (ADR 0314). It
+// is a reading for the tile only: the rules never see it, so a quiet sensor does
 // not change what the heater does.
-func hotWaterTemperature(t telemetryReader, w hwWiring, cfg hwConfig) (hwTemperature, *hwProblem) {
+func hotWaterTemperature(t telemetryReader, w hwWiring, cfg hwConfig) hwTemperature {
 	if w.TemperaturePath == "" {
-		return hwTemperature{}, nil
+		return hwTemperature{}
 	}
 	out := hwTemperature{Fitted: true}
 	if n, ok := t.Number(w.TemperaturePath); ok && n.AgeKnown && n.Age <= cfg.StaleAfter {
 		out.Fresh, out.Kelvin = true, n.Value
-		return out, nil
 	}
-	name := w.HeaterName
-	if name == "" {
-		name = "The hot water heater"
-	}
-	return out, &hwProblem{
-		ID:    hotWaterTempProblemID,
-		Title: "Hot Water Temperature Missing",
-		Body:  name + "'s temperature sensor isn't reporting. The heater runs as before.",
-	}
+	return out
 }
 
 // readSource reads one charge-mode leaf and the name the operator knows it by.
@@ -717,7 +713,8 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 	if in.Relay.Set {
 		loc = c.location(t)
 	}
-	c.temperature, c.tempProblem = hotWaterTemperature(t, w, c.cfg)
+	c.temperature = hotWaterTemperature(t, w, c.cfg)
+	c.heaterID = w.HeaterID
 	d := decideHotWater(in, c.cfg, c.st, now, loc)
 	c.st = d.State
 	c.last, c.lastAt, c.lastIn = d, now, in
@@ -1148,7 +1145,7 @@ func hotWaterNotifyPath(id string) string {
 	return hotWaterNotifyBasePath + key
 }
 
-func hotWaterAlarmEvent(kind string, p hwProblem, now time.Time) alarmEvent {
+func hotWaterAlarmEvent(kind string, p hwProblem, itemID string, now time.Time) alarmEvent {
 	state := alarmStateWarn
 	if p.ID == "hot-water-failsafe" {
 		state = alarmStateAlarm
@@ -1159,7 +1156,7 @@ func hotWaterAlarmEvent(kind string, p hwProblem, now time.Time) alarmEvent {
 		state = alarmStateNormal
 	}
 	path := hotWaterNotifyPath(p.ID)
-	status := alarmStatus{RuleID: p.ID, Label: p.Title, Path: path, Phase: phase, State: state, Message: p.Body}
+	status := alarmStatus{RuleID: p.ID, Label: p.Title, Path: path, Phase: phase, State: state, Message: p.Body, ItemID: itemID}
 	if kind == alarmEventRaised {
 		status.RaisedAt = now
 	}
@@ -1180,9 +1177,6 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 	if p := c.leftOnProblem(); p != nil {
 		problems = append(problems, *p)
 	}
-	if c.tempProblem != nil {
-		problems = append(problems, *c.tempProblem)
-	}
 	var events []alarmEvent
 	current := map[string]bool{}
 	for _, p := range problems {
@@ -1198,14 +1192,14 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 			// Same alarm, new words: the standing text follows the problem.
 			if up.Title != p.Title || up.Body != p.Body {
 				c.raised[p.ID] = p
-				ev := hotWaterAlarmEvent(alarmEventChanged, p, c.raisedAt[p.ID])
+				ev := hotWaterAlarmEvent(alarmEventChanged, p, c.heaterID, c.raisedAt[p.ID])
 				ev.Status.RaisedAt = c.raisedAt[p.ID]
 				events = append(events, ev)
 			}
 		} else if now.Sub(c.problemSince[p.ID]) >= dwell {
 			c.raised[p.ID], c.raisedAt[p.ID] = p, now
 			c.owned[hotWaterNotifyPath(p.ID)] = true
-			events = append(events, hotWaterAlarmEvent(alarmEventRaised, p, now))
+			events = append(events, hotWaterAlarmEvent(alarmEventRaised, p, c.heaterID, now))
 		}
 	}
 	for id := range c.problemSince {
@@ -1216,7 +1210,7 @@ func (c *hotWaterController) syncAlarmsLocked(problems []hwProblem, now time.Tim
 		if p, up := c.raised[id]; up {
 			delete(c.raised, id)
 			delete(c.raisedAt, id)
-			events = append(events, hotWaterAlarmEvent(alarmEventCleared, p, now))
+			events = append(events, hotWaterAlarmEvent(alarmEventCleared, p, c.heaterID, now))
 		}
 	}
 	return events
@@ -1231,7 +1225,7 @@ func (c *hotWaterController) active() []alarmStatus {
 	defer c.mu.Unlock()
 	var out []alarmStatus
 	for id, p := range c.raised {
-		e := hotWaterAlarmEvent(alarmEventRaised, p, c.raisedAt[id])
+		e := hotWaterAlarmEvent(alarmEventRaised, p, c.heaterID, c.raisedAt[id])
 		out = append(out, e.Status)
 	}
 	return out

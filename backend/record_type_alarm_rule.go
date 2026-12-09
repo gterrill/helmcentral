@@ -163,6 +163,8 @@ func derivedAlarmRuleReason(id string) error {
 	switch {
 	case isTankDerivedAlarmRuleID(id):
 		return errors.New("this alarm comes from a tank's levels, so it is not a rule to edit; change tank_warn_percent, tank_alarm_percent or tank_alarms_off on the tank's equipment record instead")
+	case isQuietItemAlarmRuleID(id):
+		return errors.New(quietItemSourcesReason)
 	case isZoneDerivedAlarmRuleID(id):
 		return errors.New("this alarm comes from a gauge zone, so it is not a rule to edit; the operator changes the zone on the gauge")
 	}

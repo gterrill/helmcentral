@@ -15,5 +15,5 @@ var builtInAlarmCheckIDs = map[string]bool{
 }
 
 func isBuiltInAlarmCheck(ruleID string) bool {
-	return builtInAlarmCheckIDs[ruleID] || strings.HasPrefix(ruleID, hotWaterRuleKey)
+	return builtInAlarmCheckIDs[ruleID] || strings.HasPrefix(ruleID, hotWaterRuleKey) || isQuietItemAlarmRuleID(ruleID)
 }

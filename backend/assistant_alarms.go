@@ -160,6 +160,13 @@ func (d assistantToolDeps) executeGetActiveAlarms(ctx context.Context, _ json.Ra
 // watches its Path directly. A sensor-health alarm's Path is a derived count,
 // so its sensors are what to look at, raised ones first then any failing now.
 func (d assistantToolDeps) alarmInvestigateTargets(a alarmStatus) []string {
+	if isQuietItemAlarmRuleID(a.RuleID) {
+		// The derived path is internal: point at the source that went quiet.
+		if source := quietItemSourceOf(a.RuleID); source != "" {
+			return []string{source}
+		}
+		return nil
+	}
 	if sensorHealthCountPaths[a.Path] {
 		var out []string
 		seen := map[string]bool{}

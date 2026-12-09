@@ -420,6 +420,16 @@ func advanceAlarmRule(rule alarmRule, status *alarmStatus, sample alarmSample, n
 			}
 		}
 
+		if isQuietItemAlarmRuleID(rule.ID) {
+			// Same alarm, new words: the source went from partly to wholly
+			// silent, or the other way, while the alarm is up.
+			if words := evidenceFor(rule.Path, now); words != "" && words != status.Evidence {
+				status.Evidence, status.Message = words, words
+				status.Sensors = sensorEntriesFor(rule.Path, now)
+				return alarmEvent{Kind: alarmEventChanged, Rule: rule, Status: *status}, true
+			}
+		}
+
 		if shouldEscalateAlarm(rule, status, now) {
 			status.escalated = true
 			status.Message = fmt.Sprintf("%s still unacknowledged", status.Label)
@@ -460,6 +470,14 @@ func advanceAlarmRule(rule alarmRule, status *alarmStatus, sample alarmSample, n
 		// The card says what the tank holds, in the boat's frame (ADR 0157);
 		// how it clears is the card footer's, never the body.
 		status.Message = tankAlarmBody(sample.Value, status.Capacity)
+	}
+	if isQuietItemAlarmRuleID(rule.ID) {
+		// The card says which source stopped, not the count that tripped it.
+		status.Message = status.Evidence
+		if status.Message == "" {
+			status.Message = rule.Label
+		}
+		status.Sensors = sensorEntriesFor(rule.Path, now)
 	}
 	if sensorHealthCountPaths[rule.Path] {
 		status.Sensors = sensorEntriesFor(rule.Path, now)
@@ -684,6 +702,11 @@ var sensorHealthCountPaths = map[string]bool{
 // of these three) passes through unchanged.
 func withLiveSensorEvidence(statuses []alarmStatus, now time.Time) []alarmStatus {
 	for i := range statuses {
+		if isQuietItemAlarmRuleID(statuses[i].RuleID) {
+			statuses[i].LiveEvidence = evidenceFor(statuses[i].Path, now)
+			statuses[i].LiveSensors = sensorEntriesFor(statuses[i].Path, now)
+			continue
+		}
 		if !sensorHealthCountPaths[statuses[i].Path] {
 			continue
 		}

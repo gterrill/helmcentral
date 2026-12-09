@@ -29,7 +29,7 @@ history to answer, they report nothing rather than zero:
 | `helmcentral.environment.forecastSurfWarning` | none | 1 when a hazardous surf warning is in force for the zone, 0 otherwise. Absent under the same conditions as the wind level. |
 | `helmcentral.anomaly.sensor.frozenCount` | none | How many engine-correlated readings are stuck while the engine is clearly working. 0 means the check ran and found nothing. Needs at least one engine item assigned to a propulsion source in Settings → SignalK. |
 | `helmcentral.anomaly.sensor.outOfRangeCount` | none | How many engine or battery readings are outside anything physically possible. Battery numbers reported only by chargers are not counted. Needs no setup. |
-| `helmcentral.anomaly.sensor.silentSourceCount` | none | How many previously steady sources on the instrument network have gone quiet. Leaves out engine computers, equipment that switches off with the engines, and SignalK plugin outputs, so turning the engines off does not raise it. A network gateway going quiet is still raised. Needs no setup. |
+| `helmcentral.anomaly.sensor.silentSourceCount` | none | How many previously steady sources on the instrument network have gone quiet, leaving out devices an equipment item holds, which raise their own alarm on the item. Leaves out engine computers, equipment that switches off with the engines, and SignalK plugin outputs, so turning the engines off does not raise it. A network gateway going quiet is still raised. Needs no setup. |
 | `helmcentral.anomaly.propulsion.<name>.stumbleCount` | none | How many times that engine's rpm dipped and recovered at a steady throttle in the last ten minutes, leaving out dips that hit both engines of a twin together. 0 means the engine is being watched and has not stumbled. Needs no setup. There is one per engine that reports rpm. |
 | `helmcentral.anomaly.battery.fullBankCharging` | none | 0, 1 or 2: whether the house bank is being charged past where it needs to be, and how far. Needs a house bank chosen under Settings → SignalK → Roles. |
 | `helmcentral.anomaly.engines.<name>.<reading>Residual` | °C, kPa or none | One engine's gap from its peers for one reading (coolant temperature, oil pressure, boost pressure, engine load, or the transmission's own oil pressure/temperature), less the gap that engine normally runs. Absent until several weeks of history have taught Helmcentral what normal is for your boat. Needs at least two engines set up. |
@@ -116,7 +116,8 @@ boat's own normal gap.
 | --- | --- | --- |
 | Frozen sensor reading | Any frozen-count above 0 | alert |
 | Impossible sensor reading | Any out-of-range count above 0 | alert |
-| Instrument Silent (titled with the device's name when only one is quiet, for example "Vesper Cortex Silent") | Any silent-source count above 0 | warn |
+| Instrument Silent (titled with the device's name when only one is quiet, for example "Vesper Cortex Silent") | Any silent-source count above 0, for devices no equipment item holds | warn |
+| Equipment Silent (one per item and source, titled for the item, for example "Diesel tank Silent" or "Hot water heater Temperature Sensor Silent") | The device behind that source is quiet for 60 seconds. Not in the rules list, and not editable | warn |
 | Charging into a full house bank | Full-bank charging level 1 or higher | warn |
 | House bank overcharge risk | Full-bank charging level 2 (switched off until tuned) | alarm |
 | Engine RPM dips (one per engine, titled with its name, for example "Port Engine RPM Dips") | Stumble count of 3 or more, clearing when it falls back to 0 | warn |

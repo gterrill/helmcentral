@@ -350,7 +350,7 @@ func mcpWriteAlarmRules(b *strings.Builder, d assistantToolDeps) {
 	for _, r := range stored {
 		add(r, false)
 	}
-	for _, r := range derivedAlarmRules() {
+	for _, r := range listedDerivedAlarmRules() {
 		add(r, true)
 	}
 	if len(lines) == 0 {

@@ -315,7 +315,7 @@ func listAlarmRulesHandler(c echo.Context) error {
 		payload["needs_item"] = alarmRuleNeedsItem(rule, refs)
 		out = append(out, payload)
 	}
-	for _, rule := range derivedAlarmRules() {
+	for _, rule := range listedDerivedAlarmRules() {
 		out = append(out, alarmRulePayload(rule, true))
 	}
 	return c.JSON(http.StatusOK, map[string]any{"rules": out})
@@ -344,6 +344,9 @@ func rejectDerivedAlarmRuleID(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error": "this alarm comes from a tank's levels; change them on the tank's equipment page, or in Settings under Alarms",
 		})
+	}
+	if isQuietItemAlarmRuleID(c.Param("id")) {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": quietItemSourcesReason})
 	}
 	if isZoneDerivedAlarmRuleID(c.Param("id")) {
 		return c.JSON(http.StatusBadRequest, map[string]string{

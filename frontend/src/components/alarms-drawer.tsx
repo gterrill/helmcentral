@@ -10,7 +10,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { StopShowingAlarm } from '@/components/stop-showing-alarm'
 import { Tile, tilePillButtonClass } from '@/components/ui/tile'
-import { alarmConditionSentence, alarmFooterText, alarmUnitForPath, formatAlarmReading, TANK_ALARM_RULE_PREFIX, formatAlarmTime, ignorableSensors, isSensorHealthPath, sensorHealthLines } from '@/lib/alarm-display'
+import { alarmConditionSentence, alarmFooterText, alarmUnitForPath, formatAlarmReading, TANK_ALARM_RULE_PREFIX, formatAlarmTime, ignorableSensors, isQuietItemAlarm, isSensorHealthPath, sensorHealthLines } from '@/lib/alarm-display'
 import { useIgnoredSensors } from '@/hooks/use-ignored-sensors'
 import { groupRulesByDomain } from '@/lib/alarm-rules-view'
 import { severityClass } from '@/lib/severity'
@@ -327,7 +327,7 @@ export const AlarmsDrawer = memo(function AlarmsDrawer({
                         condition sentence above rather than another
                         headline, so it renders muted.
                       */}
-                      {alarm.evidence && !isSensorHealthPath(alarm.path) && (
+                      {alarm.evidence && !isSensorHealthPath(alarm.path) && !isQuietItemAlarm(alarm) && (
                         <p className="mt-1.5 text-xs text-muted-foreground">{alarm.evidence}</p>
                       )}
                       {/*

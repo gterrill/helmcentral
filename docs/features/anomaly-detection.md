@@ -53,6 +53,36 @@ wrong with it, one line per sensor. For example:
 - "Port engine oil pressure has not changed in 15 minutes while rpm varied"
 - "PORT START BATT has stopped sending"
 
+When a gone-quiet device belongs to a piece of equipment, the alarm is on that
+equipment instead. Every source an item holds is watched the same way: a tank
+sender, an engine gateway, a generator's AC meter, the hot water heater's
+temperature sensor. When one stops sending, you get an alarm titled for the
+item, "Diesel tank Silent", or for the extra source, "Hot water heater
+Temperature Sensor Silent" or "Generator AC Meter Silent". The card names the
+item it is on, and the larger item it is part of, so a silent alternator reads
+"Port alternator Silent" with "Port engine" under it. It says "Diesel tank has
+stopped sending", or "Some of Diesel tank's readings have stopped" when another
+device under the same source is still sending. A device that has only ever sent
+a few readings doesn't count as still sending.
+
+- **When it counts as quiet:** The same rules as the card above. A device that
+  goes quiet with the engines, behind a shore charger that lost its power,
+  or that you've told Helmcentral to ignore, raises nothing. An engine's own
+  source going quiet raises its alarm when its connection has been lost, and
+  nothing when the engines were simply switched off.
+- **One alarm per item:** When a gateway that serves several items dies, each
+  item has its own alarm. A device that sends readings for two items puts both
+  on alarm.
+- **The shared card:** "Instruments Silent" lists only the devices no item
+  holds. A device that sends both item readings and other instrument readings is
+  reported on its item alone.
+- **No settings:** These alarms follow the item's sources, so they aren't in the
+  rules list and Mate doesn't list them, and there's nothing to edit. They have
+  a 60 second wait before they raise, and they carry no chart. The card keeps
+  an **Ignore** button for the silent device, as the shared card has.
+- **Sensors that send nothing:** A sensor that is still connected but sends no
+  value raises no alarm. The tile or gauge shows a dash.
+
 The names are the ones you give your batteries and engines, taken from their
 equipment items. Where a source has no item, the card uses what the boat's own
 instruments call it.
