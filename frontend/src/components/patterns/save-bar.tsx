@@ -37,6 +37,8 @@ export interface SaveBarProps {
   message?: string
   discardLabel?: string
   className?: string
+  /** Draws the bar where it is rendered, with no header slot. For a modal, whose overlay covers the header. */
+  inline?: boolean
 }
 
 export function SaveBar({
@@ -50,11 +52,12 @@ export function SaveBar({
   message = DEFAULT_MESSAGE,
   discardLabel = 'Discard',
   className,
+  inline = false,
 }: SaveBarProps) {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
-    if (!dirty) return
+    if (!dirty || inline) return
     const found = document.getElementById(SAVE_BAR_SLOT_ID)
     if (!found) {
       throw new Error(
@@ -62,11 +65,12 @@ export function SaveBar({
       )
     }
     if (found !== slot) setSlot(found)
-  }, [dirty, slot])
+  }, [dirty, inline, slot])
 
-  if (!dirty || !slot) return null
+  if (!dirty) return null
+  if (!inline && !slot) return null
 
-  return createPortal(
+  const bar = (
     <div
       data-slot="save-bar"
       className={cn('flex h-full w-full items-center gap-3 bg-card px-2 sm:px-4', className)}
@@ -85,7 +89,8 @@ export function SaveBar({
       <Button type="button" onClick={onSave} disabled={saving || saveDisabled}>
         {saving ? 'Saving…' : saveLabel}
       </Button>
-    </div>,
-    slot,
+    </div>
   )
+
+  return inline || !slot ? bar : createPortal(bar, slot)
 }

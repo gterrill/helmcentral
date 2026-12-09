@@ -1,21 +1,25 @@
 import { Download, Eye, Info, ListChecks, Maximize2, Minimize2, Pencil, Pin, PinOff } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { AskMateSelection } from '@/components/ask-mate-selection'
-import { NoteEditor } from '@/components/note-editor'
 import { NoteMarkdown } from '@/components/note-markdown'
 import { cn } from '@/lib/utils'
 import { FullscreenAlarmBanner } from '@/components/fullscreen-alarm-banner'
+import { SaveBar } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import type { DocumentRecord } from '@/hooks/use-documents'
+import { invalidateDocumentLists, type DocumentRecord } from '@/hooks/use-documents'
+import { invalidateManualTrees } from '@/hooks/use-manuals'
+import { useNoteDraft, type NoteDraftSave } from '@/hooks/use-note-draft'
 import type { NoteDetail, NotePatch } from '@/hooks/use-notes'
-import { apiRequest, useApiQuery } from '@/lib/api-query'
+import { apiRequest, invalidateQueries, useApiQuery } from '@/lib/api-query'
 import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { documentDisplayName, formatBytes, mimeLabel } from '@/lib/document-display'
 import type { NoteLink } from '@/lib/note-links'
 
 import { ChecklistRunner } from './checklist-runner'
+import { NoteDraftEditor } from './note-draft-editor'
+import { NotePrintButton } from './note-print'
 import { errorMessage } from '@/lib/errors'
 
 // The right-hand document viewer: a PDF, an image, a note (read, edit, pin,
@@ -55,7 +59,9 @@ export function DocumentViewerSheet({
   onAskMate,
   runAction: runActionProp,
 }: DocumentViewerSheetProps) {
-  const [pinOverride, setPinOverride] = useState<{ doc: DocumentRecord; pinned: boolean } | null>(null)
+  // A pin or a title saved from here shows at once. It applies to the record it
+  // was made on; a fresher record from the caller or the store replaces it.
+  const [override, setOverride] = useState<{ doc: DocumentRecord; patch: Partial<DocumentRecord> } | null>(null)
   const [viewerText, setViewerText] = useState<string | null>(null)
   const [viewerLoading, setViewerLoading] = useState(false)
   // Covers reading a note, saving one, and (without a caller runAction) a
@@ -92,11 +98,9 @@ export function DocumentViewerSheet({
     enabled: !!viewerId && !found,
   })
   const baseDoc = viewerId ? (found ?? fetched.data ?? null) : null
-  // A pin applies to the record it was made on; a fresher record from the
-  // caller or the store replaces it.
   const viewerDoc = useMemo(
-    () => (baseDoc && pinOverride?.doc === baseDoc ? { ...baseDoc, pinned: pinOverride.pinned } : baseDoc),
-    [baseDoc, pinOverride],
+    () => (baseDoc && override?.doc === baseDoc ? { ...baseDoc, ...override.patch } : baseDoc),
+    [baseDoc, override],
   )
   // The effects below depend on what they read of the document, not on the
   // record, so a refreshed listing or a pin does not reload the text.
@@ -112,7 +116,7 @@ export function DocumentViewerSheet({
   // to the id alone, so a refreshed knownDocuments list does not blank the
   // sheet.
   useEffect(() => {
-    setPinOverride(null)
+    setOverride(null)
     setViewerText(null)
     setViewerError(null)
     setViewerLoading(false)
@@ -157,23 +161,50 @@ export function DocumentViewerSheet({
     return () => { cancelled = true }
   }, [docMime, docKind, viewerId, getViewerNote])
 
-  // Opening a DIFFERENT document always lands back in the read-only view -
-  // an editing session belongs to the document that was open when it
-  // started.
-  const [viewerEditing, setViewerEditing] = useState(false)
-  useEffect(() => { setViewerEditing(false) }, [viewerId])
-  const handleSaveViewerNote = useCallback(async (body: string) => {
+  // ADR 0315: title and body save in one PATCH from the Sheet's own action
+  // row (the Sheet is a modal, so the header's save bar would sit under its
+  // overlay). A failure is the draft's own error, shown beside the buttons.
+  // Opening a DIFFERENT document ends edit mode: a draft belongs to the note
+  // that was open when it started.
+  //
+  // The answer lands on the document the save was made on: when another one is
+  // open by then, its text is not replaced.
+  const openIdRef = useRef(viewerId)
+  useEffect(() => { openIdRef.current = viewerId }, [viewerId])
+  const handleSaveViewerNote = useCallback(async (patch: NoteDraftSave) => {
     if (!viewerId) return
-    try {
-      const updated = await patchViewerNote(viewerId, { body })
-      setViewerText(updated.body)
-      setViewerError(null)
-      setViewerEditing(false)
-    } catch (err) {
-      setViewerError(errorMessage(err))
-      throw err // NoteEditor keeps its dirty flag on a failed save
+    const updated = await patchViewerNote(viewerId, patch)
+    if (openIdRef.current === viewerId) setViewerText(updated.body)
+    if (patch.title !== undefined) {
+      const { title } = patch
+      if (openIdRef.current === viewerId && baseDoc && baseDoc.id === viewerId) setOverride((prev) => ({ doc: baseDoc, patch: { ...(prev?.doc === baseDoc ? prev.patch : {}), title } }))
+      // The open manual and the document lists show the note's new name. The
+      // caller's patchNote may be a plain request that refreshes neither.
+      void invalidateManualTrees()
+      invalidateDocumentLists({ counts: false })
     }
-  }, [viewerId, patchViewerNote])
+    // The document's own record - the Details page reads the same key.
+    void invalidateQueries([docPath])
+  }, [viewerId, baseDoc, docPath, patchViewerNote])
+  const draft = useNoteDraft({ resetKey: viewerId, onSave: handleSaveViewerNote })
+  const viewerEditing = draft.editing
+
+  // Closing the Sheet is not a router move, so the draft's navigation guard
+  // never sees it. While there are unsaved edits it is refused here, the X, the
+  // overlay and Esc alike, and the bar says why once the operator has tried.
+  const [closeRefused, setCloseRefused] = useState(false)
+  const draftDirty = draft.dirty
+  useEffect(() => { if (!draftDirty) setCloseRefused(false) }, [draftDirty])
+  const closeViewer = useCallback(() => {
+    if (draftDirty) {
+      setCloseRefused(true)
+      return
+    }
+    onDocumentChange(null)
+  }, [draftDirty, onDocumentChange])
+  // The text of a note that read. An unreadable note leaves it null, and Edit
+  // there would open an empty editor whose Save writes that over the body.
+  const noteTextRead = !shownLoading && viewerText !== null
 
   // Pinning a note for Mate (plan §8): beside Edit/Start checklist in this
   // toolbar, the one place documents.pinned can become true.
@@ -181,7 +212,10 @@ export function DocumentViewerSheet({
     if (!viewerDoc || viewerDoc.kind !== 'note') return
     await runAction(async () => {
       const updated = await patchViewerNote(viewerDoc.id, { pinned: !viewerDoc.pinned })
-      if (baseDoc && updated.document.id === baseDoc.id) setPinOverride({ doc: baseDoc, pinned: updated.document.pinned })
+      if (baseDoc && updated.document.id === baseDoc.id) {
+        const { pinned } = updated.document
+        setOverride((prev) => ({ doc: baseDoc, patch: { ...(prev?.doc === baseDoc ? prev.patch : {}), pinned } }))
+      }
     })
   }, [viewerDoc, baseDoc, patchViewerNote, runAction])
 
@@ -225,7 +259,7 @@ export function DocumentViewerSheet({
   }, [onDocumentChange])
 
   return (
-    <Sheet open={viewerOpen} onOpenChange={(open) => { if (!open) onDocumentChange(null) }}>
+    <Sheet open={viewerOpen} onOpenChange={(open) => { if (!open) closeViewer() }}>
       {/* sm:max-w-none beats the variant's own sm:max-w-sm in the class
           merge. The same element stays mounted, so a PDF or a note being
           edited is not reloaded by the toggle. */}
@@ -234,7 +268,7 @@ export function DocumentViewerSheet({
         className={cn('flex h-full w-full flex-col gap-4', fullscreen ? 'sm:max-w-none' : 'sm:max-w-2xl')}
       >
         {/* pr-8 keeps the banner's buttons clear of the sheet's close button. */}
-        {fullscreen && <div className="pr-8"><FullscreenAlarmBanner onClose={() => onDocumentChange(null)} /></div>}
+        {fullscreen && <div className="pr-8"><FullscreenAlarmBanner onClose={closeViewer} /></div>}
         <SheetHeader>
           <SheetTitle>{viewerDoc ? documentDisplayName(viewerDoc) : shownError ? 'Document unavailable' : 'Loading…'}</SheetTitle>
           {viewerDoc && <SheetDescription>{mimeLabel(viewerDoc.mime)} · {formatBytes(viewerDoc.size_bytes)}</SheetDescription>}
@@ -311,8 +345,11 @@ export function DocumentViewerSheet({
                 route to save through (409 errNotANote). Hidden while a
                 checklist is running - the same "one mode at a time" rule
                 as Start checklist above. */}
-            {viewerDoc.kind === 'note' && !viewerChecklistRunning && (
-              <Button type="button" size="sm" variant="outline" onClick={() => setViewerEditing((prev) => !prev)}>
+            {viewerDoc.kind === 'note' && noteTextRead && !viewerEditing && !viewerChecklistRunning && (
+              <NotePrintButton title={documentDisplayName(viewerDoc)} body={viewerText} />
+            )}
+            {viewerDoc.kind === 'note' && noteTextRead && !viewerChecklistRunning && !draft.dirty && (
+              <Button type="button" size="sm" variant="outline" onClick={() => { if (viewerEditing) draft.stop(); else draft.start(viewerDoc.title) }}>
                 {viewerEditing ? (
                   <>
                     <Eye className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
@@ -325,6 +362,22 @@ export function DocumentViewerSheet({
                   </>
                 )}
               </Button>
+            )}
+            {/* Unsaved changes take the Read toggle's place (ADR 0315): Save
+                and Discard are the only ways out, at the top where the
+                operator is already looking. */}
+            {viewerDoc.kind === 'note' && (
+              <SaveBar
+                inline
+                dirty={draft.dirty}
+                saving={draft.saving}
+                error={draft.error}
+                message={closeRefused ? 'Save or discard your changes first.' : undefined}
+                saveDisabled={draft.titleMissing}
+                onSave={() => { void draft.save() }}
+                onDiscard={draft.discard}
+                className="h-auto w-full bg-transparent px-0 sm:px-0"
+              />
             )}
           </div>
         )}
@@ -363,7 +416,7 @@ export function DocumentViewerSheet({
           )}
           {!shownLoading && viewerDoc?.mime === 'text/markdown' && viewerDoc.kind === 'note' && viewerEditing && !viewerChecklistRunning && (
             <div className="p-1">
-              <NoteEditor key={viewerDoc.id} value={viewerText ?? ''} onSave={handleSaveViewerNote} />
+              <NoteDraftEditor draft={draft} body={viewerText ?? ''} titlePlaceholder={documentDisplayName(viewerDoc)} />
             </div>
           )}
           {!shownLoading && viewerDoc?.mime === 'text/markdown' && !viewerChecklistRunning && !(viewerDoc.kind === 'note' && viewerEditing) && (

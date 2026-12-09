@@ -197,6 +197,21 @@ export function invalidateDocumentLists(opts: { counts: boolean }) {
   if (opts.counts) invalidateQueries([FOLDER_TREE_PATH])
 }
 
+/** PATCH a folder's name; the folder tree carries names, so it reads again. */
+export async function renameDocumentFolder(id: string, name: string): Promise<DocumentFolder> {
+  const folder = await apiRequest<DocumentFolder>(`${FOLDERS_PATH}/${encodeURIComponent(id)}`, { method: 'PATCH', json: { name } })
+  invalidateDocumentLists({ counts: true })
+  return folder
+}
+
+/** PATCH a document and keep its cached record and the listings in step. */
+export async function patchDocumentRecord(id: string, patch: DocumentPatch): Promise<DocumentRecord> {
+  const doc = await apiRequest<DocumentRecord>(documentPath(id), { method: 'PATCH', json: patch })
+  setQueryData([documentPath(id)], doc)
+  invalidateDocumentLists({ counts: patch.folder_id !== undefined })
+  return doc
+}
+
 /**
  * Mate's Apply changed a document's tags: the listings and tag chips read
  * again, and so does the document's own Details page when it is open.
@@ -413,11 +428,7 @@ export function useDocuments(folderId: string | null, initialTag: string | null 
     return folder
   }, [])
 
-  const renameFolder = useCallback(async (id: string, name: string) => {
-    const folder = await apiRequest<DocumentFolder>(`${FOLDERS_PATH}/${encodeURIComponent(id)}`, { method: 'PATCH', json: { name } })
-    invalidateDocumentLists({ counts: true })
-    return folder
-  }, [])
+  const renameFolder = renameDocumentFolder
 
   const moveFolder = useCallback(async (id: string, parentId: string | null) => {
     const folder = await apiRequest<DocumentFolder>(`${FOLDERS_PATH}/${encodeURIComponent(id)}`, { method: 'PATCH', json: { parent_id: parentId } })
@@ -430,12 +441,7 @@ export function useDocuments(folderId: string | null, initialTag: string | null 
     invalidateDocumentLists({ counts: true })
   }, [])
 
-  const patchDocument = useCallback(async (id: string, patch: DocumentPatch) => {
-    const doc = await apiRequest<DocumentRecord>(documentPath(id), { method: 'PATCH', json: patch })
-    setQueryData([documentPath(id)], doc)
-    invalidateDocumentLists({ counts: patch.folder_id !== undefined })
-    return doc
-  }, [])
+  const patchDocument = patchDocumentRecord
 
   const deleteDocument = useCallback(async (id: string) => {
     await apiRequest<void>(documentPath(id), { method: 'DELETE' })

@@ -60,6 +60,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   alarms and the bands of an item's gauge. Hot water, anchor, collision and
   forecast alarms, a band set on a tile with no item, and messages from other
   instruments on the network show no line yet.
+- **Save a note as a PDF.** **Export PDF**, next to **Edit** on a note, lays it
+  out for paper and opens the print sheet, where you choose **Save as PDF** or a
+  printer. A checklist prints as plain tick boxes, in two columns when it's long.
+- **Rename a manual's sections and chapters.** Each line in a manual's table of
+  contents now has a menu with **Rename**, and **Details…** for a section.
+  Before, a section filed in a manual couldn't be renamed at all.
 - **Say what an item is part of.** An equipment item now has a **Part of**
   choice in the Organisation section, so you can say that a starter battery sits
   inside its engine. The larger item lists its parts, each one a link to its
@@ -120,6 +126,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   dash.
 - **Hot water alarms name the heater.** Every hot water alarm now says which item
   it is on, and the larger item that item is part of.
+- **Saving a note happens at the top of the screen.** When you edit a note,
+  **Save** and **Discard** now appear at the top as soon as you change
+  something, the same as on every other page you edit. They used to sit under
+  the text, so a long checklist meant scrolling to the end to save. In the
+  Documents viewer they sit in the viewer's own row of buttons. The note's
+  **Title** now sits above the text while you edit, so you can rename it in the
+  same edit. Picking another section or leaving with changes unsaved now asks
+  first, where before the changes were dropped.
 - **A circuit can't be the hot water heater.** Switching a circuit switches
   everything on it, so Helmcentral now refuses a Circuit item as the heater and
   leaves circuits out of the switch list. If your heater's item is changed to a

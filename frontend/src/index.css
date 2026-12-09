@@ -599,6 +599,13 @@
   break-inside: avoid;
 }
 
+/* A note's Export PDF (components/documents/note-print.tsx): a print-only copy
+   of the note in a portal on <body>, shown by the @media print rules below in
+   the same way as the labels. */
+.note-print-root {
+  display: none;
+}
+
 @media print {
   @page {
     margin: 10mm;
@@ -611,7 +618,8 @@
     background: white !important;
   }
 
-  body > *:not(.label-print-root) {
+  /* Whatever a feature prints carries data-print-root on its portal. */
+  body > *:not([data-print-root]) {
     display: none !important;
   }
 
@@ -623,5 +631,80 @@
 
   .label-print-root .label-single {
     width: 80mm;
+  }
+
+  /* The note: black on white whatever the theme, with 8mm of padding on top
+     of the page's 10mm margin so an A4 sheet has a comfortable edge. */
+  .note-print-root {
+    display: block;
+    padding: 8mm;
+    background: white;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  .note-print-root,
+  .note-print-root * {
+    color: black !important;
+    background: transparent !important;
+    border-color: black !important;
+  }
+
+  .note-print-root h1 {
+    margin: 0 0 6mm;
+    font-size: 20pt;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .note-print-root h3,
+  .note-print-root h4 {
+    break-after: avoid;
+  }
+
+  .note-print-root img {
+    max-width: 100%;
+    break-inside: avoid;
+  }
+
+  /* A checklist prints as a column of tick boxes, one item per line with a
+     thin rule between items. The tick box is drawn on the checkbox the
+     renderer already emits, so a ticked item prints empty too: the paper copy
+     is for ticking by hand. */
+  .note-print-root ul:has(> li > input[type='checkbox']) {
+    margin: 0 0 4mm;
+    padding: 0;
+    list-style: none;
+    column-gap: 12mm;
+  }
+
+  /* More than twelve items is two columns; nth-child(13) exists only then. */
+  .note-print-root ul:has(> li:nth-child(13) > input[type='checkbox']) {
+    column-count: 2;
+  }
+
+  /* The tick box sits in the left gutter, so a step that wraps lines up
+     under its own text, not under the box. */
+  .note-print-root li:has(> input[type='checkbox']) {
+    position: relative;
+    display: block;
+    margin: 0;
+    padding: 2mm 0 2mm 7.5mm;
+    list-style: none;
+    border-bottom: 0.4pt solid #999 !important;
+    break-inside: avoid;
+  }
+
+  .note-print-root li > input[type='checkbox'] {
+    appearance: none;
+    position: absolute;
+    top: 2.4mm;
+    left: 0;
+    box-sizing: border-box;
+    width: 4.5mm;
+    height: 4.5mm;
+    margin: 0;
+    border: 0.5mm solid black;
+    border-radius: 0.6mm;
   }
 }

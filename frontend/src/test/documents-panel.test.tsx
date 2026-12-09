@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
-import { forwardRef, useImperativeHandle } from 'react'
 
 import { DocumentsPanel } from '@/components/documents-panel'
 import { setViewportWidth } from '@/test/viewport'
@@ -44,35 +43,7 @@ vi.mock('@/hooks/use-manuals', async (importOriginal) => {
 // file only needs to prove the viewer's Edit toggle reaches it and that Save
 // goes through use-notes.ts's patchNote, so it stands in a lightweight fake
 // exposing exactly that contract.
-vi.mock('@/components/note-editor', () => ({
-  NoteEditor: ({ value, onSave }: { value: string; onSave: (body: string) => void | Promise<void> }) => (
-    <div>
-      <p>editor: {value}</p>
-      <button type="button" onClick={() => { void onSave(`${value} edited`) }}>Save</button>
-    </div>
-  ),
-  // ADR 0124: note-capture-sheet.tsx now embeds the body-only editor
-  // directly (a ref exposing getMarkdown/insertDictation/focus). This
-  // file's own "capture: New → Note" tests only need the sheet to OPEN on
-  // the right heading and type - never to type or dictate into the body -
-  // so the fake implements just enough of the handle contract for
-  // note-capture-sheet.tsx not to throw calling it (submit()'s own
-  // .trim() included), without pulling in the real Plate editor. Its own
-  // round-trip/insertion coverage lives in note-editor.test.tsx and
-  // note-editor-dictation.test.ts.
-  NoteEditorBody: forwardRef<
-    { getMarkdown: () => string; insertDictation: () => void; focus: () => void },
-    { value: string }
-  >(function NoteEditorBody({ value }, ref) {
-    useImperativeHandle(ref, () => ({
-      getMarkdown: () => value,
-      insertDictation: () => {},
-      focus: () => {},
-    }), [value])
-    return <p>editor body: {value}</p>
-  }),
-  prefetchNoteEditor: () => {},
-}))
+vi.mock('@/components/note-editor', () => import('./helpers/fake-note-editor'))
 // checklist-runner.tsx has its own full coverage against a mocked
 // use-checklist-run (checklist-runner.test.tsx) - this file only needs to
 // prove the viewer's Start checklist toggle reaches it with the right
@@ -208,6 +179,7 @@ function makeManualsMock(overrides: Partial<ManualsMock> = {}): ManualsMock {
     flagManual: vi.fn(),
     clearManual: vi.fn(),
     reorder: vi.fn(),
+    renameNode: vi.fn(),
     ...overrides,
   }
 }
@@ -693,6 +665,20 @@ describe('DocumentsPanel', () => {
     fireEvent.click(screen.getByRole('treeitem', { name: /Manuals/ }))
 
     expect(onFolderChange).toHaveBeenCalledWith('f1')
+  })
+
+  it('stays in the folder when the router holds the move to another one', () => {
+    // A note with unsaved edits holds the move (the app's unsaved-changes
+    // prompt is up); the panel must not show the new folder under it.
+    setFolderTree([treeFolder({ id: 'f1', name: 'Manuals' })])
+    const onFolderChange = vi.fn(() => false)
+
+    render(<DocumentsPanel onFolderChange={onFolderChange} />)
+    fireEvent.click(screen.getByRole('treeitem', { name: /Manuals/ }))
+
+    expect(onFolderChange).toHaveBeenCalledWith('f1')
+    expect(screen.getByRole('heading', { name: 'Documents' })).toBeInTheDocument()
+    expect(screen.getByRole('treeitem', { name: 'Documents' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it('browser Back and Forward move the panel between folders', () => {
@@ -1566,6 +1552,21 @@ describe('DocumentsPanel', () => {
       expect(screen.getByRole('table')).toBeInTheDocument()
     })
 
+    it('a manual section row\'s Details… opens that document\'s Details page', () => {
+      const onEditDocument = vi.fn()
+      mockedUseManuals.mockReturnValue(makeManualsMock({
+        manuals: [{ id: 'm1', name: 'Operations Manual', document_count: 1, updated_at: '2026-01-01T00:00:00Z' }],
+        tree: { type: 'folder', id: 'm1', name: 'Operations Manual', sort_index: 0, updated_at: '2026-01-01T00:00:00Z', children: [docNode()] },
+      }))
+      setFolderTree([treeFolder({ id: 'm1', name: 'Operations Manual', is_manual: true })])
+
+      render(<DocumentsPanel initialFolderId="m1" onEditDocument={onEditDocument} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Actions for "Genset start-up"' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Details…' }))
+
+      expect(onEditDocument).toHaveBeenCalledWith('n1')
+    })
+
     it('promoting a top-level folder calls flagManual', async () => {
       const flagManual = vi.fn().mockResolvedValue({ id: 'f1', name: 'Contacts', document_count: 0, updated_at: '2026-01-01T00:00:00Z' })
       mockedUseManuals.mockReturnValue(makeManualsMock({ flagManual }))
@@ -1699,11 +1700,17 @@ describe('DocumentsPanel', () => {
       await screen.findByText(/Open the/)
 
       fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-      expect(screen.getByText('editor: Open the seacock first.')).toBeInTheDocument()
+      const bodyField = screen.getByLabelText('Note body')
+      expect(bodyField).toHaveValue('Open the seacock first.')
+      // Nothing edited yet: no Save in the action row.
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 
+      fireEvent.change(bodyField, { target: { value: 'Open the seacock first. edited' } })
       fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-      await waitFor(() => expect(patchNote).toHaveBeenCalledWith('note-1', { body: 'Open the seacock first. edited' }))
+      await waitFor(() => expect(patchNote).toHaveBeenCalledWith('note-1', {
+        body: 'Open the seacock first. edited',
+      }))
     })
 
     // GET /api/documents/:id/text reassembles the INDEXED CHUNKS, and
@@ -1738,7 +1745,7 @@ describe('DocumentsPanel', () => {
       await waitFor(() => expect(getNote).toHaveBeenCalledWith('note-1'))
 
       fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
-      expect(screen.getByText(/editor:.*# Genset start-up/)).toBeInTheDocument()
+      expect(screen.getByLabelText('Note body')).toHaveValue(realBody)
     })
 
     it('a plain file (kind file) never shows an Edit toggle', async () => {

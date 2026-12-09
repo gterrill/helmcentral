@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 
 import { findManualTreeNode, useManuals } from '@/hooks/use-manuals'
+import { useNotes } from '@/hooks/use-notes'
 
 // ADR 0116-a / plan §7: use-manuals.ts owns the Manuals panel's data layer -
 // the library-wide list (for the none/one/several state and the switcher)
@@ -254,5 +255,71 @@ describe('useManuals: writes', () => {
     await waitFor(() => expect(result.current.manualsLoading).toBe(false))
 
     await expect(result.current.createManual('Operations Manual')).rejects.toThrow('folder name already exists')
+  })
+})
+
+// Renaming a section from the manual's own tree: a note or file is a document
+// (PATCH /api/documents/:id {title}), a chapter is a folder (PATCH
+// /api/document-folders/:id {name}). Either way the open tree reads again so
+// the row shows the new name - a manual's tree is its own query, which the
+// document listings' invalidation never reaches.
+describe('useManuals: renaming a section', () => {
+  it('renames a document by title and reads the open tree again', async () => {
+    let treeReads = 0
+    const { fn, calls } = routedFetch({
+      'GET /api/manuals': () => ok({ manuals: [manualPayload()] }),
+      'GET /api/manuals/manual-1/tree': () => { treeReads += 1; return ok(treePayload()) },
+      'PATCH /api/documents/note-1': () => ok({ id: 'note-1', title: 'Genset checks' }),
+    })
+    vi.stubGlobal('fetch', fn)
+
+    const { result } = renderHook(() => useManuals('manual-1'))
+    await waitFor(() => expect(result.current.tree).not.toBeNull())
+
+    await act(async () => {
+      await result.current.renameNode({ type: 'document', id: 'note-1' }, 'Genset checks')
+    })
+
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ title: 'Genset checks' })
+    expect(treeReads).toBe(2)
+  })
+
+  it('renames a folder by name', async () => {
+    const { fn, calls } = routedFetch({
+      'GET /api/manuals': () => ok({ manuals: [manualPayload()] }),
+      'GET /api/manuals/manual-1/tree': () => ok(treePayload()),
+      'PATCH /api/document-folders/folder-a': () => ok({ id: 'folder-a', name: 'Engine bay' }),
+    })
+    vi.stubGlobal('fetch', fn)
+
+    const { result } = renderHook(() => useManuals('manual-1'))
+    await waitFor(() => expect(result.current.tree).not.toBeNull())
+
+    await act(async () => {
+      await result.current.renameNode({ type: 'folder', id: 'folder-a' }, 'Engine bay')
+    })
+
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name: 'Engine bay' })
+  })
+
+  it('a note saved through useNotes reads the open manual tree again', async () => {
+    let treeReads = 0
+    const { fn } = routedFetch({
+      'GET /api/manuals': () => ok({ manuals: [manualPayload()] }),
+      'GET /api/manuals/manual-1/tree': () => { treeReads += 1; return ok(treePayload()) },
+      'GET /api/notes': () => ok({ notes: [] }),
+      'PATCH /api/notes/note-1': () => ok({ document: { id: 'note-1', title: 'Genset checks' }, body: 'x' }),
+    })
+    vi.stubGlobal('fetch', fn)
+
+    const { result } = renderHook(() => ({ manuals: useManuals('manual-1'), notes: useNotes() }))
+    await waitFor(() => expect(result.current.manuals.tree).not.toBeNull())
+    expect(treeReads).toBe(1)
+
+    await act(async () => {
+      await result.current.notes.patchNote('note-1', { title: 'Genset checks', body: 'x' })
+    })
+
+    await waitFor(() => expect(treeReads).toBe(2))
   })
 })

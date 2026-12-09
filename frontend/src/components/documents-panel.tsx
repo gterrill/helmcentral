@@ -56,6 +56,7 @@ import {
   LoadError,
   Page,
   RefreshFailedNote,
+  RenameDialog,
   ResourceItem,
   ResourceList,
   TreeLayout,
@@ -258,7 +259,7 @@ export interface DocumentsPanelProps {
   initialFolderId?: string | null
   /** Called whenever the panel navigates to a different folder, so App.tsx
    * can mirror it into the URL (?folder=). */
-  onFolderChange?: (folderId: string | null) => void
+  onFolderChange?: (folderId: string | null) => boolean | void
   /** A document to open in the viewer as soon as the panel mounts - how a
    * Mate attachment chip's link (assistant-thread.tsx) lands here. */
   initialDocumentId?: string | null
@@ -276,7 +277,9 @@ export interface DocumentsPanelProps {
    * current folder is a manual (ManualFolderView is the only thing that
    * ever reads it), same as app-location.ts's own documentSectionId. */
   initialSectionId?: string | null
-  onSectionChange?: (id: string | null) => void
+  /** Returning false says the move was held (a note with unsaved edits asks
+   * first), so the panel stays where it is. */
+  onSectionChange?: (id: string | null) => boolean | void
   /** The tag the listing is filtered by (`?tag=`) and the Unfiled notes view
    * (`?view=unfiled`), seeded from and mirrored to the address the same way
    * the folder is. A Details page opened from here carries both, so its
@@ -440,8 +443,9 @@ export function DocumentsPanel({
   // than remounting it).
   const [sectionId, setSectionIdState] = useState<string | null>(initialSectionId)
   const setSectionId = useCallback((id: string | null) => {
+    // A held move leaves the section as it was.
+    if (onSectionChange?.(id) === false) return
     setSectionIdState(id)
-    onSectionChange?.(id)
   }, [onSectionChange])
   const previousInitialSectionIdRef = useRef(initialSectionId)
   useEffect(() => {
@@ -451,9 +455,10 @@ export function DocumentsPanel({
   }, [initialSectionId])
 
   const navigate = useCallback((id: string | null) => {
+    // A held move (a note with unsaved edits asks first) leaves the panel as it was.
+    if (onFolderChange?.(id) === false) return
     setFolderId(id)
     setView('browse') // browsing a folder always leaves the Unfiled notes view
-    onFolderChange?.(id)
     // A section belongs to its manual's folder: picking a different folder
     // drops it (the section state above). Done here, on the operator's
     // pick, and not in an effect on folderId: a Back/Forward re-sync changes
@@ -659,19 +664,13 @@ export function DocumentsPanel({
 
   // ── rename (folder or document title) ───────────────────────────────
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
-  const [renameValue, setRenameValue] = useState('')
-  const submitRename = async () => {
+  const submitRename = async (value: string) => {
     if (!renameTarget) return
-    const value = renameValue.trim()
-    if (value === '') return
-    await runAction(async () => {
-      if (renameTarget.kind === 'folder') {
-        await documents.renameFolder(renameTarget.id, value)
-      } else {
-        await documents.patchDocument(renameTarget.id, { title: value })
-      }
-      setRenameTarget(null)
-    })
+    if (renameTarget.kind === 'folder') {
+      await documents.renameFolder(renameTarget.id, value)
+    } else {
+      await documents.patchDocument(renameTarget.id, { title: value })
+    }
   }
 
   // ── move (single row or bulk selection) ─────────────────────────────
@@ -934,7 +933,7 @@ export function DocumentsPanel({
     return [
       { label: 'Open', onSelect: () => setViewerId(doc.id) },
       { label: 'Download', icon: <Download className="h-4 w-4" aria-hidden="true" />, onSelect: () => { void runAction(() => downloadDocument(doc.id, doc.filename)) } },
-      { label: 'Rename', icon: <Pencil className="h-4 w-4" aria-hidden="true" />, onSelect: () => { setRenameTarget({ kind: 'document', id: doc.id, name }); setRenameValue(name) } },
+      { label: 'Rename', icon: <Pencil className="h-4 w-4" aria-hidden="true" />, onSelect: () => setRenameTarget({ kind: 'document', id: doc.id, name }) },
       // Rename stays the fast path for a title-only fix (ADR 0115 §3);
       // Details… is the slower path onto the full metadata page - notes,
       // tags, the read-only indexing facts - so it sits right after Rename.
@@ -1000,7 +999,7 @@ export function DocumentsPanel({
   const unfiledCount = unfiled.notes.length
   const treeNodes = useMemo<TreeNode[]>(() => {
   const folderMenu = (f: DocumentFolderTreeNode): RowAction<TreeNode>[] => [
-    { label: 'Rename', icon: <Pencil className="h-4 w-4" aria-hidden="true" />, onSelect: () => { setRenameTarget({ kind: 'folder', id: f.id, name: f.name }); setRenameValue(f.name) } },
+    { label: 'Rename', icon: <Pencil className="h-4 w-4" aria-hidden="true" />, onSelect: () => setRenameTarget({ kind: 'folder', id: f.id, name: f.name }) },
     { label: 'Move…', onSelect: () => setMoveTarget({ ids: [f.id], label: f.name, isFolder: true }) },
     // Promote/demote is a folder's kind, not a destructive act, so it is a
     // direct toggle like Rename. Only a top-level folder can become a manual.
@@ -1205,6 +1204,7 @@ export function DocumentsPanel({
               onNavigateDocument={setViewerId}
               mateAvailable={mateAvailable}
               onAskMate={onAskMate}
+              onEditDocument={onEditDocument}
             />
           </div>
         ) : (
@@ -1434,25 +1434,13 @@ export function DocumentsPanel({
       </Dialog>
 
       {/* ── Rename ─────────────────────────────────────────────────── */}
-      <Dialog open={renameTarget !== null} onOpenChange={(open) => { if (!open) setRenameTarget(null) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename "{renameTarget?.name}"</DialogTitle>
-          </DialogHeader>
-          <Label htmlFor="documents-rename-value">{renameTarget?.kind === 'folder' ? 'Folder name' : 'Title'}</Label>
-          <Input
-            id="documents-rename-value"
-            value={renameValue}
-            onChange={(e) => setRenameValue(e.target.value)}
-            onKeyDown={(e) => { if (isSubmitEnter(e)) void submitRename() }}
-            autoFocus
-          />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>Cancel</Button>
-            <Button type="button" onClick={() => { void submitRename() }}>Save</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RenameDialog
+        open={renameTarget !== null}
+        label={renameTarget?.kind === 'folder' ? 'Folder name' : 'Title'}
+        initialValue={renameTarget?.name ?? ''}
+        onSubmit={submitRename}
+        onClose={() => setRenameTarget(null)}
+      />
 
       {/* ── Move ───────────────────────────────────────────────────── */}
       <MoveToFolderDialog

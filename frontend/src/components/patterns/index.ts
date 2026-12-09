@@ -24,6 +24,7 @@ export {
 } from './index-table'
 export { IndexFilters, type IndexFilter, type IndexFilterOption, type IndexFiltersProps } from './index-filters'
 export { LoadError, RefreshFailedNote, type LoadErrorProps, type RefreshFailedNoteProps } from './refresh-failed-note'
+export { RenameDialog, type RenameDialogProps } from './rename-dialog'
 export { ResourceItem, type ResourceItemProps } from './resource-item'
 export { ResourceList, type ResourceListProps } from './resource-list'
 export { Page, type PageAction, type PagerProps, type PagerTarget, type PageProps } from './page'
