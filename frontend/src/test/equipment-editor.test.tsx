@@ -82,7 +82,7 @@ function makeItem(overrides: Partial<EquipmentItem> = {}): EquipmentItem {
     location_detail: '',
     install_date: '',
     sources: {}, capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, hour_meter_source: '',
-    profile_id: '', kind: 'other',
+    profile_id: '', kind: 'other', part_of: null,
     aliases: [],
     verified_aboard: false,
     notes: '',
@@ -151,7 +151,7 @@ let currentItem: EquipmentItem
 /** What the Equipment index's list answers, for the arrows. */
 let listItems: EquipmentItem[]
 /** What GET .../dependants answers: by default nothing uses the item. */
-const NO_DEPENDANTS: EquipmentDependants = { item_id: 'eq-1', tiles: [], roles: [], alarm_rules: [], features: [] }
+const NO_DEPENDANTS: EquipmentDependants = { item_id: 'eq-1', tiles: [], roles: [], alarm_rules: [], features: [], parts: [] }
 let dependantsBody: EquipmentDependants
 let currentDocuments: EquipmentDocument[]
 // When set, every item GET fails with this server message.
@@ -1547,6 +1547,7 @@ describe('EquipmentEditor', () => {
       { id: 'r3', label: 'House full', kind: 'state_of_charge' },
     ],
     features: ['Anchor auto-raise', 'Engine checks'],
+    parts: [],
   }
 
   const putCall = () => fetchMock.mock.calls.find(([url, init]) =>
@@ -2727,6 +2728,151 @@ describe('EquipmentEditor', () => {
       render(<EquipmentEditor id={null} onOpenNeighbour={vi.fn()} onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
       await screen.findByLabelText('Name')
       expect(screen.queryByRole('button', { name: /^Previous/ })).not.toBeInTheDocument()
+    })
+  })
+
+  // ADR 0314, PR 6a: an item may be part of one larger item.
+  describe('Part of', () => {
+    const engine = () => makeItem({ id: 'eng', name: 'Port engine' })
+    const starter = () => makeItem({ id: 'bat', name: 'Port starter battery', part_of: 'eq-1' })
+    const sensor = () => makeItem({ id: 'sens', name: 'Battery sensor', part_of: 'bat' })
+    const vessel = () => makeItem({ id: 'vessel', name: 'Vessel', kind: 'vessel', profile_id: 'generic.vessel' })
+    const putBody = () => {
+      const put = fetchMock.mock.calls.find(([u, i]) => /equipment\/eq-1$/.test(String(u)) && (i as RequestInit | undefined)?.method === 'PUT')
+      return put ? JSON.parse(String((put[1] as RequestInit).body)) : undefined
+    }
+
+    it('offers None and the other items, but not the item or anything inside it, and offers the Vessel', async () => {
+      listItems = [makeItem(), engine(), starter(), sensor(), vessel()]
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part of' })).toBeEnabled())
+      fireEvent.click(screen.getByRole('combobox', { name: 'Part of' }))
+      const names = (await screen.findAllByRole('option')).map((o) => o.textContent)
+      expect(names).toContain('None')
+      expect(names).toContain('Port engine')
+      expect(names).toContain('Vessel')
+      expect(names).not.toContain('Generator')
+      expect(names).not.toContain('Port starter battery')
+      expect(names).not.toContain('Battery sensor')
+    })
+
+    it('shows the larger item the draft names, and says what the field means', async () => {
+      currentItem = makeItem({ part_of: 'eng' })
+      listItems = [makeItem({ part_of: 'eng' }), engine()]
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part of' })).toHaveTextContent('Port engine'))
+      expect(screen.getByText('The larger item this sits inside, such as the engine a starter battery belongs to.')).toBeInTheDocument()
+    })
+
+    it('is hidden on the Vessel', async () => {
+      currentItem = vessel()
+      listItems = [vessel(), engine()]
+      render(<EquipmentEditor id="vessel" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Vessel'))
+      expect(screen.queryByRole('combobox', { name: 'Part of' })).not.toBeInTheDocument()
+    })
+
+    it('lists the item\'s parts as links to their pages, and none when it has none', async () => {
+      listItems = [makeItem(), starter(), sensor()]
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      const parts = await screen.findByTestId('equipment-parts')
+      expect(within(parts).getByRole('link', { name: 'Port starter battery' })).toHaveAttribute('href', '/inventory/equipment/bat')
+      expect(within(parts).queryByRole('link', { name: 'Battery sensor' })).not.toBeInTheDocument()
+    })
+
+    it('shows no Parts line for an item with no parts', async () => {
+      listItems = [makeItem(), engine()]
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part of' })).toBeEnabled())
+      expect(screen.queryByTestId('equipment-parts')).not.toBeInTheDocument()
+    })
+
+    it('reads dirty once a larger item is chosen, and saves part_of', async () => {
+      listItems = [makeItem(), engine()]
+      const harness = testRouter()
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />, { wrapper: harness.wrapper as never })
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part of' })).toBeEnabled())
+      expect(harness.router.hasGuards()).toBe(false)
+
+      await pickFrom('Part of', 'Port engine')
+      await waitFor(() => expect(harness.router.hasGuards()).toBe(true))
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(putBody()).toBeDefined())
+      expect(putBody().part_of).toBe('eng')
+      await waitFor(() => expect(harness.router.hasGuards()).toBe(false))
+    })
+
+    it('sends null when None is chosen, and sends part_of on every save', async () => {
+      currentItem = makeItem({ part_of: 'eng' })
+      listItems = [makeItem({ part_of: 'eng' }), engine()]
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part of' })).toHaveTextContent('Port engine'))
+
+      await pickFrom('Part of', 'None')
+      fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(putBody()).toBeDefined())
+      expect(putBody()).toHaveProperty('part_of', null)
+    })
+
+    // The list of every item reaches the editor after the item itself does.
+    function holdListWith(answer: () => Promise<unknown>) {
+      const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<unknown>
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => (
+        /\/api\/inventory\/equipment(\?|$)/.test(String(url)) && (init?.method ?? 'GET') === 'GET' ? answer() : base(url, init)
+      ))
+    }
+
+    it('says Loading while the larger item is not known yet, never the bare id', async () => {
+      currentItem = makeItem({ part_of: 'eng-uuid-1234' })
+      holdListWith(() => new Promise(() => {}))
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      const trigger = screen.getByRole('combobox', { name: 'Part of' })
+      expect(trigger).toHaveTextContent('Loading…')
+      expect(trigger).not.toHaveTextContent('eng-uuid-1234')
+    })
+
+    it('says Unavailable, with the reason, when the list of items could not be read', async () => {
+      currentItem = makeItem({ part_of: 'eng-uuid-1234' })
+      holdListWith(async () => ({ ok: false, status: 500, json: async () => ({ error: 'store down' }) }))
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part of' })).toHaveTextContent('Unavailable'))
+      expect(screen.getByRole('combobox', { name: 'Part of' })).not.toHaveTextContent('eng-uuid-1234')
+      expect(screen.getByText(/Couldn't load the other items: store down/)).toBeInTheDocument()
+    })
+
+    it('shows the load error on the Vessel too, where the Part of choice is hidden', async () => {
+      currentItem = vessel()
+      holdListWith(async () => ({ ok: false, status: 500, json: async () => ({ error: 'store down' }) }))
+      render(<EquipmentEditor id="vessel" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Vessel'))
+      expect(await screen.findByText(/Couldn't load the other items: store down/)).toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Part of' })).not.toBeInTheDocument()
+    })
+
+    it('names the parts in the delete confirmation', async () => {
+      dependantsBody = { ...NO_DEPENDANTS, parts: [{ id: 'bat', name: 'Port starter battery' }] }
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await openDeleteDialog()
+      expect(await screen.findByTestId('equipment-dependants')).toHaveTextContent('Its part, Port starter battery, becomes an item of its own.')
+    })
+
+    it('puts the parts first in the delete confirmation, ahead of what else uses the item', async () => {
+      dependantsBody = { ...NO_DEPENDANTS, roles: [{ role: 'house_bank', label: 'House bank' }], parts: [{ id: 'bat', name: 'Port starter battery' }] }
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      await openDeleteDialog()
+      const text = (await screen.findByTestId('equipment-dependants')).textContent ?? ''
+      expect(text.indexOf('Its part, Port starter battery')).toBe(0)
+      expect(text.indexOf('Used by')).toBeGreaterThan(0)
     })
   })
 

@@ -35,7 +35,7 @@ func houseBankRuleFixture(t *testing.T) (bankID string, rule alarmRule) {
 func TestClearingTheHouseBankSourceThroughTheHandlerEmptiesTheRulePath(t *testing.T) {
 	bankID, rule := houseBankRuleFixture(t)
 
-	body := `{"name":"Lithium bank","sources":{}}`
+	body := `{"name":"Lithium bank","part_of":null,"sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+bankID, body, bankID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestClearingTheHouseBankSourceThroughTheHandlerEmptiesTheRulePath(t *testin
 func TestMovingTheHouseBankSourceThroughTheHandlerMovesTheRule(t *testing.T) {
 	bankID, rule := houseBankRuleFixture(t)
 
-	body := `{"name":"Lithium bank","sources":{"battery":"electrical.batteries.9"}}`
+	body := `{"name":"Lithium bank","part_of":null,"sources":{"battery":"electrical.batteries.9"}}`
 	c, _ := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+bankID, body, bankID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)

@@ -387,6 +387,9 @@ func documentErrorStatus(err error) (int, string) {
 // an entirely expected "not found"/"conflict" outcome the caller triggered
 // themselves).
 func writeDocumentError(c echo.Context, err error) error {
+	if isPartOfError(err) {
+		return c.JSON(http.StatusBadRequest, map[string]string{"field": "part_of", "message": err.Error()})
+	}
 	status, msg := documentErrorStatus(err)
 	if status == http.StatusInternalServerError {
 		log.Printf("documents: %v", err)

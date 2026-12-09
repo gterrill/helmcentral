@@ -37,7 +37,7 @@ function equipmentInput(overrides: Partial<EquipmentInput> = {}): EquipmentInput
     location_detail: '',
     install_date: '',
     sources: {}, capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false,
-    profile_id: '',
+    profile_id: '', part_of: null,
     aliases: [],
     verified_aboard: false,
     notes: '',
@@ -73,7 +73,7 @@ function equipmentItem(overrides: Partial<EquipmentItem> = {}): EquipmentItem {
     location_detail: '',
     install_date: '',
     sources: {}, capacity_ah: 0, cells: 0, warn_voltage: 0, high_voltage: 0, tank_warn_percent: 0, tank_alarm_percent: 0, tank_alarms_off: false, hour_meter_source: '',
-    profile_id: '', kind: 'other',
+    profile_id: '', kind: 'other', part_of: null,
     aliases: [],
     verified_aboard: false,
     notes: '',
@@ -221,6 +221,32 @@ describe('deleteEquipment and the queries it leaves behind', () => {
     // eq-2's rules were re-read (3rd read); eq-1's, the deleted item's, were not.
     expect(rulesReads).toBe(3)
     slowRules.resolve({ rules: [] })
+  })
+})
+
+describe('deleteEquipment and the parts of the deleted item', () => {
+  it('re-reads another item that may have been part of it, but not the deleted item or an unrelated key', async () => {
+    let partReads = 0
+    let deletedReads = 0
+    stubApi({
+      'GET /api/inventory/equipment/bat': () => {
+        partReads += 1
+        return { item: equipmentItem({ id: 'bat', name: 'Starter', part_of: partReads === 1 ? 'eq-1' : null }), documents: [] }
+      },
+      'GET /api/inventory/equipment/eq-1': () => { deletedReads += 1; return { item: equipmentItem({ id: 'eq-1' }), documents: [] } },
+      'GET /api/inventory/equipment': { items: [] },
+      'DELETE /api/inventory/equipment/eq-1': () => new Response(null, { status: 204 }),
+    })
+    const part = renderHook(() => useEquipmentItem('bat'))
+    renderHook(() => useEquipmentItem('eq-1'))
+    await waitFor(() => expect(part.result.current.item?.part_of).toBe('eq-1'))
+    expect(deletedReads).toBe(1)
+
+    await act(async () => { await deleteEquipment('eq-1') })
+
+    // The part's cached record named the deleted item; saving it as it stood would be refused.
+    await waitFor(() => expect(part.result.current.item?.part_of).toBeNull())
+    expect(deletedReads).toBe(1)
   })
 })
 

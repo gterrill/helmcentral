@@ -141,6 +141,23 @@ func heaterCircuitRefusal(name string) string {
 	return name + " is a circuit; switching it switches everything on it. The heater needs a switch of its own."
 }
 
+// heaterNoSwitchRefusal is why an item with no switch can't be the hot water
+// heater. Part of means physically inside, so an item on a shared circuit gets
+// no say here: the heater needs a switch of its own (ADR 0314).
+func heaterNoSwitchRefusal(name string) string {
+	return name + " has no switch of its own. A heater on a shared circuit can't be controlled: give it a switch of its own."
+}
+
+// firstSourceItem is the first row of items for id, whatever its group.
+func firstSourceItem(items []sourceItem, id string) (sourceItem, bool) {
+	for _, it := range items {
+		if it.ID == id {
+			return it, true
+		}
+	}
+	return sourceItem{}, false
+}
+
 // roleGroup is the kind of item each role accepts.
 type roleSpec struct {
 	field string // the JSON/YAML key, which is also the field named in an error
@@ -216,6 +233,18 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 			continue
 		}
 		it, ok := byID[id]
+		if spec.field == "hot_water_heater" {
+			// An item that holds sources but no switch (a battery, or only a
+			// sensor) gets the same answer, because the fix is the same.
+			if !ok {
+				it, ok = firstSourceItem(items, id)
+				if ok {
+					return &settingsValidationError{Field: "roles." + spec.field, Message: heaterNoSwitchRefusal(it.Name)}
+				}
+			} else if it.Group != sourceSwitch {
+				return &settingsValidationError{Field: "roles." + spec.field, Message: heaterNoSwitchRefusal(it.Name)}
+			}
+		}
 		if !ok {
 			return &settingsValidationError{Field: "roles." + spec.field, Message: spec.label + " must be an equipment item that is assigned a SignalK source"}
 		}

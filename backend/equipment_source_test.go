@@ -274,7 +274,7 @@ func TestSwappingSourcesMovesTheTankAlarmRules(t *testing.T) {
 	tankTest(t)
 	a := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
-	body := `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.5"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
+	body := `{"name":"Fuel starboard","part_of":null,"sources":{"tank":"tanks.fuel.5"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestAStaleTakeIsAConflictOverHTTP(t *testing.T) {
 	tankTest(t)
 	a := newTankItem(t, "Fuel starboard", "tanks.fuel.2", 0, 0, false)
 	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
-	body := `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.9"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
+	body := `{"name":"Fuel starboard","part_of":null,"sources":{"tank":"tanks.fuel.9"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)
@@ -429,7 +429,7 @@ func TestSwappingSourcesKeepsEachStoredRuleOnItsTank(t *testing.T) {
 	b := newTankItem(t, "Fuel port", "tanks.fuel.5", 0, 0, false)
 	ruleA, ruleB := tankRule(t, a), tankRule(t, b)
 
-	body := `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.5"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
+	body := `{"name":"Fuel starboard","part_of":null,"sources":{"tank":"tanks.fuel.5"},"take_source_from":"` + b + `","take_source_mode":"swap"}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+a, body, a)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatal(err)

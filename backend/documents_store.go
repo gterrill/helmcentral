@@ -999,11 +999,19 @@ func applyEquipmentSourceColumns(db *sql.DB) error {
 		`ALTER TABLE equipment ADD COLUMN tank_warn_percent REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE equipment ADD COLUMN tank_alarm_percent REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE equipment ADD COLUMN tank_alarms_off INTEGER NOT NULL DEFAULT 0`,
+		// The one larger item this sits inside (ADR 0314). Deleting the larger
+		// item unlinks its parts; the Vessel is part of nothing, and an item may
+		// be part of the Vessel. Loops are refused by validatePartOfTx, which the
+		// table cannot express.
+		`ALTER TABLE equipment ADD COLUMN part_of TEXT REFERENCES equipment(id) ON DELETE SET NULL CHECK (part_of IS NULL OR (part_of <> id AND id <> 'vessel'))`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return fmt.Errorf("apply equipment source columns: %w", err)
 		}
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS equipment_part_of ON equipment(part_of)`); err != nil {
+		return fmt.Errorf("apply equipment source columns: index part_of: %w", err)
 	}
 	return nil
 }

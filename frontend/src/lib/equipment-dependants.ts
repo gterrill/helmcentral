@@ -30,10 +30,27 @@ export interface EquipmentDependants {
   roles: DependantRole[]
   alarm_rules: DependantAlarmRule[]
   features: string[]
+  /** The items that are part of this one; only the whole-item answer lists them. */
+  parts: DependantPart[]
+}
+
+export interface DependantPart {
+  id: string
+  name: string
 }
 
 export function hasDependants(d: EquipmentDependants): boolean {
-  return d.tiles.length + d.roles.length + d.alarm_rules.length + d.features.length > 0
+  return d.tiles.length + d.roles.length + d.alarm_rules.length + d.features.length + d.parts.length > 0
+}
+
+/**
+ * What a delete does to the item's parts: "Its part, Port starter battery,
+ * becomes an item of its own." Empty when it has none.
+ */
+export function describeParts(d: EquipmentDependants): string {
+  if (d.parts.length === 0) return ''
+  if (d.parts.length === 1) return `Its part, ${d.parts[0].name}, becomes an item of its own.`
+  return `Its ${d.parts.length} parts (${d.parts.map((p) => p.name).join(', ')}) become items of their own.`
 }
 
 function plural(n: number, one: string, many: string): string {
