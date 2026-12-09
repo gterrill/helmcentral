@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { apiRequest, useApiQuery } from '@/lib/api-query'
 import type { ChecklistItem, ChecklistRun } from './use-checklist-run'
 import { invalidateDocumentLists, type DocumentTag } from './use-documents'
+import { invalidateManualTrees } from './use-manuals'
 
 // Plan "Notes and the Boat's Manual" §7 / ADR 0116-a: the Notes inbox's data
 // layer. Deliberately small next to use-documents.ts - Phase 2 needs list,
@@ -151,6 +152,8 @@ export function useNotes(options: UseNotesOptions = {}) {
     // A type override or a file-out both change what the inbox shows, and a
     // file-out moves the note between folders.
     invalidateDocumentLists({ counts: true })
+    // A retitled note shows its new name in the manual it is filed in.
+    if (patch.title !== undefined) void invalidateManualTrees()
     await reload()
     return updated
   }, [reload])

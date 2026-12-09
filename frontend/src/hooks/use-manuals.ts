@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
-import { apiRequest, setQueryData, useApiQuery } from '@/lib/api-query'
-import { invalidateDocumentLists } from '@/hooks/use-documents'
+import { apiRequest, invalidateQueries, setQueryData, useApiQuery } from '@/lib/api-query'
+import { invalidateDocumentLists, patchDocumentRecord, renameDocumentFolder } from '@/hooks/use-documents'
 
 // Plan "Notes and the Boat's Manual" §7 / ADR 0116-a: the Manuals panel's data
 // layer. Reads go through useApiQuery and writes through apiRequest (ADR
@@ -84,10 +84,24 @@ function manualTreePath(manualId: string | null): string {
   return `${MANUALS}/${encodeURIComponent(manualId ?? '')}/tree`
 }
 
+// Every open manual's tree shares this key prefix, so a write that renames a
+// section (or retitles a note filed in one) can make them all read again
+// without knowing which manual it sits in.
+const MANUAL_TREE_KEY = '/api/manuals/tree'
+
+function manualTreeKey(manualId: string | null): [string, string] {
+  return [MANUAL_TREE_KEY, manualId ?? '']
+}
+
+/** Reads every open manual tree again: a section's title or a note's title changed. */
+export function invalidateManualTrees(): Promise<void> {
+  return invalidateQueries([MANUAL_TREE_KEY])
+}
+
 /** The documents of one manual in the order the Documents page reads it, from the same query. Null until loaded. */
 export function useManualDocuments(manualId: string | null): ManualTreeNode[] | null {
   const path = manualTreePath(manualId)
-  const query = useApiQuery<ManualTreeNode | null>({ queryKey: [path], path, enabled: manualId !== null && manualId !== '' })
+  const query = useApiQuery<ManualTreeNode | null>({ queryKey: manualTreeKey(manualId), path, enabled: manualId !== null && manualId !== '' })
   return query.data ? flattenManualDocuments(query.data) : null
 }
 
@@ -114,7 +128,7 @@ export function useManuals(manualId: string | null = null) {
   // state (none exist yet, or the several-manuals list has none picked).
   const treePath = manualTreePath(manualId)
   const treeQuery = useApiQuery<ManualTreeNode | null>({
-    queryKey: [treePath],
+    queryKey: manualTreeKey(manualId),
     path: treePath,
     enabled: manualId !== null && manualId !== '',
   })
@@ -155,7 +169,7 @@ export function useManuals(manualId: string | null = null) {
   // error where there is nothing sensible left to show.
   const clearManual = useCallback(async (id: string) => {
     await apiRequest<void>(`${MANUALS}/${encodeURIComponent(id)}`, { method: 'DELETE' })
-    setQueryData<ManualTreeNode | null>([`${MANUALS}/${encodeURIComponent(id)}/tree`], null)
+    setQueryData<ManualTreeNode | null>(manualTreeKey(id), null)
     await reloadManuals()
   }, [reloadManuals])
 
@@ -172,9 +186,18 @@ export function useManuals(manualId: string | null = null) {
       `${MANUALS}/${encodeURIComponent(manualId)}/reorder`,
       { method: 'POST', json: { parent_id: parentId, items } },
     )
-    setQueryData<ManualTreeNode | null>([`${MANUALS}/${encodeURIComponent(manualId)}/tree`], updated)
+    setQueryData<ManualTreeNode | null>(manualTreeKey(manualId), updated)
     return updated
   }, [manualId])
+
+  // Renames one section of the tree: a note or filed document by its title
+  // (the Documents page's own PATCH), a chapter folder by its name. The row
+  // shows the new name once the tree has read again.
+  const renameNode = useCallback(async (node: { type: 'folder' | 'document'; id: string }, name: string) => {
+    if (node.type === 'folder') await renameDocumentFolder(node.id, name)
+    else await patchDocumentRecord(node.id, { title: name })
+    await invalidateManualTrees()
+  }, [])
 
   return {
     manuals: list.data ?? NO_MANUALS,
@@ -191,5 +214,6 @@ export function useManuals(manualId: string | null = null) {
     flagManual,
     clearManual,
     reorder,
+    renameNode,
   }
 }

@@ -7,14 +7,17 @@ import {
   Eye,
   FileText,
   Folder,
+  Info,
   ListChecks,
   Pencil,
   type LucideIcon,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { RenameDialog, RowActions, SaveBar, type RowAction } from '@/components/patterns'
 import { findManualTreeNode, useManuals, type ManualTreeNode } from '@/hooks/use-manuals'
+import { useNoteDraft, type NoteDraftSave } from '@/hooks/use-note-draft'
 import { useNotes } from '@/hooks/use-notes'
 import type { NoteLink } from '@/lib/note-links'
 import { noteTypeMeta } from '@/lib/note-type-meta'
@@ -22,7 +25,8 @@ import { cn } from '@/lib/utils'
 
 import { AskMateSelection } from '../ask-mate-selection'
 import { ChecklistRunner } from './checklist-runner'
-import { NoteEditor } from '../note-editor'
+import { NoteDraftEditor } from './note-draft-editor'
+import { NotePrintButton } from './note-print'
 import { NoteMarkdown } from '../note-markdown'
 import { errorMessage } from '@/lib/errors'
 
@@ -72,9 +76,12 @@ export interface ManualFolderViewProps {
    * would just fail. */
   mateAvailable?: boolean
   onAskMate?: (question: string, options?: { newConversation?: boolean }) => void
+  /** Opens a document's Details page. Shows "Details…" on a section's menu
+   * when given - the same page the document list's own row menu opens. */
+  onEditDocument?: (id: string) => void
 }
 
-export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemoted, onNavigateDocument, mateAvailable = false, onAskMate }: ManualFolderViewProps) {
+export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemoted, onNavigateDocument, mateAvailable = false, onAskMate, onEditDocument }: ManualFolderViewProps) {
   const manuals = useManuals(folderId)
   // Only for its patchNote/getNote mutators (both work on any note id
   // regardless of filing state) - the reading pane's GET and the editor's
@@ -119,8 +126,13 @@ export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemot
   // state once started.
   const [sectionHasChecklist, setSectionHasChecklist] = useState(false)
   const { getNote } = notes
+  // The id and kind, not the node: a tree that reads again (a rename, a
+  // reorder) hands back a new object for the same section, and reloading the
+  // body then would swap the editor out from under unsaved edits.
+  const selectedId = selectedNode?.id ?? null
+  const selectedIsNote = selectedNode?.kind === 'note'
   useEffect(() => {
-    if (!selectedNode || selectedNode.kind !== 'note') {
+    if (!selectedId || !selectedIsNote) {
       setSectionBody(null)
       setSectionBodyError(null)
       setSectionHasChecklist(false)
@@ -128,7 +140,7 @@ export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemot
     }
     let cancelled = false
     setSectionBodyLoading(true)
-    getNote(selectedNode.id)
+    getNote(selectedId)
       .then((detail) => {
         if (cancelled) return
         setSectionBody(detail.body)
@@ -138,7 +150,7 @@ export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemot
       .catch((err) => { if (!cancelled) setSectionBodyError(errorMessage(err)) })
       .finally(() => { if (!cancelled) setSectionBodyLoading(false) })
     return () => { cancelled = true }
-  }, [selectedNode, getNote])
+  }, [selectedId, selectedIsNote, getNote])
 
   // A checklist run is its own mode of this reading pane, not a panel
   // (plan §7) - reset whenever a DIFFERENT section is selected, the same
@@ -160,12 +172,30 @@ export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemot
     }
   }, [onNavigateDocument])
 
-  const handleSaveSection = useCallback(async (markdown: string) => {
-    if (!selectedNode) return
-    const updated = await notes.patchNote(selectedNode.id, { body: markdown })
-    setSectionBody(updated.body)
-  }, [selectedNode, notes])
+  // One PATCH for what changed (ADR 0315). A title change reads the manual's
+  // tree again, so the row shows the new title.
+  // The answer lands on the section the save was made on: when the operator
+  // has opened another one meanwhile, its text is not replaced.
+  const openSectionRef = useRef(selectedId)
+  useEffect(() => { openSectionRef.current = selectedId }, [selectedId])
+  const handleSaveSection = useCallback(async (patch: NoteDraftSave) => {
+    if (!selectedId) return
+    const updated = await notes.patchNote(selectedId, patch)
+    if (openSectionRef.current === selectedId) setSectionBody(updated.body)
+  }, [selectedId, notes])
 
+  // ── a row's menu: Rename for every row, Details… for a document ─────────
+  const [renameTarget, setRenameTarget] = useState<ManualTreeNode | null>(null)
+  const { renameNode } = manuals
+  const rowActions = useCallback((node: ManualTreeNode): RowAction<ManualTreeNode>[] => {
+    const actions: RowAction<ManualTreeNode>[] = [
+      { label: 'Rename', icon: <Pencil className="h-4 w-4" aria-hidden="true" />, onSelect: () => setRenameTarget(node) },
+    ]
+    if (onEditDocument && node.type === 'document') {
+      actions.push({ label: 'Details…', icon: <Info className="h-4 w-4" aria-hidden="true" />, onSelect: () => onEditDocument(node.id) })
+    }
+    return actions
+  }, [onEditDocument])
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex items-center justify-end gap-2">
@@ -195,6 +225,7 @@ export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemot
               selectedSectionId={sectionId}
               onSelectSection={(node) => onSectionChange(node.id)}
               onMove={handleMove}
+              rowActions={rowActions}
             />
           )}
           {manuals.tree && (!manuals.tree.children || manuals.tree.children.length === 0) && (
@@ -226,6 +257,14 @@ export function ManualFolderView({ folderId, sectionId, onSectionChange, onDemot
           />
         </div>
       </div>
+
+      <RenameDialog
+        open={renameTarget !== null}
+        label={renameTarget?.type === 'folder' ? 'Folder name' : 'Title'}
+        initialValue={renameTarget?.name ?? ''}
+        onSubmit={(value) => (renameTarget ? renameNode({ type: renameTarget.type, id: renameTarget.id }, value) : Promise.resolve())}
+        onClose={() => setRenameTarget(null)}
+      />
     </div>
   )
 }
@@ -271,6 +310,8 @@ interface ManualTreeListProps {
   selectedSectionId: string | null
   onSelectSection: (node: ManualTreeNode) => void
   onMove: (parentId: string, siblings: ManualTreeNode[], index: number, direction: 'up' | 'down') => void
+  /** A row's menu. Omitted, or empty, the row has no menu. */
+  rowActions?: (node: ManualTreeNode) => RowAction<ManualTreeNode>[]
 }
 
 /**
@@ -281,7 +322,7 @@ interface ManualTreeListProps {
  * (`ORDER BY sort_index, lower(name)`) - re-sorting client-side would be a
  * second, driftable copy of that rule.
  */
-export function ManualTreeList({ parentId, nodes, depth, arranging, selectedSectionId, onSelectSection, onMove }: ManualTreeListProps) {
+export function ManualTreeList({ parentId, nodes, depth, arranging, selectedSectionId, onSelectSection, onMove, rowActions }: ManualTreeListProps) {
   return (
     <ul className={depth > 0 ? 'ml-3 border-l border-border pl-2' : undefined}>
       {nodes.map((node, index) => (
@@ -295,6 +336,7 @@ export function ManualTreeList({ parentId, nodes, depth, arranging, selectedSect
             onSelect={() => onSelectSection(node)}
             onMoveUp={() => onMove(parentId, nodes, index, 'up')}
             onMoveDown={() => onMove(parentId, nodes, index, 'down')}
+            actions={rowActions?.(node)}
           />
           {node.type === 'folder' && node.children && node.children.length > 0 && (
             <ManualTreeList
@@ -305,6 +347,7 @@ export function ManualTreeList({ parentId, nodes, depth, arranging, selectedSect
               selectedSectionId={selectedSectionId}
               onSelectSection={onSelectSection}
               onMove={onMove}
+              rowActions={rowActions}
             />
           )}
         </li>
@@ -322,6 +365,7 @@ export function ManualTreeRow({
   onSelect,
   onMoveUp,
   onMoveDown,
+  actions,
 }: {
   node: ManualTreeNode
   arranging: boolean
@@ -331,6 +375,8 @@ export function ManualTreeRow({
   onSelect: () => void
   onMoveUp: () => void
   onMoveDown: () => void
+  /** The row's menu; no menu at all when none are given. */
+  actions?: RowAction<ManualTreeNode>[]
 }) {
   const { Icon, className } = manualNodeIcon(node)
 
@@ -377,6 +423,10 @@ export function ManualTreeRow({
           {node.name}
         </span>
       )}
+      {/* The menu is for browsing; Arrange mode has its own move controls. */}
+      {!arranging && actions && actions.length > 0 && (
+        <RowActions row={node} actions={actions} label={`Actions for "${node.name}"`} triggerClassName="h-11 w-11" />
+      )}
     </div>
   )
 }
@@ -411,33 +461,19 @@ function ManualReadingPane({
   onStartChecklist: () => void
   onExitChecklist: () => void
   onNavigate: (link: NoteLink) => void
-  onSave: (markdown: string) => Promise<void>
+  onSave: (draft: NoteDraftSave) => Promise<void>
   onBack: () => void
   mateAvailable: boolean
   onAskMate?: (question: string, options?: { newConversation?: boolean }) => void
 }) {
-  // Reset whenever a DIFFERENT section is selected - an editing session
-  // belongs to the section that was open when it started.
-  const [editing, setEditing] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-  useEffect(() => {
-    setEditing(false)
-    setSaveError(null)
-  }, [node?.id])
-
-  const handleSave = useCallback(async (markdown: string) => {
-    try {
-      await onSave(markdown)
-      setSaveError(null)
-      setEditing(false)
-    } catch (err) {
-      setSaveError(errorMessage(err))
-      throw err // NoteEditor keeps its dirty flag on a failed save
-    }
-  }, [onSave])
+  // ADR 0315: the draft (title + body) saves through the app header's save
+  // bar. Selecting a different section ends edit mode.
+  const draft = useNoteDraft({ resetKey: node?.id, onSave })
+  const editing = draft.editing
+  const loaded = !loading && !error && body !== null
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3">
+    <div data-testid="reading-pane" className="flex h-full min-h-0 flex-col gap-3 p-3">
       {/* Back affordance under md only - at md+ the tree is always visible
           alongside this pane, so there is nothing to "go back" to. */}
       <Button type="button" variant="ghost" size="sm" className="w-fit md:hidden" onClick={onBack}>
@@ -470,40 +506,52 @@ function ManualReadingPane({
         <div className="min-h-0 flex-1 overflow-auto">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-foreground">{node.name}</h3>
-            {!loading && !error && body !== null && (
-              <div className="flex items-center gap-2">
-                {hasChecklist && !editing && (
+            {!error && (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {hasChecklist && !editing && loaded && (
                   <Button type="button" variant="outline" size="sm" onClick={onStartChecklist}>
                     <ListChecks className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
                     Start checklist
                   </Button>
                 )}
-                <Button type="button" variant="outline" size="sm" onClick={() => setEditing((prev) => !prev)}>
-                  {editing ? (
-                    <>
+                {!editing && <NotePrintButton title={node.name} body={loading ? null : body} />}
+                {loaded && (editing ? (
+                  // Unsaved changes leave only Save and Discard (in the
+                  // header's save bar) as ways out.
+                  !draft.dirty && (
+                    <Button type="button" variant="outline" size="sm" onClick={draft.stop}>
                       <Eye className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
                       Read
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
-                      Edit
-                    </>
-                  )}
-                </Button>
+                    </Button>
+                  )
+                ) : (
+                  <Button type="button" variant="outline" size="sm" onClick={() => draft.start(node.name)}>
+                    <Pencil className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
+                    Edit
+                  </Button>
+                ))}
               </div>
             )}
           </div>
           {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
-          {!loading && !error && body !== null && !editing && (
+          {loaded && !editing && (
             <AskMateSelection noteId={node.id} noteTitle={node.name} mateAvailable={mateAvailable} onAskMate={onAskMate}>
               <NoteMarkdown content={body} onNavigate={onNavigate} />
             </AskMateSelection>
           )}
-          {!loading && !error && body !== null && editing && (
-            <NoteEditor key={node.id} value={body} onSave={handleSave} />
+          {loaded && editing && (
+            <NoteDraftEditor draft={draft} body={body} />
+          )}
+          {editing && (
+            <SaveBar
+              dirty={draft.dirty}
+              saving={draft.saving}
+              error={draft.error}
+              saveDisabled={draft.titleMissing}
+              onSave={() => { void draft.save() }}
+              onDiscard={draft.discard}
+            />
           )}
         </div>
       )}

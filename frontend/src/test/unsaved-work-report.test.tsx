@@ -1,11 +1,12 @@
 /**
  * Drafts the update reload must ask about: a note being edited, a note being
  * captured, and a service log entry being entered. Each reports unsaved work
- * to the router (a guard that never holds a move) while it holds some, and
- * stops when saved, emptied or closed.
+ * to the router while it holds some, and stops when saved, emptied or closed.
+ * A note being edited is a real guard (it holds a move away); the others only
+ * report, so the update reload asks and navigation stays free.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('@/hooks/use-notes')
 vi.mock('@/hooks/use-inventory', async (importOriginal) => {
@@ -13,7 +14,10 @@ vi.mock('@/hooks/use-inventory', async (importOriginal) => {
   return { ...actual, useEquipment: () => ({ items: [], loading: false, error: null, refresh: vi.fn() }) }
 })
 
-import { NoteEditor } from '@/components/note-editor'
+import { useEffect } from 'react'
+
+import { NoteDraftEditor } from '@/components/documents/note-draft-editor'
+import { useNoteDraft } from '@/hooks/use-note-draft'
 import { MateSummaryNoteDialog } from '@/components/mate-summary-note-dialog'
 import { NoteCaptureSheet } from '@/components/documents/note-capture-sheet'
 import { MaintenanceCompleteDialog, MaintenanceLogEntryDialog } from '@/components/inventory/maintenance-log-dialogs'
@@ -27,25 +31,92 @@ async function typeInSource(text: string) {
   fireEvent.change(await screen.findByLabelText('Note markdown source'), { target: { value: text } })
 }
 
+// The screens that edit a note (the manual's reading pane, the viewer) hold the
+// draft through useNoteDraft; this is the smallest screen that does the same.
+function NoteDraftScreen({ onSave }: { onSave: () => Promise<void> }) {
+  const draft = useNoteDraft({ resetKey: 'note-1', onSave })
+  const { start } = draft
+  useEffect(() => { start('Genset start-up') }, [start])
+  return (
+    <>
+      {draft.editing && <NoteDraftEditor draft={draft} body={'- [ ] Todo\n'} />}
+      <button type="button" onClick={() => { void draft.save() }}>Save draft</button>
+      <button type="button" onClick={draft.discard}>Discard draft</button>
+    </>
+  )
+}
+
 describe('a note being edited', () => {
   it('counts as unsaved work once edited, and not before', async () => {
     const { wrapper, router } = testRouter('/documents')
-    render(<NoteEditor value={'- [ ] Todo\n'} onSave={vi.fn().mockResolvedValue(undefined)} />, { wrapper })
+    render(<NoteDraftScreen onSave={vi.fn().mockResolvedValue(undefined)} />, { wrapper })
     await screen.findByText('Todo')
     expect(router.hasGuards()).toBe(false)
 
     await typeInSource('half a thought')
     expect(router.hasGuards()).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
     await waitFor(() => expect(router.hasGuards()).toBe(false))
   })
 
-  it('never holds a move: leaving the note is still allowed', async () => {
+  it('counts a changed title, and stops once the draft is discarded', async () => {
     const { wrapper, router } = testRouter('/documents')
-    render(<NoteEditor value={'- [ ] Todo\n'} onSave={vi.fn()} />, { wrapper })
+    render(<NoteDraftScreen onSave={vi.fn()} />, { wrapper })
+    await screen.findByText('Todo')
+    expect(router.hasGuards()).toBe(false)
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed' } })
+    expect(router.hasGuards()).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+    expect(router.hasGuards()).toBe(false)
+  })
+
+  it('holds a move away from the note while it has unsaved edits, and lets Discard through', async () => {
+    const { wrapper, router } = testRouter('/documents')
+    render(<NoteDraftScreen onSave={vi.fn()} />, { wrapper })
     await screen.findByText('Todo')
     await typeInSource('half a thought')
+    expect(router.navigate({ panel: 'radar' })).toBe(false)
+    expect(router.getSnapshot().pending?.kind).toBe('dirty')
+    expect(router.getSnapshot().pending?.label).toBe('Documents')
+
+    act(() => { router.confirmPending() })
+    expect(router.getSnapshot().location.panel).toBe('radar')
+  })
+
+  it('Save and continue saves the draft, then makes the move', async () => {
+    const { wrapper, router } = testRouter('/documents')
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    render(<NoteDraftScreen onSave={onSave} />, { wrapper })
+    await screen.findByText('Todo')
+    await typeInSource('half a thought')
+    router.navigate({ panel: 'radar' })
+
+    await act(async () => { await router.saveAndContinue() })
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(router.getSnapshot().location.panel).toBe('radar')
+  })
+
+  it('keeps the move held when the save fails', async () => {
+    const { wrapper, router } = testRouter('/documents')
+    render(<NoteDraftScreen onSave={vi.fn().mockRejectedValue(new Error('disk full'))} />, { wrapper })
+    await screen.findByText('Todo')
+    await typeInSource('half a thought')
+    router.navigate({ panel: 'radar' })
+
+    await act(async () => { await router.saveAndContinue().catch(() => {}) })
+
+    expect(router.getSnapshot().location.panel).toBe('documents')
+    expect(router.getSnapshot().pending).not.toBeNull()
+  })
+
+  it('does not hold a clean note', async () => {
+    const { wrapper, router } = testRouter('/documents')
+    render(<NoteDraftScreen onSave={vi.fn()} />, { wrapper })
+    await screen.findByText('Todo')
     expect(router.navigate({ panel: 'radar' })).toBe(true)
   })
 })

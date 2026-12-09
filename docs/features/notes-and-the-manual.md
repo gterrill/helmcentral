@@ -92,6 +92,33 @@ sparingly. Only so many notes and so much text can ride along on every
 question, and Helmcentral tells you when something doesn't fit instead of
 quietly dropping it.
 
+## Editing a note
+
+Tap **Edit** wherever the note is open, in the Documents viewer or in a
+manual's reading pane. The note's **Title** sits above the text, so renaming it
+and fixing a step are the same edit. Here is how saving works:
+
+- Saving at the top: As soon as you change anything, **Save** and **Discard**
+  appear at the top of the screen. That's the same as every other page you edit
+  in Helmcentral. On a long checklist you don't have to scroll to the end to save.
+  In the Documents viewer they sit in the viewer's own row of buttons, because
+  the viewer covers the top of the screen.
+- Nothing saved until you say: **Discard** throws your changes away and takes
+  you back to reading the note. If you pick another section or leave Documents
+  with changes unsaved, Helmcentral asks whether to save them first. The
+  Documents viewer won't close until you've saved or discarded.
+- A title is required: A note with its title cleared can't be saved. Type a
+  title and **Save** comes back.
+
+## Saving a note as a PDF
+
+**Export PDF**, next to **Edit**, lays the note out for paper and opens your
+device's print sheet. Choose **Save as PDF** there to keep a file, or pick a
+printer. The file is named after the note's title. A checklist prints as plain
+tick boxes, one step per line. A long one goes into two columns, so it fits on
+a page you can clip to a board in the cockpit. The PDF is a copy of the note
+as it was when you exported it, so export it again after you change the note.
+
 ## Filing, and where notes go next
 
 A captured note starts unfiled. **Unfiled notes** in the folder pane of
@@ -150,6 +177,12 @@ Open a manual and the left side is its whole table of contents: folders and
 sections, in reading order. Turn on **Arrange** to move a section up or down
 within its group. A manual can hold subfolders as well as sections, like any
 folder, so a long manual can be split into chapters.
+
+Each line in the table of contents has a menu, the three dots at its right.
+For a section it has **Rename** and **Details…**, which opens the same details
+page as anywhere else in Documents. For a chapter it has **Rename**. A manual's
+chapters don't appear in the folder pane, so this menu is the place to rename
+them. The menu is hidden while **Arrange** is on.
 
 ## Running a checklist
 

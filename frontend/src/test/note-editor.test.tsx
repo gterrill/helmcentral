@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { NoteEditor } from '@/components/note-editor'
+import * as editorModule from '@/components/note-editor'
+import { NoteEditorBody } from '@/components/note-editor'
 import { uploadDocument } from '@/lib/document-upload'
 import { expectIdentifierInput } from '@/test/helpers/input-attributes'
 
@@ -47,29 +48,53 @@ const mockedUploadDocument = vi.mocked(uploadDocument)
 // chunk's one-off ~2s import cost, which the wait in test/setup.ts allows for.
 
 describe('TestNoteEditor_OpeningANoteDoesNotMarkItDirty', () => {
-  it('mounts and unmounts a note with no save ever firing', async () => {
-    const onSave = vi.fn()
-    const { unmount } = render(<NoteEditor value={'# Genset start-up\n'} onSave={onSave} />)
+  it('mounts and unmounts a note with no change ever reported', async () => {
+    const onChange = vi.fn()
+    const onMarkdownChange = vi.fn()
+    const { unmount } = render(<NoteEditorBody value={'# Genset start-up\n'} onChange={onChange} onMarkdownChange={onMarkdownChange} />)
 
     await screen.findByText('Genset start-up')
     unmount()
 
-    expect(onSave).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onMarkdownChange).not.toHaveBeenCalled()
   })
 
-  it('does not enable Save until the operator actually edits something', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'# Genset start-up\n'} onSave={onSave} />)
+  it('reports a change once the operator edits the Markdown source', async () => {
+    const onChange = vi.fn()
+    render(<NoteEditorBody value={'# Genset start-up\n'} onChange={onChange} />)
 
     await screen.findByText('Genset start-up')
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown source' }))
+    fireEvent.change(await screen.findByLabelText('Note markdown source'), { target: { value: '# Genset shutdown\n' } })
+
+    expect(onChange).toHaveBeenCalled()
+  })
+})
+
+// The editor has no Save of its own: the screen that holds it saves from the
+// top (the app header's save bar, or the viewer's action row), so a second
+// Save under the text would be a second, disconnected way to commit.
+describe('TestNoteEditor_HasNoSaveFooter', () => {
+  it('draws no Save button or unsaved-changes line under the text', async () => {
+    render(<NoteEditorBody value={'# Genset start-up\n'} />)
+
+    await screen.findByText('Genset start-up')
+    fireEvent.click(screen.getByRole('button', { name: 'Markdown source' }))
+    fireEvent.change(await screen.findByLabelText('Note markdown source'), { target: { value: 'edited' } })
+
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+  })
+
+  it('no longer exports the footer variant', () => {
+    expect(editorModule).not.toHaveProperty('NoteEditor')
   })
 })
 
 describe('TestNoteEditor_SourceToggleIsAuthoritative', () => {
   it('shows an edit made in the raw Markdown textarea once toggled back to the WYSIWYG view', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'- [ ] Todo\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'- [ ] Todo\n'} />)
 
     await screen.findByText('Todo')
 
@@ -85,8 +110,7 @@ describe('TestNoteEditor_SourceToggleIsAuthoritative', () => {
 
 describe('TestNoteEditor_DisabledNodesAreAbsentFromTheToolbar', () => {
   it('offers every enabled node and nothing that was deliberately left out', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'# Genset start-up\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'# Genset start-up\n'} />)
 
     await screen.findByText('Genset start-up')
 
@@ -121,8 +145,7 @@ describe('TestNoteEditor_DisabledNodesAreAbsentFromTheToolbar', () => {
 // a non-UUID document id.
 describe('TestNoteEditor_LinkButtonRefusesAnUnsafeScheme', () => {
   it('refuses javascript: with a visible reason and inserts nothing', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'Seacocks\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'Seacocks\n'} />)
     await screen.findByText('Seacocks')
 
     fireEvent.click(screen.getByRole('button', { name: 'Link' }))
@@ -136,7 +159,7 @@ describe('TestNoteEditor_LinkButtonRefusesAnUnsafeScheme', () => {
   })
 
   it('keeps the phone keyboard from correcting the address', async () => {
-    render(<NoteEditor value={'Seacocks\n'} onSave={vi.fn()} />)
+    render(<NoteEditorBody value={'Seacocks\n'} />)
     await screen.findByText('Seacocks')
 
     fireEvent.click(screen.getByRole('button', { name: 'Link' }))
@@ -145,8 +168,7 @@ describe('TestNoteEditor_LinkButtonRefusesAnUnsafeScheme', () => {
   })
 
   it('accepts an hc-note: reference and an https: URL', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'Seacocks\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'Seacocks\n'} />)
     await screen.findByText('Seacocks')
 
     fireEvent.click(screen.getByRole('button', { name: 'Link' }))
@@ -175,8 +197,7 @@ beforeEach(() => {
 
 describe('TestNoteEditor_ImageButtonPastesADocumentId', () => {
   it('inserts a reference to an existing document by pasted id, uploading nothing', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'Engine bay\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'Engine bay\n'} />)
     await screen.findByText('Engine bay')
 
     fireEvent.click(screen.getByRole('button', { name: 'Image' }))
@@ -192,7 +213,7 @@ describe('TestNoteEditor_ImageButtonPastesADocumentId', () => {
   })
 
   it('keeps the phone keyboard from correcting the id', async () => {
-    render(<NoteEditor value={'Engine bay\n'} onSave={vi.fn()} />)
+    render(<NoteEditorBody value={'Engine bay\n'} />)
     await screen.findByText('Engine bay')
 
     fireEvent.click(screen.getByRole('button', { name: 'Image' }))
@@ -201,8 +222,7 @@ describe('TestNoteEditor_ImageButtonPastesADocumentId', () => {
   })
 
   it('refuses a non-UUID id with a visible reason and inserts nothing', async () => {
-    const onSave = vi.fn()
-    render(<NoteEditor value={'Engine bay\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'Engine bay\n'} />)
     await screen.findByText('Engine bay')
 
     fireEvent.click(screen.getByRole('button', { name: 'Image' }))
@@ -217,8 +237,7 @@ describe('TestNoteEditor_ImageButtonPastesADocumentId', () => {
 describe('TestNoteEditor_ImageButtonTakePhotoUploadsAndInserts', () => {
   it('uploads a captured photo tagged photo and inserts it with its caption', async () => {
     mockedUploadDocument.mockResolvedValue({ id: UUID, duplicate: false })
-    const onSave = vi.fn()
-    render(<NoteEditor value={'Engine bay\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'Engine bay\n'} />)
     await screen.findByText('Engine bay')
 
     fireEvent.click(screen.getByRole('button', { name: 'Image' }))
@@ -241,8 +260,7 @@ describe('TestNoteEditor_ImageButtonTakePhotoUploadsAndInserts', () => {
     mockedUploadDocument
       .mockResolvedValueOnce({ id: UUID, duplicate: false })
       .mockResolvedValueOnce({ id: UUID_2, duplicate: false })
-    const onSave = vi.fn()
-    const { container } = render(<NoteEditor value={'Engine bay\n'} onSave={onSave} />)
+    const { container } = render(<NoteEditorBody value={'Engine bay\n'} />)
     await screen.findByText('Engine bay')
 
     fireEvent.click(screen.getByRole('button', { name: 'Image' }))
@@ -265,8 +283,7 @@ describe('TestNoteEditor_ImageButtonTakePhotoUploadsAndInserts', () => {
 describe('TestNoteEditor_ImageButtonUploadFailureInsertsNothing', () => {
   it('shows the server error and inserts no image when the upload fails', async () => {
     mockedUploadDocument.mockRejectedValue(new Error('upload failed: file too large'))
-    const onSave = vi.fn()
-    render(<NoteEditor value={'Engine bay\n'} onSave={onSave} />)
+    render(<NoteEditorBody value={'Engine bay\n'} />)
     await screen.findByText('Engine bay')
 
     fireEvent.click(screen.getByRole('button', { name: 'Image' }))
