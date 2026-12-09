@@ -1549,3 +1549,215 @@ func TestComputeAnomalyReadingTheItemAlarmCarriesTheSilentDevicesEntry(t *testin
 		t.Fatalf("entries %+v", entries)
 	}
 }
+
+// --- PR 7b: a part that runs with its item ---------------------------------
+
+func feedQuietValue(snapshot *signalKSnapshot, source, path string, value any, stop time.Time) {
+	for i := 0; i < 40; i++ {
+		at := stop.Add(-time.Duration(40-i) * 10 * time.Second)
+		snapshot.applyDelta(signalKDelta{Context: "vessels.self", Updates: []signalKUpdate{{
+			SourceRef: source, Source: map[string]any{"type": "NMEA2000"},
+			Timestamp: at.Format(time.RFC3339), Values: []signalKValue{{Path: path, Value: value}},
+		}}}, at)
+	}
+}
+
+func withRunsWithProfiles(t *testing.T, ids ...string) {
+	t.Helper()
+	prev, prevProblems := engineProfiles()
+	yes := true
+	var profiles []engineProfile
+	for _, id := range ids {
+		profiles = append(profiles, engineProfile{SchemaVersion: 1, Kind: profileKindAlternator, ID: id, Name: id, RunsWithItem: &yes})
+	}
+	storeEngineProfiles(profiles, nil)
+	t.Cleanup(func() { storeEngineProfiles(prev, prevProblems) })
+}
+
+var (
+	rwAnomalyEngine = equipmentRef{ID: "eng", Name: "Port engine", Source: "propulsion.0", Group: sourceEngine, ProfileID: "generic.engine"}
+	rwAnomalyAlt    = equipmentRef{ID: "alt", Name: "Port alternator", Source: "electrical.alternator.0", Group: sourceAlternator, ProfileID: "generic.alternator", PartOf: "eng"}
+	rwAnomalyGen    = equipmentRef{ID: "gen", Name: "Generator", Source: "electrical.generator.1", Group: sourceGenerator, ProfileID: "generic.generator",
+		Extras: map[string]string{string(sourceAC): "electrical.ac.3"}}
+)
+
+func TestComputeAnomalyReadingAlternatorBesideARunningEngineIsRaisedWithoutTheWindow(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	withQuietRefs(t, []equipmentRef{rwAnomalyEngine, rwAnomalyAlt}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "can0.eng", "propulsion.0.revolutions", anomalyDetectorTestNow)
+	feedQuietSource(snapshot, "can0.alt", "electrical.alternator.0.current", anomalyDetectorTestNow.Add(-4*time.Minute))
+
+	reading := quietReadingRunningFor(snapshot, "eng")
+	path := quietItemPath("alt", "alternator")
+	if reading.Values[path] != 1 || reading.Evidence[path] != "Port alternator has stopped sending while Port engine is running." {
+		t.Fatalf("%v %q", reading.Values[path], reading.Evidence[path])
+	}
+	if got := silentEntryIdentifiers(reading); len(got) != 0 {
+		t.Fatalf("the device leaves the shared card: %v", got)
+	}
+}
+
+func TestComputeAnomalyReadingAlternatorBesideAnEngineThatIsOffReadsZero(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	withQuietRefs(t, []equipmentRef{rwAnomalyEngine, rwAnomalyAlt}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	off := anomalyDetectorTestNow.Add(-10 * time.Minute)
+	feedQuietSource(snapshot, "can0.eng", "propulsion.0.revolutions", off)
+	feedQuietSource(snapshot, "can0.alt", "electrical.alternator.0.current", off.Add(-5*time.Second))
+	feedQuietSource(snapshot, "can0.tank", "tanks.fuel.0.currentLevel", anomalyDetectorTestNow)
+
+	reading := quietReading(snapshot)
+	if v, ok := reading.Values[quietItemPath("alt", "alternator")]; !ok || v != 0 {
+		t.Fatalf("%v %v", v, ok)
+	}
+}
+
+func TestComputeAnomalyReadingAlternatorUnderAGeneratorFollowsTheGeneratorState(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	alt := rwAnomalyAlt
+	alt.PartOf = "gen"
+	withQuietRefs(t, []equipmentRef{rwAnomalyGen, alt}, nil)
+	for _, c := range []struct {
+		state string
+		want  float64
+		body  string
+	}{
+		{"stopped", 0, ""},
+		{"running", 1, "Port alternator has stopped sending while Generator is running."},
+	} {
+		snapshot := newAnomalyTestSnapshot()
+		feedQuietValue(snapshot, "venus.gen", "electrical.generator.1.state", c.state, anomalyDetectorTestNow)
+		feedQuietValue(snapshot, "venus.ac", "electrical.ac.3.phase.A.realPower", 0.0, anomalyDetectorTestNow)
+		feedQuietSource(snapshot, "can0.alt", "electrical.alternator.0.current", anomalyDetectorTestNow.Add(-4*time.Minute))
+		reading := quietReadingRunningFor(snapshot, "gen")
+		path := quietItemPath("alt", "alternator")
+		if reading.Values[path] != c.want || reading.Evidence[path] != c.body {
+			t.Errorf("%s: %v %q", c.state, reading.Values[path], reading.Evidence[path])
+		}
+	}
+}
+
+func TestComputeAnomalyReadingGeneratorStateFromAQuietDeviceLeavesThePartOnTheWindow(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	alt := rwAnomalyAlt
+	alt.PartOf = "gen"
+	withQuietRefs(t, []equipmentRef{rwAnomalyGen, alt}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietValue(snapshot, "venus.gen", "electrical.generator.1.state", "running", anomalyDetectorTestNow.Add(-4*time.Minute))
+	feedQuietSource(snapshot, "can0.alt", "electrical.alternator.0.current", anomalyDetectorTestNow.Add(-4*time.Minute))
+	reading := quietReading(snapshot)
+	path := quietItemPath("alt", "alternator")
+	if reading.Values[path] != 1 || reading.Evidence[path] != "Port alternator has stopped sending." {
+		t.Fatalf("a stale state is not a reading: %v %q", reading.Values[path], reading.Evidence[path])
+	}
+}
+
+func TestComputeAnomalyReadingGeneratorRealPowerSaysRunningWhenTheStateIsError(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	alt := rwAnomalyAlt
+	alt.PartOf = "gen"
+	withQuietRefs(t, []equipmentRef{rwAnomalyGen, alt}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietValue(snapshot, "venus.gen", "electrical.generator.1.state", "error", anomalyDetectorTestNow)
+	feedQuietValue(snapshot, "venus.ac", "electrical.ac.3.phase.A.realPower", 1800.0, anomalyDetectorTestNow)
+	feedQuietSource(snapshot, "can0.alt", "electrical.alternator.0.current", anomalyDetectorTestNow.Add(-4*time.Minute))
+	reading := quietReadingRunningFor(snapshot, "gen")
+	if reading.Values[quietItemPath("alt", "alternator")] != 1 {
+		t.Fatalf("%v", reading.Values)
+	}
+}
+
+// --- PR 7b review: stale readings, restart and the running-since time ---
+
+// quietReadingRunningFor is quietReading when the parent has already been seen
+// running for three minutes.
+func quietReadingRunningFor(snapshot *signalKSnapshot, parentID string) anomalyReading {
+	applyNumeric(snapshot, "vessels.self", "navigation.speedOverGround", 5, anomalyDetectorTestNow)
+	trackers := newAnomalyTrackers()
+	trackers.partsRunning.since[parentID] = anomalyDetectorTestNow.Add(-3 * time.Minute)
+	return computeAnomalyReading(snapshot, filepath.Join(os.TempDir(), "does-not-exist-quiet.yaml"), trackers, &twinSteadinessTrackers{}, anomalyDetectorTestNow)
+}
+
+func rwGeneratorOf(snapshot *signalKSnapshot, now time.Time) (equipmentRef, runningInput) {
+	health := sourceHealthFor(snapshot, snapshot.selfContext())
+	_, last := snapshot.status()
+	return rwAnomalyGen, snapshotRunningInput(snapshot, health, now, now.Sub(last))
+}
+
+func TestSnapshotRunningInputIsUnknownWhenTheFeedDies(t *testing.T) {
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietValue(snapshot, "venus.gen", "electrical.generator.1.state", "running", anomalyDetectorTestNow)
+	feedQuietValue(snapshot, "venus.ac", "electrical.ac.3.phase.A.realPower", 1800.0, anomalyDetectorTestNow)
+	feedQuietSource(snapshot, "can0.eng", "propulsion.0.revolutions", anomalyDetectorTestNow)
+	gen, in := rwGeneratorOf(snapshot, anomalyDetectorTestNow)
+	if itemRunning(gen, in) != runRunning || itemRunning(rwAnomalyEngine, in) != runRunning {
+		t.Fatal("setup: both run while the feed is live")
+	}
+	later := anomalyDetectorTestNow.Add(time.Minute)
+	_, in = rwGeneratorOf(snapshot, later)
+	if got := itemRunning(gen, in); got != runUnknown {
+		t.Errorf("generator with a dead feed: %v, want unknown", got)
+	}
+	if got := itemRunning(rwAnomalyEngine, in); got != runUnknown {
+		t.Errorf("engine with a dead feed: %v, want unknown", got)
+	}
+}
+
+func TestPartsOffForDoesNotMuteRulesWhenTheFeedDiesOnAStoppedGenerator(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	alt := rwAnomalyAlt
+	alt.PartOf = "gen"
+	withQuietRefs(t, []equipmentRef{rwAnomalyGen, alt}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietValue(snapshot, "venus.gen", "electrical.generator.1.state", "stopped", anomalyDetectorTestNow)
+	feedQuietValue(snapshot, "venus.ac", "electrical.ac.3.phase.A.realPower", 0.0, anomalyDetectorTestNow)
+	if off := partsOffFor(snapshot, anomalyDetectorTestNow); !off["electrical.alternator.0"] {
+		t.Fatalf("setup: a live stopped generator mutes its part: %v", off)
+	}
+	if off := partsOffFor(snapshot, anomalyDetectorTestNow.Add(time.Minute)); len(off) != 0 {
+		t.Fatalf("a dead feed mutes nothing: %v", off)
+	}
+}
+
+func TestAnOldGeneratorStateSampleReadsAsUnknown(t *testing.T) {
+	snapshot := newAnomalyTestSnapshot()
+	// Three updates, long ago: an unwatched device, so quietSources skips it.
+	for i := 0; i < 3; i++ {
+		at := anomalyDetectorTestNow.Add(-10*time.Minute + time.Duration(i)*time.Second)
+		snapshot.applyDelta(signalKDelta{Context: "vessels.self", Updates: []signalKUpdate{{
+			SourceRef: "venus.gen", Source: map[string]any{"type": "NMEA2000"},
+			Timestamp: at.Format(time.RFC3339), Values: []signalKValue{{Path: "electrical.generator.1.state", Value: "running"}},
+		}}}, at)
+	}
+	// Keep the stream itself live.
+	applyNumeric(snapshot, "vessels.self", "navigation.speedOverGround", 5, anomalyDetectorTestNow)
+	gen, in := rwGeneratorOf(snapshot, anomalyDetectorTestNow)
+	if got := itemRunning(gen, in); got != runUnknown {
+		t.Fatalf("a state last heard 10 minutes ago: %v, want unknown", got)
+	}
+}
+
+func TestComputeAnomalyReadingAPartIsNotRaisedForTheTimeItsParentWasOff(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	withQuietRefs(t, []equipmentRef{rwAnomalyEngine, rwAnomalyAlt}, nil)
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "can0.eng", "propulsion.0.revolutions", anomalyDetectorTestNow)
+	feedQuietSource(snapshot, "can0.alt", "electrical.alternator.0.current", anomalyDetectorTestNow.Add(-6*time.Hour))
+	trackers := newAnomalyTrackers()
+	read := func(at time.Time) float64 {
+		applyNumeric(snapshot, "vessels.self", "navigation.speedOverGround", 5, at)
+		applyNumeric(snapshot, "vessels.self", "propulsion.0.revolutions", 900, at)
+		r := computeAnomalyReading(snapshot, filepath.Join(os.TempDir(), "does-not-exist-quiet.yaml"), trackers, &twinSteadinessTrackers{}, at)
+		return r.Values[quietItemPath("alt", "alternator")]
+	}
+	if v := read(anomalyDetectorTestNow); v != 0 {
+		t.Fatalf("the tick that first sees the engine running: %v, want 0", v)
+	}
+	if v := read(anomalyDetectorTestNow.Add(60 * time.Second)); v != 0 {
+		t.Fatalf("60 s on: %v, want 0", v)
+	}
+	if v := read(anomalyDetectorTestNow.Add(121 * time.Second)); v != 1 {
+		t.Fatalf("121 s after the start with no reading: %v, want 1", v)
+	}
+}

@@ -132,6 +132,7 @@ From an alternator manual, the temperature limit and the output voltage window.
   "rating_hp": 550,
   "source": "where these numbers came from",
   "notes": "shown in the apply dialog",
+  "runs_with_item": false,
 
   "gauges": [
     {
@@ -168,6 +169,30 @@ above, and for an engine, alternator or generator it decides which path suffixes
 are legal. A
 profile's kind has to suit the equipment that follows it. A profile written
 before these fields existed still loads, read as a version 1 engine profile.
+
+**`runs_with_item` says the part runs with the item it's part of.** It's `true`
+or `false`, and it belongs to any kind. Leave it out and it reads as `false`.
+It matters only for an item you've made part of a larger item, such as an
+alternator that's part of an engine (you choose that in the item's **Part of** field).
+
+- **While the larger item is off:** the part raises no "Silent" alarm, and your
+  own alarm rules on its readings read as off, as an engine's readings do when
+  the engine is off. They fire again as soon as the larger item runs.
+- **While it runs:** the part goes on alarm about three minutes after its
+  last reading, which is 120 seconds of silence and then the usual 60 second
+  wait. If the larger item started more recently than that, the count begins
+  when it started.
+- **When Helmcentral can't tell:** if the larger item isn't an engine or a
+  generator, or its running can't be read, the part is watched like any other.
+
+The generic Alternator profile ships with `runs_with_item: true`. If your copy
+of it was made before this field existed, Helmcentral adds `true` to it the
+first time it starts, and logs that it did. It does that once. It never changes
+a value that's already there, so `false` stays `false`, and if you delete the
+field later it stays deleted and reads as `false`. To turn the behaviour off,
+set it to `false` or delete it. Every other kind starts without the field. A watermaker
+that runs only with the generator needs its own profile of kind Other, with
+`"runs_with_item": true`, and the item made part of the generator.
 
 **`path_suffix`, not a full path.** The instance, such as `propulsion.port` or
 `electrical.alternator.1`, is the SignalK source of the equipment item that

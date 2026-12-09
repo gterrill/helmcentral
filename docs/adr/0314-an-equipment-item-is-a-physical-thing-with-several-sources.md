@@ -685,3 +685,60 @@ devices and plugins are untouched.
   is out of scope for PR 7.
 - **Not built.** Folding a gateway's items
   into one card, which waits to see whether the cards prove noisy.
+
+## Built in PR 7b
+
+A part whose profile says it runs with its item is judged by that item's
+running state instead of the 60-second key-off window.
+
+- **The flag.** `runs_with_item` is an optional boolean on every profile kind
+  (`engineProfile.RunsWithItem`, a pointer so an absent key and an explicit
+  false stay apart). `profileRunsWithItem` is true only when the field is true.
+  There is no default per kind in code: `generic.alternator` is seeded with
+  `true`, every other generic with no key. At start-up `seedGenericProfiles`
+  adds `runs_with_item: true` to an existing generic row whose seed carries it
+  and whose stored body lacks the key, logs each addition, and never touches a
+  key that is present, so an explicit false stays. It runs once: a row in
+  `equipment_profile_updates` records it, so a key the operator deletes later
+  stays deleted and reads false, and a run that changes nothing leaves
+  `updated_at` alone.
+- **The running reading.** `itemRunning` reads the parent's own source group.
+  An engine uses `engineStates`: running is running, off is off whether
+  witnessed or not, lost or no entry is unknown. A generator is running when
+  its `<source>.state` reads running, warm up, warm uo or cool down, or its AC
+  meter shows real power above 0, as `generator-tile.tsx` decides. Stopped with
+  no power is off. An absent state leaf, a state or meter whose device is in
+  `quietSources` or older than 120 s, or any other value is unknown unless
+  power says running. Stopped is off only with a fresh AC meter reading of no
+  power: a generator started at its panel leaves the controller's state at
+  stopped. With the stream older than 10 s nothing is claimed, as for engines.
+  Any other group, no source and the Vessel are unknown.
+- **The judgement.** For an item whose profile runs with its item and whose
+  direct `part_of` parent's running is known, `judgeQuietItems` ignores the
+  silent set. Parent off gives 0. Parent running gives 1 when any non-ignored
+  device under the source has been silent over a fixed 120 s
+  (`silentSourceQuietFor`), with no cadence scaling because the part's history
+  is full of its parent's off periods. Plugins and devices not yet watched
+  (`silentSourceMinUpdates`, `silentSourceWatchAfter`) are skipped. Silence
+  counts from the later of the last reading and the parent's running-since time,
+  which the detector's `runningSinceTracker` sets when the parent turns running
+  and clears when it is off or unknown; after a restart it is the first tick
+  seen running. The alarm therefore comes about three minutes after the last
+  reading or the start: 120 s plus the rule's 60 s dwell. The body is "<Item>
+  has stopped sending while <Parent> is running." and the partial form follows
+  7a's. Only the direct parent counts. Unknown, no parent or a missing or
+  unloadable profile leaves the 7a rule, window included. Devices under such a
+  part still leave the shared card.
+- **The brief overlap.** An alternator that stops 5 s before its engine reads
+  silent over 120 s for about 5 s while the engine still reads running, so the
+  verdict is 1 briefly. The quiet rule's 60 s dwell never raises it.
+- **Rules on the part's readings.** `engineAwareAlarmReader` reads a path under
+  a runs-with part's source as `EngineOff` while the parent is off, so threshold
+  and stale rules do not fire. Gauge values are unchanged and still mark the
+  reading stale; PR 8 moves them to item and reading. A running or unknown
+  parent changes nothing. If
+  the equipment can't be read, the failure is logged once and rules read as
+  before.
+- **Not built.** A per-kind running reading beyond engine and generator. A
+  watermaker needs its own Other profile with `runs_with_item: true`; the
+  generator is the only other parent whose running can be read.

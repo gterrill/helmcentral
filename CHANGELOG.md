@@ -51,6 +51,20 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **A part that runs with its item stays quiet while the item is off.** An
+  alternator that's part of an engine no longer raises "Silent" when the engine
+  is switched off, and your own alarm rules on its readings read as off too, as
+  an engine's do. While the engine runs, the alternator goes on alarm about three
+  minutes after its last reading (120 seconds of silence, then the usual 60
+  second wait), counted from the engine's start if that's later, and the card
+  says "Port alternator has stopped
+  sending while Port engine is running". The same goes for a generator and
+  anything that runs only with it. If Helmcentral can't tell whether the item
+  runs, the part is watched as before. A profile says it with `runs_with_item`.
+  The generic Alternator profile has it set to `true`, and Helmcentral adds it
+  to your copy once, the first time it starts, if it's missing. It never touches
+  a value you've set, and a field you delete later stays deleted. A watermaker that runs only with the generator needs its own Other
+  profile with `"runs_with_item": true`.
 - **An alarm says which item it is on.** Under the alarm's title, the card
   names the equipment item the alarm is about and the larger item that item is
   part of, such as "Port starter battery · Port engine". If the title already

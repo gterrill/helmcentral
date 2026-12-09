@@ -24,6 +24,7 @@
         "rating_hp": { "type": "integer", "minimum": 0 },
         "source": { "type": "string" },
         "notes": { "type": "string" },
+        "runs_with_item": { "type": "boolean" },
         "gauges": {
           "type": "array",
           "items": { "$ref": "#/definitions/gauge" }
@@ -131,6 +132,7 @@
         "model": { "type": "string" },
         "source": { "type": "string" },
         "notes": { "type": "string" },
+        "runs_with_item": { "type": "boolean" },
         "chemistry": { "type": "string", "minLength": 1 },
         "full_soc": { "$ref": "#/definitions/batteryThreshold" },
         "charge_warn": { "$ref": "#/definitions/batteryThreshold" },

@@ -2,8 +2,10 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -37,23 +39,27 @@ type equipmentKindDef struct {
 	ID       string
 	Label    string
 	Pickable bool
+	// RunsWithItem seeds the generic profile with runs_with_item: true, the
+	// kinds whose items report only while the item they are part of runs
+	// (ADR 0314). Every other kind is seeded with no key, which reads false.
+	RunsWithItem bool
 }
 
 // equipmentKinds is the ordered kinds table; the order is the order the
 // editor offers them in.
 var equipmentKinds = []equipmentKindDef{
-	{profileKindEngine, "Engine", true},
-	{profileKindAlternator, "Alternator", true},
-	{profileKindGenerator, "Generator", true},
-	{profileKindBattery, "Battery", true},
-	{profileKindHeater, "Heater", true},
-	{profileKindTank, "Tank", true},
-	{profileKindSolarCharger, "Solar charger", true},
-	{profileKindCharger, "Charger", true},
-	{profileKindInverter, "Inverter", true},
-	{profileKindCircuit, "Circuit", true},
-	{profileKindVessel, "Vessel", false},
-	{profileKindOther, "Other", true},
+	{profileKindEngine, "Engine", true, false},
+	{profileKindAlternator, "Alternator", true, true},
+	{profileKindGenerator, "Generator", true, false},
+	{profileKindBattery, "Battery", true, false},
+	{profileKindHeater, "Heater", true, false},
+	{profileKindTank, "Tank", true, false},
+	{profileKindSolarCharger, "Solar charger", true, false},
+	{profileKindCharger, "Charger", true, false},
+	{profileKindInverter, "Inverter", true, false},
+	{profileKindCircuit, "Circuit", true, false},
+	{profileKindVessel, "Vessel", false, false},
+	{profileKindOther, "Other", true, false},
 }
 
 func equipmentKindDefFor(kind string) (equipmentKindDef, bool) {
@@ -95,11 +101,17 @@ func refuseGenericProfileID(id string) error {
 
 // seedGenericProfiles inserts any generic profile that is missing. INSERT OR
 // IGNORE leaves an existing row, edits and all, alone, so the operator's
-// limits survive a restart and a deleted row comes back empty.
+// limits survive a restart and a deleted row comes back empty. The one thing it
+// adds to a row that exists is a runs_with_item key the seed carries and the
+// stored body lacks (addSeededRunsWithItem).
 func seedGenericProfiles(db *sql.DB) error {
 	now := time.Now().UTC().Unix()
 	for _, def := range equipmentKinds {
 		p := engineProfile{SchemaVersion: 1, Kind: def.ID, ID: genericProfileID(def.ID), Name: def.Label}
+		if def.RunsWithItem {
+			yes := true
+			p.RunsWithItem = &yes
+		}
 		body, err := marshalProfileBody(p)
 		if err != nil {
 			return err
@@ -109,6 +121,51 @@ func seedGenericProfiles(db *sql.DB) error {
 			VALUES (?, ?, ?, '', '', '', ?, ?)`, p.ID, p.Kind, body, now, now); err != nil {
 			return fmt.Errorf("seed generic profile %s: %w", p.ID, err)
 		}
+		if def.RunsWithItem {
+			if err := addSeededRunsWithItem(db, p.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// addSeededRunsWithItem adds runs_with_item: true to the stored body of a
+// seeded generic row that lacks the key, once. It records that it ran, so a key
+// the operator deletes afterwards stays deleted and reads false. A key that is
+// present, an explicit false included, is never touched, and a run that changes
+// nothing does not bump updated_at.
+func addSeededRunsWithItem(db *sql.DB, id string) error {
+	name := id + ":runs_with_item"
+	var done int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM equipment_profile_updates WHERE name = ?`, name).Scan(&done); err != nil {
+		return fmt.Errorf("update generic profile %s: %w", id, err)
+	}
+	if done > 0 {
+		return nil
+	}
+	var body string
+	if err := db.QueryRow(`SELECT body FROM equipment_profiles WHERE id = ?`, id).Scan(&body); err != nil {
+		return fmt.Errorf("update generic profile %s: %w", id, err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		return fmt.Errorf("update generic profile %s: stored body is not JSON: %w", id, err)
+	}
+	now := time.Now().UTC().Unix()
+	if _, present := doc["runs_with_item"]; !present {
+		doc["runs_with_item"] = json.RawMessage("true")
+		updated, err := json.Marshal(doc)
+		if err != nil {
+			return fmt.Errorf("update generic profile %s: %w", id, err)
+		}
+		if _, err := db.Exec(`UPDATE equipment_profiles SET body = ?, updated_at = ? WHERE id = ?`, string(updated), now, id); err != nil {
+			return fmt.Errorf("update generic profile %s: %w", id, err)
+		}
+		log.Printf("equipment-profiles: added runs_with_item: true to %s, which lacked it", id)
+	}
+	if _, err := db.Exec(`INSERT OR IGNORE INTO equipment_profile_updates (name, applied_at) VALUES (?, ?)`, name, now); err != nil {
+		return fmt.Errorf("update generic profile %s: %w", id, err)
 	}
 	return nil
 }

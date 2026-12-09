@@ -134,6 +134,12 @@ type engineProfile struct {
 	Gauges  []engineProfileGauge   `json:"gauges,omitempty"`
 	Service []engineProfileService `json:"service,omitempty"`
 
+	// RunsWithItem says an item on this profile reports only while the larger
+	// item it is part of runs (an alternator beside its engine). A pointer so
+	// an absent key and an explicit false stay apart: the startup update
+	// (seedGenericProfiles) adds the key to a seeded row only when it is absent.
+	RunsWithItem *bool `json:"runs_with_item,omitempty"`
+
 	// Battery-only fields (Kind == profileKindBattery). Chemistry is a free
 	// label ("LiFePO4", "AGM lead-acid"); the three thresholds are the
 	// per-cell charge voltages (ChargeWarn/ChargeHigh) and the pack SoC
@@ -145,6 +151,12 @@ type engineProfile struct {
 	FullSOC    *batteryProfileThreshold `json:"full_soc,omitempty"`
 	ChargeWarn *batteryProfileThreshold `json:"charge_warn,omitempty"`
 	ChargeHigh *batteryProfileThreshold `json:"charge_high,omitempty"`
+}
+
+// profileRunsWithItem is true only when the profile says true. An absent field
+// reads false: no kind carries a default in code (ADR 0314).
+func profileRunsWithItem(p engineProfile) bool {
+	return p.RunsWithItem != nil && *p.RunsWithItem
 }
 
 // engineProfileProblem names a stored profile that could not be loaded and

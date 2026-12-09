@@ -293,6 +293,10 @@ type anomalyTrackers struct {
 	stumbleSeen    map[string]time.Time
 	stumbleSeeded  map[string]bool
 	stumbleSeedTry map[string]time.Time
+
+	// partsRunning is when each parent of a part that runs with its item was
+	// first seen running (quiet_items.go).
+	partsRunning *runningSinceTracker
 }
 
 func newAnomalyTrackers() *anomalyTrackers {
@@ -305,6 +309,7 @@ func newAnomalyTrackers() *anomalyTrackers {
 		stumbleSeen:    map[string]time.Time{},
 		stumbleSeeded:  map[string]bool{},
 		stumbleSeedTry: map[string]time.Time{},
+		partsRunning:   newRunningSinceTracker(),
 	}
 }
 
@@ -1014,7 +1019,7 @@ func computeAnomalyReading(snapshot *signalKSnapshot, settingsPath string, track
 	silent := silentSources(health, now, now.Sub(lastMessage), ignored, acSource)
 	// A silent device under an item's source is that item's alarm (ADR 0314),
 	// so it leaves the shared card whatever the item's verdict.
-	silent = computeAnomalyQuietItems(snapshot, namer, health, silent, lastMessage, now, &reading)
+	silent = computeAnomalyQuietItems(snapshot, namer, health, silent, ignored, lastMessage, now, trackers.partsRunning, &reading)
 	// The count is the cards' entries (devices), so it agrees with the card.
 	silentEntries := disambiguateSensorEntries(namer.silentSourceEntries(silent, health, now))
 	reading.Values[anomalySensorSilentSourceCountPath] = float64(len(silentEntries))
