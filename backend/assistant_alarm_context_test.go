@@ -472,3 +472,36 @@ func TestAlarmRepeatPattern_ReadFailureIsAnError(t *testing.T) {
 		t.Errorf("no pattern on a failed read, got %q", pattern)
 	}
 }
+
+// PR 7a review: a quiet item alarm is a built-in check, so Mate gets the note,
+// not the internal rule, and is pointed at the item's own source.
+func TestGetAlarmContext_QuietItemAlarmIsABuiltInCheckOnTheItemsSource(t *testing.T) {
+	env := alarmProposalEnv(t)
+	tank := newQuietTank(t, env.docs, "Diesel tank", "tanks.fuel.0")
+	raisedAt := time.Date(2026, 10, 20, 2, 0, 0, 0, time.UTC)
+	deps, _ := askMateEnv(t, raisedAt)
+	ruleID := "quiet:" + tank.ID + ":tank"
+	deps.activeAlarms = func() []alarmStatus {
+		return []alarmStatus{{RuleID: ruleID, Label: "Diesel tank Silent", Path: quietItemPath(tank.ID, "tank"), Phase: alarmPhaseActive, State: alarmStateWarn,
+			Message: "Diesel tank has stopped sending.", Op: alarmOpAbove, RaisedAt: raisedAt, ItemID: tank.ID}}
+	}
+	raw, _ := runAlarmContext(t, deps, ruleID)
+	var generic map[string]any
+	if err := json.Unmarshal([]byte(raw), &generic); err != nil {
+		t.Fatal(err)
+	}
+	if generic["rule"] != nil {
+		t.Errorf("no internal rule: %v", generic["rule"])
+	}
+	if check, _ := generic["built_in_check"].(map[string]any); check["kind"] != "built_in" {
+		t.Errorf("want a built-in check note: %v", generic["built_in_check"])
+	}
+	trigger, _ := generic["trigger"].(map[string]any)
+	inv, _ := trigger["investigate"].([]any)
+	if len(inv) != 1 || inv[0] != "tanks.fuel.0" {
+		t.Errorf("investigate %v, want the item's source", trigger["investigate"])
+	}
+	if strings.Contains(raw, "helmcentral.anomaly") {
+		t.Errorf("the internal path leaks: %s", raw)
+	}
+}

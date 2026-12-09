@@ -220,6 +220,9 @@ func (d assistantToolDeps) liveAlarmFor(ruleID string) *alarmStatus {
 // alarmContextRule finds the rule behind an alarm: a stored one or one
 // Helmcentral derives. ok is false for a network alarm or a deleted rule.
 func alarmContextRule(ruleID string) (assistantAlarmRuleEntry, bool) {
+	if isQuietItemAlarmRuleID(ruleID) {
+		return assistantAlarmRuleEntry{}, false // a built-in check: no internal rule to show
+	}
 	if r, ok := getAlarmRule(ruleID); ok {
 		return alarmRuleListEntry(r, false), true
 	}

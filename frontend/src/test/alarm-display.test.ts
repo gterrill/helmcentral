@@ -559,3 +559,37 @@ describe('tank level alarms', () => {
     expect(alarmFooterText(makeAlarm())).toBeNull()
   })
 })
+
+// Quiet item sources (ADR 0314, PR 7a): the card says which source stopped. The
+// count that tripped the rule means nothing to the operator.
+describe('quiet item alarms', () => {
+  const quietAlarm = (overrides: Partial<ActiveAlarm> = {}) =>
+    makeAlarm({
+      rule_id: 'quiet:abc:tank',
+      label: 'Diesel tank Silent',
+      path: 'helmcentral.anomaly.items.abc.tank.quiet',
+      op: 'above',
+      value: 1,
+      unit: undefined,
+      clear_value: 0.5,
+      message: 'Diesel tank has stopped sending.',
+      ...overrides,
+    })
+
+  it('renders the message, not the count and the clear point', () => {
+    expect(alarmConditionSentence(quietAlarm())).toBe('Diesel tank has stopped sending.')
+    expect(alarmConditionSentence(quietAlarm({ message: "Some of Diesel tank's readings have stopped." }))).toBe(
+      "Some of Diesel tank's readings have stopped.",
+    )
+  })
+
+  it('offers Ignore for each silent device, from the live sensor entries', () => {
+    const entry = { identifier: 'n2k.tank.1', name: 'Fuel sender', label: 'Fuel sender', text: 'Fuel sender has stopped sending' }
+    expect(ignorableSensors(quietAlarm({ live_sensors: [entry] }))).toEqual([{ identifier: 'n2k.tank.1', label: 'Fuel sender' }])
+    expect(ignorableSensors(quietAlarm())).toEqual([])
+  })
+
+  it('has no footer text', () => {
+    expect(alarmFooterText(quietAlarm())).toBeNull()
+  })
+})

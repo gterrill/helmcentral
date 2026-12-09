@@ -652,3 +652,30 @@ func TestTankAlarmDefaultsHandlers(t *testing.T) {
 		t.Fatalf("the refused save changed state: %+v", got)
 	}
 }
+
+// A failed equipment read must not clear a live tank alarm (PR 7a review).
+func TestAFailedItemReadKeepsALiveAcknowledgedTankAlarm(t *testing.T) {
+	tankTest(t)
+	id := newTankItem(t, "Fuel Port Fwd", "tanks.fuel.0", 0, 0, false)
+	rules := tankDerivedAlarmRules()
+	engine := newAlarmEngine()
+	at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	step(engine, rules, 0.05, 1, at)
+	step(engine, rules, 0.05, 1, at.Add(61*time.Second))
+	if !engine.acknowledge("tank:"+id, at.Add(62*time.Second)) {
+		t.Fatal("could not acknowledge")
+	}
+	_ = vesselFixtureStore(t).db.Close()
+	invalidateSourceItems()
+	rules = tankDerivedAlarmRules()
+	events := step(engine, rules, 0.05, 1, at.Add(63*time.Second))
+	for _, e := range events {
+		if e.Kind == alarmEventRaised || e.Kind == alarmEventCleared {
+			t.Fatalf("unexpected %s", e.Kind)
+		}
+	}
+	active := engine.active()
+	if len(active) != 1 || active[0].Phase != alarmPhaseAcknowledged {
+		t.Fatalf("the acknowledged alarm holds: %+v", active)
+	}
+}

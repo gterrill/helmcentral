@@ -90,7 +90,7 @@ func (d assistantToolDeps) executeListAlarmRules(ctx context.Context, _ json.Raw
 	for _, r := range stored {
 		result.Rules = append(result.Rules, alarmRuleListEntry(r, false))
 	}
-	for _, r := range derivedAlarmRules() {
+	for _, r := range listedDerivedAlarmRules() {
 		result.Rules = append(result.Rules, alarmRuleListEntry(r, true))
 	}
 	result.Total = len(result.Rules)

@@ -63,6 +63,38 @@ describe('AlarmsDrawer where line (ADR 0314)', () => {
     expect(screen.queryByTestId('alarm-where')).not.toBeInTheDocument()
   })
 
+  it('shows the engine alone under a quiet alternator that is part of it', () => {
+    renderCard({
+      ...base,
+      rule_id: 'quiet:alt:alternator',
+      label: 'Port alternator Silent',
+      message: 'Port alternator has stopped sending.',
+      item_id: 'alt',
+      item_name: 'Port alternator',
+      part_of: 'e',
+      part_of_name: 'Port engine',
+    })
+    expect(screen.getByTestId('alarm-where').textContent).toBe('Port engine')
+  })
+
+  it('offers Ignore for the silent device on a quiet item alarm, and shows its message once', () => {
+    renderCard({
+      ...base,
+      rule_id: 'quiet:t:tank',
+      label: 'Diesel tank Silent',
+      path: 'helmcentral.anomaly.items.t.tank.quiet',
+      op: 'above',
+      value: 1,
+      clear_value: 0.5,
+      unit: undefined,
+      message: 'Diesel tank has stopped sending.',
+      evidence: 'Diesel tank has stopped sending.',
+      live_sensors: [{ identifier: 'n2k.tank.1', name: 'Fuel sender', label: 'Fuel sender', text: 'Fuel sender has stopped sending' }],
+    })
+    expect(screen.getByRole('button', { name: 'Ignore Fuel sender' })).toBeInTheDocument()
+    expect(screen.getAllByText('Diesel tank has stopped sending.')).toHaveLength(1)
+  })
+
   it('leaves the item out when the title already starts with its name', () => {
     renderCard({ ...base, label: 'Port starter battery Low', item_id: 'b', item_name: 'Port starter battery', part_of: 'e', part_of_name: 'Port engine' })
     expect(screen.getByTestId('alarm-where').textContent).toBe('Port engine')

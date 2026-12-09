@@ -511,7 +511,9 @@ sensor means no tile line and no alarm, because not every tank has one.
   whatever `decideHotWater` returns, including when the relay is unreadable.
   It waits the usual 30 seconds. `decideHotWater`, Want and the writes don't see
   the sensor, so a quiet one changes nothing the heater does. Taking the sensor
-  off the item clears the alarm.
+  off the item clears the alarm. PR 7a moved this alarm to the general quiet-source
+  rule and removed the controller's own: the sensor is one of the item's sources,
+  so it is watched like any other.
 - **The setup view.** `heater_temperature_source` is on the answer only. The
   setup request has no such field and decodes with `DisallowUnknownFields`, so
   the form shows the sensor as a read-only line and never sends it. The sensor
@@ -603,8 +605,8 @@ the index rows.
   anomaly rules and the zone rules of an item's gauge (`zoneDerivedAlarmRules`
   sets their `ItemID`). A band on a tile with no item, a hot water problem, a
   bus notification and the collision, anchor and forecast alarms carry none.
-  The hot water alarms get an item in PR 7, with the quiet-source alarm; the
-  rest in PR 8.
+  The hot water alarms got an item in PR 7a, with the quiet-source alarm; the
+  rest follow in PR 8.
 - **Cache.** Every equipment write already drops the cached refs, so a change to
   `part_of` alone and a delete that unlinks parts show on the next list. Tests
   hold that.
@@ -613,3 +615,73 @@ the index rows.
   line without an item. When the title already starts with the item's name
   (compared case-insensitively on the trimmed name), the line drops the item so
   it doesn't repeat the title: it gives the larger item alone, or nothing.
+
+## Built in PR 7a
+
+A source on any item that stops sending raises an alarm on that item. The
+operator asked why the heater's sensor was watched differently from a tank
+sender, and from this PR it isn't: every held source is judged the same way.
+Only where the alarm shows changes. When a device counts as silent is still the
+device-level check (`silentSources`): its key-off window, shore power, ignored
+devices and plugins are untouched.
+
+- **The verdict.** `judgeQuietItems` is pure. It takes the equipment refs, the
+  silent devices the check reports, and the devices that published under each
+  item source, and gives one verdict per item and held source group. A source is
+  quiet when any of its devices is silent, and partial when others under it still
+  send. "Still sends" means the device sent within its own quiet threshold, so a
+  device that is only unwatched, ignored or excused doesn't make a dead source
+  look partly alive. A source nobody has published gives no value, the Vessel and an item with
+  no source are never judged, and a stream older than 10 seconds gives no values,
+  as the silent-source check itself does.
+- **The devices.** `itemSourceDevices` walks the snapshot under the item's source
+  path and returns the distinct leaf `$source` ids. It leaves out server plugins
+  (a bare id with no bus type) and Helmcentral's own labels (ADR 0292). A device
+  under two items raises both.
+- **The rule.** `quietItemDerivedAlarmRules` makes one rule per item and held
+  group, id `quiet:<item>:<group>`, with `ItemID` set, on the derived path
+  `helmcentral.anomaly.items.<item>.<group>.quiet`, above 0.5, 60 second dwell,
+  warn. It is memoised on the refs, as the tank rules are on the items, and
+  `derivedAlarmRules` appends it. Clearing a source drops its rule, and the
+  engine drops a live alarm whose rule has gone, as it does for a tank.
+- **A failed read holds the rules.** When the equipment can't be read,
+  `quietItemDerivedAlarmRules` and `tankDerivedAlarmRules` return the last good
+  rules, and none if there never were any. Returning none made the engine drop
+  every live status without a cleared event and raise it again, unacknowledged,
+  once the read recovered.
+- **The words.** "<Item> Silent" for the item's own source, "<Item> <Noun>
+  Silent" for an extra one ("Hot water heater Temperature Sensor Silent",
+  "Generator AC Meter Silent"). The detector writes the card body as the
+  path's evidence: "<Item> has stopped sending.", "<Item>'s temperature sensor
+  has stopped sending." or, when other readings still arrive, "Some of <Item>'s
+  readings have stopped." The engine takes it as the message at raise, and on every live tick it
+  follows the evidence, emitting a changed event when a source goes from partly
+  to wholly silent, as hot water does for "same alarm, new words". The card shows
+  it in place of "Now 1. Clears below 0.5", as it does for a tank.
+- **Ignore stays.** The detector writes the silent devices' sensor entries on
+  the item's path, the alarm carries them as `sensors` and `live_sensors`, and
+  the card offers Ignore for each, as the shared card did. An item whose source
+  has no recognised group has no rule and no value.
+- **The shared card.** `computeAnomalyReading` reads the refs once. It writes
+  the quiet values, then builds "Instruments Silent" from the silent devices
+  minus every device under any item source, whatever that item's verdict. A
+  device that publishes both item and Vessel paths is reported on the item
+  alone, and the count equals the card's entries. If the refs can't be read, the
+  detector logs once, judges no item, and leaves every device on the shared card,
+  so nothing goes unreported.
+- **Built in, hidden, read-only.** A `quiet:` rule is a built-in check, so it has
+  no chart and no review. The drawer's rules list and Mate's `list_alarm_rules`
+  leave it out. REST and Mate refuse an edit with "comes from the item's
+  sources". It still raises and shows as an active alarm, and `get_alarm_context`
+  still finds it, with a built-in check note instead of the internal rule, and
+  its investigate target is the item's source path.
+- **Hot water.** The `hot-water-temperature` problem is gone. The temperature
+  reading stays for the tile, a dash when the sensor has nothing to say. The
+  wiring gains `HeaterID`, and every hot water alarm carries it as its item, a
+  charger or solar problem included. With no heater set up there is no item.
+- **A sensor that sends nothing.** A sensor that is connected but sends null, or
+  one that never published, raises nothing: the check judges devices, so every
+  sensor is handled the same way, a tank sender included. A "staged null" alarm
+  is out of scope for PR 7.
+- **Not built.** Folding a gateway's items
+  into one card, which waits to see whether the cards prove noisy.
