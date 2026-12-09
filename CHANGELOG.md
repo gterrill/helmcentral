@@ -51,6 +51,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **An alarm says which item it is on.** Under the alarm's title, the card
+  names the equipment item the alarm is about and the larger item that item is
+  part of, such as "Port starter battery · Port engine". If the title already
+  starts with the item's name, as in "Fuel starboard Low", the line gives only
+  the larger item, or nothing when there isn't one. This covers alarms you set
+  on an item or on a role such as the house bank, tank alarms, engine anomaly
+  alarms and the bands of an item's gauge. Hot water, anchor, collision and
+  forecast alarms, a band set on a tile with no item, and messages from other
+  instruments on the network show no line yet.
 - **Say what an item is part of.** An equipment item now has a **Part of**
   choice in the Organisation section, so you can say that a starter battery sits
   inside its engine. The larger item lists its parts, each one a link to its

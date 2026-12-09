@@ -265,7 +265,7 @@ func resolveAlarmRulePathsWith(rules []alarmRule, refs []equipmentRef, loadRoles
 	rolesLoaded, rolesOK := false, false
 	out := make([]alarmRule, len(rules))
 	for i, r := range rules {
-		r.Path, r.ItemName = "", ""
+		r.Path, r.ItemName, r.resolvedItemID = "", "", ""
 		switch r.target() {
 		case alarmTargetVessel:
 			r.Path = r.Reading
@@ -289,6 +289,7 @@ func resolveAlarmRulePathsWith(rules []alarmRule, refs []equipmentRef, loadRoles
 				r.ItemName = ref.Name
 				if ref.Group == spec.group {
 					r.Path = alarmReadingPath(ref.Source, r.Reading)
+					r.resolvedItemID = ref.ID
 				}
 			}
 		}
@@ -493,4 +494,17 @@ func lookupEquipmentRefQ(q sqlQueryer, id string) (equipmentRef, bool) {
 		}
 	}
 	return equipmentRef{}, false
+}
+
+// heldBy is the equipment item the rule is on: its own item, or the item its
+// role names now. "" for a Vessel rule and for a rule with no item, so an alarm
+// is never given an item by guessing from its path.
+func (r alarmRule) heldBy() string {
+	switch r.target() {
+	case alarmTargetItem:
+		return r.ItemID
+	case alarmTargetRole:
+		return r.resolvedItemID
+	}
+	return ""
 }

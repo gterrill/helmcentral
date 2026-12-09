@@ -575,3 +575,41 @@ so a "where" line can name both.
   carries `parts`, filled only for the whole-item question, so a delete names
   them and a source change doesn't.
 - **Not shown.** Part of is not in the index rows or in notification text.
+
+## Built in PR 6b
+
+An active alarm now carries its item and the item above it, and the alarm card
+shows them as one "where" line. Nothing else shows it: not the item page, the
+engine cluster chip, notification, email or push text, Mate's alarm context or
+the index rows.
+
+- **The engine sets the item.** `alarmStatus` gains `item_id`, and `evaluate`
+  takes it from `alarmRule.heldBy()`: the rule's own item, or for a role rule the
+  item the role names. `resolveAlarmRulePathsWith` records that item in an
+  unserialised `resolvedItemID`, so the stored rule stays a role rule. A Vessel
+  rule and a rule with no item give an empty id. Nothing guesses an item from a
+  path prefix, so a Vessel rule on a path under an item's source stays without
+  an item.
+- **The names come at list time.** `activeAlarms` calls `withAlarmItems` after
+  the reviews. It fills `item_name`, then `part_of` and `part_of_name` from the
+  item's own parent, one level only and never the grandparent. The Vessel is a
+  valid parent and reads under its own name. The refs come from the cached
+  `equipmentRefs`, which now read `part_of`.
+- **Failure shows nothing, loudly.** If the items can't be read, the alarm still
+  lists with empty item fields and the failure is logged once. An alarm whose
+  item is no longer in the store loses its `item_id` too, so the card never names
+  an item that isn't there.
+- **Which alarms carry an item.** Stored item and role rules, tank alarms, engine
+  anomaly rules and the zone rules of an item's gauge (`zoneDerivedAlarmRules`
+  sets their `ItemID`). A band on a tile with no item, a hot water problem, a
+  bus notification and the collision, anchor and forecast alarms carry none.
+  The hot water alarms get an item in PR 7, with the quiet-source alarm; the
+  rest in PR 8.
+- **Cache.** Every equipment write already drops the cached refs, so a change to
+  `part_of` alone and a delete that unlinks parts show on the next list. Tests
+  hold that.
+- **The card.** One `text-xs text-muted-foreground` line under the title, "Item
+  · Larger item" with a middle dot, the item alone when it has no parent, and no
+  line without an item. When the title already starts with the item's name
+  (compared case-insensitively on the trimmed name), the line drops the item so
+  it doesn't repeat the title: it gives the larger item alone, or nothing.

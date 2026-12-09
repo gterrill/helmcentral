@@ -47,6 +47,20 @@ function formatTime(value: string | undefined, timeZone: string | undefined): st
 // The dwell field is stored in seconds but read on a phone screen, so it
 // gets the coarsest unit that keeps it a whole number: seconds under a
 // minute, minutes under an hour, hours beyond that.
+/**
+ * The card's "where" line (ADR 0314): the item the alarm is on and the larger
+ * item it is part of. When the title already starts with the item's name the
+ * item is left out, so the line is the parent alone or nothing.
+ */
+function whereLine(alarm: ActiveAlarm): string {
+  const item = alarm.item_name?.trim() ?? ''
+  if (item === '') return ''
+  const parent = alarm.part_of_name?.trim() ?? ''
+  const titled = alarm.label.trim().toLowerCase().startsWith(item.toLowerCase())
+  if (titled) return parent
+  return parent ? `${item} · ${parent}` : item
+}
+
 function formatDwell(seconds: number): string {
   if (seconds < 60) return `${seconds}s`
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`
@@ -261,6 +275,11 @@ export const AlarmsDrawer = memo(function AlarmsDrawer({
                       <p className={`wrap-break-word font-display text-lg leading-none sm:truncate ${severityClass(alarm.state)}`}>
                         {alarm.label}
                       </p>
+                      {whereLine(alarm) && (
+                        <p data-testid="alarm-where" className="mt-1 text-xs text-muted-foreground">
+                          {whereLine(alarm)}
+                        </p>
+                      )}
                       {sensorLines.length > 0 && (
                         <div className="mt-1.5 flex flex-col gap-0.5 text-sm text-foreground/90">
                           {sensorLines.map((line) => (

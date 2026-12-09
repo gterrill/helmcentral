@@ -231,6 +231,7 @@ func activeAlarms() []alarmStatus {
 	combined = append(combined, signalKCollisionNotifications(globalSignalKSnapshot, time.Now().UTC())...)
 	combined = withLiveSensorEvidence(combined, time.Now().UTC())
 	combined = withAlarmReviews(combined)
+	combined = withLiveAlarmItems(combined)
 
 	sort.Slice(combined, func(i, j int) bool {
 		if alarmStateRank[combined[i].State] != alarmStateRank[combined[j].State] {
@@ -651,4 +652,53 @@ func liveAlarmPaths() map[string]bool {
 		paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
 	}
 	return paths
+}
+
+// withAlarmItems fills in what each alarm's item is called and the one larger
+// item it is part of (ADR 0314), so the card can say where the alarm is. One
+// level only: the parent's own parent is never named. The Vessel is a valid
+// parent. An alarm whose item is not among refs loses its item id, so the
+// card never names an item the store does not hold.
+func withAlarmItems(alarms []alarmStatus, refs []equipmentRef) []alarmStatus {
+	byID := make(map[string]equipmentRef, len(refs))
+	for _, ref := range refs {
+		byID[ref.ID] = ref
+	}
+	for i := range alarms {
+		if alarms[i].ItemID == "" {
+			continue
+		}
+		item, ok := byID[alarms[i].ItemID]
+		if !ok {
+			alarms[i].ItemID = ""
+			continue
+		}
+		alarms[i].ItemName = item.Name
+		if parent, ok := byID[item.PartOf]; ok && item.PartOf != "" {
+			alarms[i].PartOf, alarms[i].PartOfName = parent.ID, parent.Name
+		}
+	}
+	return alarms
+}
+
+// withLiveAlarmItems is withAlarmItems on the items as they stand now. An
+// unreadable store is logged once and the alarms list with no item fields:
+// the alarm itself is never held back for want of a name.
+func withLiveAlarmItems(alarms []alarmStatus) []alarmStatus {
+	hasItem := false
+	for _, a := range alarms {
+		if a.ItemID != "" {
+			hasItem = true
+			break
+		}
+	}
+	if !hasItem {
+		return alarms
+	}
+	refs, err := listEquipmentRefs()
+	noteVesselRead("alarm items", err, "alarm items: could not read the equipment items, alarms show no item: %v")
+	if err != nil {
+		refs = nil
+	}
+	return withAlarmItems(alarms, refs)
 }
