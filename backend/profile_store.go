@@ -56,6 +56,14 @@ func createProfileSchema(db *sql.DB) error {
 	)`); err != nil {
 		return fmt.Errorf("create equipment_profiles table: %w", err)
 	}
+	// One row per one-time change made to the stored profiles at start-up, so a
+	// change the operator later undoes is not made again.
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS equipment_profile_updates (
+		name       TEXT PRIMARY KEY,
+		applied_at INTEGER NOT NULL
+	)`); err != nil {
+		return fmt.Errorf("create equipment_profile_updates table: %w", err)
+	}
 	return nil
 }
 

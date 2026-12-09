@@ -76,6 +76,17 @@ pressure and so on) is treated the same way: it sees no value, and a stale-data
 rule doesn't fire for it. If the engine's whole connection has gone quiet
 instead, the rule sees the readings go stale as usual.
 
+## Rules on a part that runs with its item
+
+A rule on a reading of a part that runs with its item, such as an alternator
+that's part of an engine, reads as off while that item is off. It doesn't fire on
+a threshold or on stale data, as a rule on a switched-off engine doesn't. The
+moment the item runs, or when Helmcentral can't tell whether it runs, the rule
+reads as usual. Gauges and tiles aren't changed: they still mark the part's
+reading as stale while its item is off. A part whose profile doesn't say it runs
+with its item, such as a starter battery, is never read as off. See
+[Equipment profiles](equipment-profiles.md).
+
 ## Heavy-weather rule set
 
 From *Surviving the Storm*. Both arrive switched off. See

@@ -1167,3 +1167,44 @@ func TestFuelFiguresBlankWhenEveryEngineIsQuietOnAnEngineOnlyConnection(t *testi
 	markSourceSeen(snapshot, "GX.40", now.Add(-5*time.Second))
 	assertFuelFiguresAbsentWithStaleAge(t, now, snapshot)
 }
+
+// --- PR 7b: a rule on a part that runs with its item ---
+
+func TestEngineAwareAlarmReaderReadsAPartOffWhileItsItemIsOff(t *testing.T) {
+	withRunsWithProfiles(t, "generic.alternator")
+	starter := equipmentRef{ID: "bat", Name: "Starter battery", Source: "electrical.batteries.5", Group: sourceBattery, ProfileID: "generic.battery", PartOf: "eng"}
+	withQuietRefs(t, []equipmentRef{rwAnomalyEngine, rwAnomalyAlt, starter}, nil)
+
+	const altPath = "electrical.alternator.0.current"
+	const batPath = "electrical.batteries.5.voltage"
+	published := func(path string) alarmSample {
+		return alarmSample{Value: 5, Present: true, LastSeen: anomalyDetectorTestNow}
+	}
+
+	cases := []struct {
+		name      string
+		engineEnd time.Duration // how long ago the engine last reported
+		witness   bool
+		wantOff   bool
+	}{
+		{"engine off", 10 * time.Minute, true, true},
+		{"engine running", time.Second, true, false},
+		{"engine lost behind a dead gateway", 3 * time.Hour, false, false},
+	}
+	for _, c := range cases {
+		snapshot := newAnomalyTestSnapshot()
+		now := anomalyDetectorTestNow
+		feedQuietSource(snapshot, "can0.eng", "propulsion.0.revolutions", now.Add(-c.engineEnd))
+		feedQuietSource(snapshot, "can0.alt", altPath, now.Add(-c.engineEnd))
+		if c.witness {
+			feedQuietSource(snapshot, "can0.tank", "tanks.fuel.0.currentLevel", now)
+		}
+		read := engineAwareAlarmReader(snapshot, published, now)
+		if got := read(altPath); got.EngineOff != c.wantOff {
+			t.Errorf("%s: alternator EngineOff %v, want %v", c.name, got.EngineOff, c.wantOff)
+		}
+		if got := read(batPath); got.EngineOff {
+			t.Errorf("%s: a part whose profile does not run with its item is unaffected", c.name)
+		}
+	}
+}

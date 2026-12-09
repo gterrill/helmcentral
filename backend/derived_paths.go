@@ -116,11 +116,32 @@ const (
 // read the way the Engine Cluster tile shows them (EngineOff), and a rule
 // bound to one agrees with the tile. Engine states are worked out at most
 // once, on the first propulsion path asked for.
+//
+// A part that runs with its item (ADR 0314, PR 7b: an alternator beside its
+// engine) reads the same way while that item is off, so the operator's own
+// threshold and stale rules on its readings do not fire. Only the rules agree:
+// gauge values know propulsion.<id> alone, so a tile still marks the part's
+// reading stale while its item is off (PR 8 moves gauges to item + reading). Worked out once, on
+// the first path outside propulsion; not when the item runs or its running
+// can't be read.
 func engineAwareAlarmReader(snapshot *signalKSnapshot, published alarmReader, now time.Time) alarmReader {
 	engineStateOf := memoEngineStates(snapshot, now)
+	var partsOff map[string]bool
+	partsOffDone := false
 	return func(path string) alarmSample {
-		if id := propulsionEngineID(path); id != "" && engineStateOf()[id].State == engineStateOff {
-			return alarmSample{EngineOff: true}
+		if id := propulsionEngineID(path); id != "" {
+			if engineStateOf()[id].State == engineStateOff {
+				return alarmSample{EngineOff: true}
+			}
+			return published(path)
+		}
+		if source, ok := sourceOfPath(path); ok {
+			if !partsOffDone {
+				partsOff, partsOffDone = partsOffFor(snapshot, now), true
+			}
+			if partsOff[source] {
+				return alarmSample{EngineOff: true}
+			}
 		}
 		return published(path)
 	}

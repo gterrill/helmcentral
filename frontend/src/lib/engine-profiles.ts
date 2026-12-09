@@ -63,6 +63,9 @@ export interface EngineProfile {
   rating_hp?: number
   source?: string
   notes?: string
+  // True when an item on this profile reports only while the larger item it is
+  // part of runs. Absent reads as false.
+  runs_with_item?: boolean
   // Absent for a battery profile (kind: 'battery'), which carries no gauges
   // at all: a battery profile is for the house bank, never for a dashboard tile.
   gauges?: EngineProfileGauge[]

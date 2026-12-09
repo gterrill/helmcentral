@@ -70,6 +70,25 @@ a few readings doesn't count as still sending.
   or that you've told Helmcentral to ignore, raises nothing. An engine's own
   source going quiet raises its alarm when its connection has been lost, and
   nothing when the engines were simply switched off.
+- **A part that runs with its item:** Some parts only report while the item
+  they're part of is running. An alternator is the usual one, and a watermaker
+  that runs only with the generator is another. When a part's profile says so,
+  Helmcentral judges it by whether its item is running, and not by the 60 second
+  window above. While the item is off, the part raises nothing. While it runs,
+  the part goes on alarm about three minutes after its last reading, which is
+  120 seconds of silence and then the usual 60 second wait. It counts from when
+  the item started if that's later, so a part that has been silent for hours
+  isn't raised for the time the engine was off. The card says
+  "Port alternator has stopped sending while Port engine is running". If
+  Helmcentral can't tell whether the item is running, such as an engine whose
+  whole connection has gone quiet, the part is watched like any other. A
+  generator counts as running when it says it's running, warming up or cooling
+  down, or when its AC meter shows power above zero. It counts as off only when
+  it says stopped and its AC meter reads no power, so a generator you started at
+  its own panel isn't taken for off. A reading that's more than two minutes old
+  doesn't count, and nothing is judged while the instrument feed is down. See
+  [Equipment profiles](../reference/equipment-profiles.md)
+  for how to set it.
 - **One alarm per item:** When a gateway that serves several items dies, each
   item has its own alarm. A device that sends readings for two items puts both
   on alarm.
