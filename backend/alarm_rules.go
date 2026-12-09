@@ -81,6 +81,10 @@ type alarmRule struct {
 	ItemName string `json:"item_name,omitempty"`
 	Label    string `json:"label"`
 
+	// resolvedItemID is the item a role rule follows now, set when the rules are
+	// resolved (resolveAlarmRulePaths). It is never stored or sent.
+	resolvedItemID string
+
 	Op    string  `json:"op"`
 	Value float64 `json:"value"`
 

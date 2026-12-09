@@ -16,6 +16,19 @@ it already had. When one of your own rules fires, it goes back onto that same
 network in the same terms. That way, an alarm buzzer or chartplotter that's
 already wired to it can react too.
 
+When an alarm is about a piece of equipment, the card says which one in a quiet
+line under the title. If you've said that the item is part of a larger one, the
+line names both, such as "Port starter battery · Port engine". It goes one
+level up only, so a battery inside an engine inside the engine room still reads
+"Port starter battery · Port engine". If the title already starts with the
+item's name, as in "Fuel starboard Low", the line leaves the item out and gives
+only the larger item, or nothing when there isn't one.
+
+Alarms you set on an item or on a role such as the house bank, tank alarms,
+engine anomaly alarms and the bands of an item's gauge show the line. Hot water,
+anchor, collision and forecast alarms don't yet, nor does a band set on a tile
+with no item, nor a message from another instrument on the network.
+
 ## Three decisions worth spelling out
 
 **Dwell and hysteresis are mandatory.** A rule must hold for its dwell before

@@ -115,6 +115,16 @@ export interface ActiveAlarm {
 
   /** Mate's review of this raise, when the rule asks for one. */
   mate_review?: AlarmMateReview
+
+  /**
+   * The equipment item the alarm is on and the one larger item that item is
+   * part of, set by the server and absent when the alarm has no item. The card
+   * shows them as one "where" line (ADR 0314).
+   */
+  item_id?: string
+  item_name?: string
+  part_of?: string
+  part_of_name?: string
 }
 
 /** What the card shows of Mate's review of an alarm. `conversation_id` is the Mate conversation that holds it. */

@@ -97,6 +97,16 @@ type alarmStatus struct {
 	Value   float64    `json:"value"`
 	Message string     `json:"message"`
 
+	// ItemID is the equipment item the alarm is on, when the rule behind it
+	// names one (an item rule, or a role rule resolved to the item the role
+	// names). ItemName, PartOf and PartOfName are filled by activeAlarms
+	// (withAlarmItems): the item's name, the one larger item it is part of and
+	// that item's name. Empty when the alarm has no item (ADR 0314).
+	ItemID     string `json:"item_id,omitempty"`
+	ItemName   string `json:"item_name,omitempty"`
+	PartOf     string `json:"part_of,omitempty"`
+	PartOfName string `json:"part_of_name,omitempty"`
+
 	// Ignorable is set on a network alarm the operator may stop showing. It
 	// is false for safety alarms and for anything in the emergency state, so
 	// the alarm card offers the action from this alone.
@@ -300,6 +310,7 @@ func (e *alarmEngine) evaluate(rules []alarmRule, read alarmReader, now time.Tim
 			status.Label = status.title
 		}
 		status.Path = rule.Path
+		status.ItemID = rule.heldBy()
 		status.Op = rule.Op
 		status.Unit = e.unitForPath(rule.Path)
 		if rule.Op == alarmOpStale {

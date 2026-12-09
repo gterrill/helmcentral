@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"regexp"
 	"strings"
@@ -31,6 +32,8 @@ type equipmentRef struct {
 	Source    string
 	Group     sourceGroup
 	ProfileID string
+	// PartOf is the id of the one larger item this sits inside, "" for none.
+	PartOf string
 	// Extras are the sources the item holds beside its own, by group (an AC meter,
 	// a temperature sensor): see extraSourceGroups (ADR 0314).
 	Extras map[string]string
@@ -107,7 +110,7 @@ func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 // equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
 // store lock for, such as a transaction.
 func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
-	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.profile_id FROM equipment e`)
+	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.profile_id, e.part_of FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}
@@ -120,11 +123,13 @@ func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
 		for i := range extras {
 			dest = append(dest, &extras[i])
 		}
-		dest = append(dest, &ref.ProfileID)
+		var partOf sql.NullString
+		dest = append(dest, &ref.ProfileID, &partOf)
 		if err := rows.Scan(dest...); err != nil {
 			return nil, fmt.Errorf("list equipment refs: %w", err)
 		}
 		ref.Name = strings.TrimSpace(ref.Name)
+		ref.PartOf = strings.TrimSpace(partOf.String)
 		ref.Source = strings.TrimSpace(ref.Source)
 		if group, _, ok := parseSource(ref.Source); ok {
 			ref.Group = group
