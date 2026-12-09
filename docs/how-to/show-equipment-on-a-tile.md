@@ -64,6 +64,30 @@ For the second engine, duplicate the tile, choose the other engine and press
    **Reading** each shows.
 4. Choose **Save**.
 
+## Read one of an item's other sources
+
+Some items hold more than one source. A generator, for example, can have an AC
+meter beside its own source, and a hot water heater can have a temperature
+sensor. A gauge or a lamp on that item can read any of them.
+
+1. Open the tile's settings, in a gauge group, an engine cluster slot or a lamp
+   strip.
+2. Open the **Reading** list. Besides the item's own readings, it has a heading
+   for each other source the item holds, named for what it is, such as **AC
+   meter**. Under it are the readings the boat is reporting from that source.
+3. Choose one, for example the AC meter's real power on a generator's gauge.
+4. Choose **Save**.
+
+The tile remembers which source you chose. If you later take that source off the
+item, the gauge or lamp reads nothing and shows a dash. It never switches to the
+item's own source instead.
+
+A reading on another source has no profile gauge, so its quantity, unit and scale
+are the ones you set on the slot. When you move a slot to a reading on another
+source, or back, its old limits and scale are cleared so they can't carry over in
+the wrong unit. Any limits you add to it belong to that tile
+alone, and they show in the item's list of what depends on that source.
+
 ## Change a limit from a tile
 
 Each gauge with a scale lists its zones. When you edit one, the form shows

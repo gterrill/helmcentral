@@ -260,4 +260,19 @@ describe('LampStripConfigDialog', () => {
     expect(reading.tagName).toBe('SELECT')
     expect(Array.from(reading.querySelectorAll('option')).map((o) => o.value)).toEqual(['', 'coolantTemperature', 'revolutions'])
   })
+  test('a lamp for a generator can read its AC meter, and saving stores the source group beside the heading', () => {
+    items = [{ id: 'gen', name: 'Gen', sources: { generator: 'electrical.generator.0', ac: 'electrical.ac.0' }, profile_id: '' }]
+    mockedUseSignalKPaths.mockReturnValue({
+      paths: [{ path: 'electrical.generator.0.state', value: 1 }, { path: 'electrical.ac.0.phase.A.realPower', value: 1 }],
+      loading: false,
+      error: null,
+    })
+    const onSave = vi.fn()
+    render(<LampStripConfigDialog widget={{ id: 'lamps:m1x8abcd', lamps: { title: 'S', lamps: [{ path: '', equipmentId: 'gen', suffix: 'state', label: 'Gen', group: 'Power' }], showCheck: true } }} onCancel={vi.fn()} onSave={onSave} />)
+    const reading = screen.getByLabelText('Reading') as HTMLSelectElement
+    expect(Array.from(reading.querySelectorAll('optgroup[label="AC meter"] option')).map((o) => (o as HTMLOptionElement).value)).toEqual(['ac|phase.A.realPower'])
+    fireEvent.change(reading, { target: { value: 'ac|phase.A.realPower' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave.mock.calls[0][0].lamps[0]).toMatchObject({ suffix: 'phase.A.realPower', sourceGroup: 'ac', group: 'Power' })
+  })
 })

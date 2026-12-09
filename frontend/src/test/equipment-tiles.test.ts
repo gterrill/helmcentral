@@ -173,6 +173,53 @@ describe('resolveLamps', () => {
   })
 })
 
+describe('a slot or lamp that names a source group', () => {
+  const gen = item({ id: 'gen', name: 'Genset', sources: { generator: 'electrical.generator.0', ac: 'electrical.ac.0' }, profile_id: 'yanmar-4jh' })
+  const oilOnAc = slot('oilPressure', { sourceGroup: 'ac', min: 0, max: 100 })
+
+  it('reads that source, and the own source without one', () => {
+    const r = resolveGaugeGroup({ equipmentKind: 'generator', equipmentId: 'gen', title: '', gauges: [oilOnAc, slot('oilPressure')] }, ctx([gen]))
+    if (!r.ok) throw new Error('expected resolved')
+    expect(r.config.gauges.map((g) => g.path)).toEqual(['electrical.ac.0.oilPressure', 'electrical.generator.0.oilPressure'])
+  })
+  it('takes no profile zones on another source, and keeps the slot\'s own', () => {
+    const held = [{ from: 0, to: 10, state: 'alarm' as const }]
+    const r = resolveGaugeGroup({ equipmentKind: 'generator', equipmentId: 'gen', title: '', gauges: [{ ...oilOnAc, zones: held }, slot('oilPressure')] }, ctx([gen]))
+    if (!r.ok) throw new Error('expected resolved')
+    expect(r.config.gauges[0].zones).toEqual(held)
+    expect(r.config.gauges[1].zones).toHaveLength(2)
+  })
+  it('gives a group the item does not hold no path, never the own source', () => {
+    const r = resolveGaugeGroup({ equipmentKind: 'generator', equipmentId: 'gen', title: '', gauges: [slot('state', { sourceGroup: 'temperature' })] }, ctx([gen]))
+    if (!r.ok) throw new Error('expected resolved')
+    expect(r.config.gauges[0].path).toBe('')
+  })
+  it('does the same for a lamp, and leaves its heading alone', () => {
+    const strip: LampStripWidgetConfig = { title: 'Gen', lamps: [
+      { path: '', equipmentId: 'gen', suffix: 'phase.A.realPower', sourceGroup: 'ac', label: 'AC', group: 'Generator' },
+      { path: '', equipmentId: 'gen', suffix: 'state', sourceGroup: 'temperature', label: 'T' },
+    ] }
+    const r = resolveLamps(strip, ctx([gen]))
+    expect(r.lamps.map((l) => l.path)).toEqual(['electrical.ac.0.phase.A.realPower', ''])
+    expect(r.lamps[0].group).toBe('Generator')
+  })
+  it('treats a group naming the item\'s own group as no group', () => {
+    const r = resolveGaugeGroup({ equipmentKind: 'generator', equipmentId: 'gen', title: '', gauges: [slot('oilPressure', { sourceGroup: 'generator', min: 0, max: 100 })] }, ctx([gen]))
+    if (!r.ok) throw new Error('expected resolved')
+    expect(r.config.gauges[0].path).toBe('electrical.generator.0.oilPressure')
+    expect(r.config.gauges[0].zones).toHaveLength(2)
+    const l = resolveLamps({ title: 'G', lamps: [{ path: '', equipmentId: 'gen', suffix: 'state', sourceGroup: 'generator', label: 'G' }] }, ctx([gen]))
+    expect(l.lamps[0].path).toBe('electrical.generator.0.state')
+  })
+  it('keeps a slot on another source out of the profile zone plan', () => {
+    const held = [{ from: 0, to: 10, state: 'alarm' as const }]
+    const plan = planTileZones(yanmar, [{ ...oilOnAc, quantity: 'pressure', unit: 'psi', zones: held }])
+    expect(plan.moves).toEqual([])
+    expect(plan.conflicts).toEqual([])
+    expect(plan.stays).toHaveLength(1)
+  })
+})
+
 describe('profile zone editing', () => {
   it('stores a band the way a profile holds it, and refuses a mid-scale band', () => {
     expect(bandsToProfileZones([

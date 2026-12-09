@@ -30,7 +30,7 @@ func TestFreshStoreSeedsTheVesselRowOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a fresh store must hold the Vessel: %v", err)
 	}
-	if got.Name != "Vessel" || got.ProfileID != "generic.vessel" || tileSource(got) != "" || got.System != "other" || got.Status != "deployed" {
+	if got.Name != "Vessel" || got.ProfileID != "generic.vessel" || ownSource(got) != "" || got.System != "other" || got.Status != "deployed" {
 		t.Fatalf("seeded row: %+v", got)
 	}
 	// A rename survives a reopen, and the row is not duplicated.
@@ -133,8 +133,8 @@ func TestTheVesselOwnsNoSource(t *testing.T) {
 	if _, err := ds.UpdateEquipmentTakingSource(other.ID, other, alarmVesselItemID, "move"); err == nil {
 		t.Error("the Vessel must not give a source")
 	}
-	if got, _ := ds.GetEquipment(tank.ID); tileSource(got) != "tanks.fuel.2" {
-		t.Errorf("the tank keeps its source, got %q", tileSource(got))
+	if got, _ := ds.GetEquipment(tank.ID); ownSource(got) != "tanks.fuel.2" {
+		t.Errorf("the tank keeps its source, got %q", ownSource(got))
 	}
 }
 

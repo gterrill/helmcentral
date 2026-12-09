@@ -63,7 +63,7 @@ func TestEquipmentSourceIsStoredDerivedAndUnique(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
-	if tileSource(engine) != "propulsion.port" || engine.HourMeterSource != "propulsion.port.runTime" || engine.Category != "mechanical" {
+	if ownSource(engine) != "propulsion.port" || engine.HourMeterSource != "propulsion.port.runTime" || engine.Category != "mechanical" {
 		t.Fatalf("an engine item: %+v", engine)
 	}
 
@@ -190,15 +190,15 @@ func TestTakingASourceFromAnotherItemSwapsWhenTheKindsMatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("swap: %v", err)
 	}
-	if tileSource(updated) != "tanks.fuel.5" {
+	if ownSource(updated) != "tanks.fuel.5" {
 		t.Fatalf("a: %+v", updated)
 	}
 	got, err := store.GetEquipment(b.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tileSource(got) != "tanks.fuel.2" {
-		t.Fatalf("b should hold a's old source, got %q", tileSource(got))
+	if ownSource(got) != "tanks.fuel.2" {
+		t.Fatalf("b should hold a's old source, got %q", ownSource(got))
 	}
 }
 
@@ -213,8 +213,8 @@ func TestTakingASourceMovesItWhenTheTakerHasNoSource(t *testing.T) {
 		t.Fatalf("move: %v", err)
 	}
 	got, _ := store.GetEquipment(b.ID)
-	if tileSource(got) != "" {
-		t.Fatalf("b should have none, got %q", tileSource(got))
+	if ownSource(got) != "" {
+		t.Fatalf("b should have none, got %q", ownSource(got))
 	}
 }
 
@@ -227,8 +227,8 @@ func TestTakingASourceMovesItWhenTheOldSourceIsADifferentKind(t *testing.T) {
 		t.Fatalf("take: %v", err)
 	}
 	got, _ := store.GetEquipment(tank.ID)
-	if tileSource(got) != "" {
-		t.Fatalf("an engine source must not land on a tank, got %q", tileSource(got))
+	if ownSource(got) != "" {
+		t.Fatalf("an engine source must not land on a tank, got %q", ownSource(got))
 	}
 }
 
@@ -244,8 +244,8 @@ func TestTakingASourceRefusesAStaleOwner(t *testing.T) {
 		t.Fatalf("expected the source-moved error, got %v", err)
 	}
 	got, _ := store.GetEquipment(a.ID)
-	if tileSource(got) != "tanks.fuel.2" {
-		t.Fatalf("nothing should have changed, a has %q", tileSource(got))
+	if ownSource(got) != "tanks.fuel.2" {
+		t.Fatalf("nothing should have changed, a has %q", ownSource(got))
 	}
 }
 
@@ -329,7 +329,7 @@ func TestAMoveClearsTheOwnersFigures(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := store.GetEquipment(b.ID)
-	if tileSource(got) != "" || got.TankWarnPercent != 0 || got.TankAlarmsOff {
+	if ownSource(got) != "" || got.TankWarnPercent != 0 || got.TankAlarmsOff {
 		t.Fatalf("owner after a move: %+v", got)
 	}
 }
@@ -343,8 +343,8 @@ func TestATakeWhoseModeDiffersFromTheServersIsRefused(t *testing.T) {
 		t.Fatalf("expected the source-changed error, got %v", err)
 	}
 	got, _ := store.GetEquipment(a.ID)
-	if tileSource(got) != "tanks.fuel.2" {
-		t.Fatalf("nothing should have changed, a has %q", tileSource(got))
+	if ownSource(got) != "tanks.fuel.2" {
+		t.Fatalf("nothing should have changed, a has %q", ownSource(got))
 	}
 	// And the other way round.
 	engine, _ := store.CreateEquipment(equipmentItem{Name: "Port engine", Sources: oneSource("propulsion.port")})

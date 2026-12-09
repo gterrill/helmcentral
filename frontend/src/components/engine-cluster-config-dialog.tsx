@@ -14,7 +14,7 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { GaugeFields, slotFromProfileGauge } from '@/components/gauge-fields'
 import { Input } from '@/components/ui/input'
 import { BREAKPOINTS, useMinWidth } from '@/lib/breakpoints'
-import { tileSource } from '@/lib/equipment-sources'
+import { ownSource } from '@/lib/equipment-sources'
 import { identifierInputProps } from '@/lib/identifier-input'
 import { cn } from '@/lib/utils'
 import { EquipmentPicker } from '@/components/equipment-picker'
@@ -239,7 +239,7 @@ export function defaultAlternatorId(
 
 /** The item's one source, '' when it has none or there is no item. */
 function sourceOfItem(item: TileItem | undefined): string {
-  return item ? tileSource(item)?.source ?? '' : ''
+  return item ? ownSource(item)?.source ?? '' : ''
 }
 
 /** Port or starboard from an engine's source, `propulsion.starboard` and so on; port when it says neither. */
@@ -1441,7 +1441,7 @@ function ForeignSlotForm({ idPrefix, slotKey, slot, ctx, paths, pathsState, onCh
 /** What to tell the operator about the chosen alternator: it has no source, SignalK can't be read, or it sends nothing. */
 function AlternatorNote({ item, pathsState, live, ready }: { item: TileItem | undefined; pathsState: PathsState; live: readonly string[]; ready: boolean }) {
   if (!item) return null
-  if (tileSource(item) === null) {
+  if (ownSource(item) === null) {
     return <FieldDescription>{item.name} has no SignalK source, so it has no readings to pick from.</FieldDescription>
   }
   if (pathsState === 'error') {

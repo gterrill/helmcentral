@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { GaugeEquipmentMode } from '@/components/gauge-fields'
 import { saveEquipmentProfile } from '@/hooks/use-equipment-profiles'
 import type { GaugeWidgetConfig, GaugeZone } from '@/lib/dashboard-widgets'
-import { tileSource } from '@/lib/equipment-sources'
+import { isOtherSource, otherSources, ownSource } from '@/lib/equipment-sources'
 import { liveReadings } from '@/lib/live-readings'
 import {
   effectiveScale,
@@ -14,6 +14,7 @@ import {
   profileGaugeFor,
   profileOf,
   withGaugeZones,
+  findItem,
   type EquipmentTileContext,
   type TileItem,
   type TileZoneHeld,
@@ -72,7 +73,7 @@ export function useSlotZoneEditing(
     return byPosition
   }, [slots, chosen, keyAt])
 
-  const plan = useMemo(() => planTileZones(item ? profile : undefined, item ? slots : []), [item, profile, slots])
+  const plan = useMemo(() => planTileZones(item ? profile : undefined, item ? slots : [], item), [item, profile, slots])
   // Zones are only held while there is no item to hold them for (stays).
   const heldWithoutItem = useMemo(
     (): TileZoneHeld[] => (item
@@ -85,7 +86,7 @@ export function useSlotZoneEditing(
   const reportedSuffixes = useMemo(() => {
     if (!item) return []
     const inProfile = new Set((profile?.gauges ?? []).map((g) => g.path_suffix))
-    return liveReadings(tileSource(item)?.source ?? '', paths.map((p) => p.path)).filter((suffix) => !inProfile.has(suffix))
+    return liveReadings(ownSource(item)?.source ?? '', paths.map((p) => p.path)).filter((suffix) => !inProfile.has(suffix))
   }, [item, profile, paths])
 
   const notice = profile
@@ -94,17 +95,27 @@ export function useSlotZoneEditing(
 
   const modeFor = useCallback((slot: GaugeWidgetConfig): GaugeEquipmentMode => {
     const suffix = (slot.suffix ?? '').trim()
-    const gauge = profileGaugeFor(profile, suffix)
+    // The item the slot reads: a footer slot may name another than the tile's.
+    const slotItem = slot.equipmentId ? findItem(ctx, slot.equipmentId) : item
+    const others = slotItem
+      ? otherSources(slotItem).map((o) => ({ group: o.group, label: o.label, suffixes: liveReadings(o.source, paths.map((p) => p.path)) }))
+      : []
+    const onOtherSource = slotItem !== undefined && isOtherSource(slotItem, slot.sourceGroup)
+    // A profile gauge is keyed to the item's own source: a slot on another source
+    // has none, and holds its own zones.
+    const gauge = onOtherSource ? undefined : profileGaugeFor(profile, suffix)
     const { min, max } = effectiveScale(slot.min, slot.max, gauge)
     return {
       profileGauges: profile?.gauges ?? [],
+      otherSources: others,
+      onOtherSource,
       zones: gauge ? (edits[suffix]?.bands ?? profileBands(gauge, min, max)) : undefined,
       onZonesChange: (bands) => setEdits((current) => ({ ...current, [suffix]: { bands, min, max } })),
       reportedSuffixes,
       zoneNotice: notice,
       holdsOwnZones: (slot.zones?.length ?? 0) > 0 && !gaugeHasZones(gauge),
     }
-  }, [profile, edits, notice, reportedSuffixes])
+  }, [profile, edits, notice, reportedSuffixes, ctx, item, paths])
 
   const unresolved = plan.conflicts.filter((c) => choices[c.index] === undefined).length
   const dirty = Object.keys(edits).length > 0 || plan.moves.length > 0 || plan.conflicts.length > 0

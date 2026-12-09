@@ -252,6 +252,11 @@ export interface GaugeWidgetConfig {
   /** The reading under the item's source, such as oilPressure or fuel.rate. */
   suffix?: string
   /**
+   * Which of the item's sources the suffix is read under, such as `ac` for a
+   * generator's AC meter. Unset reads the item's own source. Not `LampConfig.group`.
+   */
+  sourceGroup?: string
+  /**
    * A cluster footer slot that reads another item than the tile's own: the
    * starter battery, the alternator and the exhaust are different equipment from
    * the engine. Empty reads the tile's item.
@@ -310,6 +315,8 @@ export interface LampConfig {
   /** A lamp for multi-instance equipment names the item and a reading under its source (ADR 0187). */
   equipmentId?: string
   suffix?: string
+  /** Which of the item's sources the suffix is read under, such as `ac`. Unset reads the item's own source. Not `group`, the heading. */
+  sourceGroup?: string
   label: string
   /** Lights when the value is zero or absent, for a signal whose healthy state is off. */
   invert?: boolean

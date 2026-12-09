@@ -39,7 +39,7 @@ func TestSetupSaveMakesTheItemForASwitchFromTheBoat(t *testing.T) {
 		t.Fatalf("role = %q, item = %q", r.HotWaterHeater, id)
 	}
 	item, err := globalDocumentStore.GetEquipment(id)
-	if err != nil || item.Name != "Hot water heater" || tileSource(item) != hwSwitchSource || item.System != "electrical" {
+	if err != nil || item.Name != "Hot water heater" || ownSource(item) != hwSwitchSource || item.System != "electrical" {
 		t.Fatalf("item: %+v %v", item, err)
 	}
 	if len(s.relayChecks) != 1 || s.relayChecks[0] != hwSwitchSource+".state" {

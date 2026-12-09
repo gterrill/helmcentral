@@ -140,7 +140,7 @@ func TestTheOneOffCopyMovesEachSourceIntoTheTable(t *testing.T) {
 		t.Fatalf("the old column should be left as it was, %d kept (%v)", kept, err)
 	}
 	item, err := store.GetEquipment("id-Port engine")
-	if err != nil || tileSource(item) != "propulsion.port" {
+	if err != nil || ownSource(item) != "propulsion.port" {
 		t.Fatalf("the item should read its copied source: %+v %v", item, err)
 	}
 }
@@ -166,7 +166,7 @@ func TestAClearedSourceStaysClearAfterReopening(t *testing.T) {
 			t.Fatalf("reopen %d: %v", i, err)
 		}
 		got, err := store.GetEquipment("id-Port engine")
-		if err != nil || tileSource(got) != "" {
+		if err != nil || ownSource(got) != "" {
 			t.Fatalf("reopen %d: the source came back: %+v %v", i, got, err)
 		}
 		if n := sourceRowCount(t, store, ``); n != 0 {
@@ -231,8 +231,8 @@ func TestASwapAndAMoveNeverTripUniqueSource(t *testing.T) {
 	}
 	gotA, _ := store.GetEquipment(a.ID)
 	gotB, _ := store.GetEquipment(b.ID)
-	if tileSource(gotA) != "tanks.fuel.2" || tileSource(gotB) != "tanks.fuel.1" {
-		t.Fatalf("after swap: %q %q", tileSource(gotA), tileSource(gotB))
+	if ownSource(gotA) != "tanks.fuel.2" || ownSource(gotB) != "tanks.fuel.1" {
+		t.Fatalf("after swap: %q %q", ownSource(gotA), ownSource(gotB))
 	}
 	// Move: b takes a's source and a is left with none.
 	gotB.Sources = oneSource("tanks.fuel.2")
@@ -249,8 +249,8 @@ func TestASwapAndAMoveNeverTripUniqueSource(t *testing.T) {
 	}
 	gotB, _ = store.GetEquipment(b.ID)
 	gotC, _ := store.GetEquipment(c.ID)
-	if tileSource(gotB) != "" || tileSource(gotC) != "tanks.fuel.2" {
-		t.Fatalf("after move: %q %q", tileSource(gotB), tileSource(gotC))
+	if ownSource(gotB) != "" || ownSource(gotC) != "tanks.fuel.2" {
+		t.Fatalf("after move: %q %q", ownSource(gotB), ownSource(gotC))
 	}
 }
 
