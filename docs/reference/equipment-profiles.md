@@ -177,7 +177,10 @@ alternator that's part of an engine (you choose that in the item's **Part of** f
 
 - **While the larger item is off:** the part raises no "Silent" alarm, and your
   own alarm rules on its readings read as off, as an engine's readings do when
-  the engine is off. They fire again as soon as the larger item runs.
+  the engine is off. They fire again as soon as the larger item runs. A gauge,
+  group or lamp on its readings, or on those of a sensor it holds, shows a dash
+  rather than STALE once the reading is more than 120 seconds old. The Alternator
+  tile isn't changed.
 - **While it runs:** the part goes on alarm about three minutes after its
   last reading, which is 120 seconds of silence and then the usual 60 second
   wait. If the larger item started more recently than that, the count begins

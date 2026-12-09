@@ -39,6 +39,15 @@ func anyRunsWithPart(refs []equipmentRef, runsWith map[string]bool) bool {
 // whose device is quiet reads as absent, so a stale "running" or a stale 1800 W
 // is never taken for a reading. health is the full source list.
 func snapshotRunningInput(snapshot *signalKSnapshot, health []sourceHealth, now time.Time, streamAge time.Duration) runningInput {
+	return snapshotRunningInputWith(snapshot, health, now, streamAge, func() map[string]engineStateInfo {
+		return engineStates(health, now, streamAge)
+	})
+}
+
+// snapshotRunningInputWith is snapshotRunningInput with the engine states
+// supplied, for a caller that has them already. They are asked for only once the
+// feed is known to be live.
+func snapshotRunningInputWith(snapshot *signalKSnapshot, health []sourceHealth, now time.Time, streamAge time.Duration, engineStateOf engineStateFunc) runningInput {
 	// A dead feed is not a parent switching off or a generator stopping: nothing
 	// is claimed at all, as engineStates does.
 	if streamAge > silentSourceStreamMaxAge {
@@ -62,7 +71,7 @@ func snapshotRunningInput(snapshot *signalKSnapshot, health []sourceHealth, now 
 		return now.Sub(sample.Received) <= silentSourceQuietFor
 	}
 	return runningInput{
-		Engines: engineStates(health, now, streamAge),
+		Engines: engineStateOf(),
 		GeneratorState: func(source string) (string, bool) {
 			sample := view.Sample(source + ".state")
 			text, isText := sample.Value.(string)
@@ -116,12 +125,14 @@ func runsWithPartsOff(refs []equipmentRef, runsWith map[string]bool, run running
 	return off
 }
 
-// partsOffFor is runsWithPartsOff over the live snapshot. If the equipment
-// cannot be read it logs once and reports none: every rule then reads as it did
-// before the part's item was known, never as a part that is off.
-func partsOffFor(snapshot *signalKSnapshot, now time.Time) map[string]bool {
+// partsOffFor is runsWithPartsOff over the live snapshot. engineStateOf is the
+// caller's engine states for this build, so they are not worked out twice. If the
+// equipment cannot be read it logs once and reports none: every alarm rule and
+// gauge value then reads as it did before the part's item was known, never as a
+// part that is off.
+func partsOffFor(snapshot *signalKSnapshot, now time.Time, engineStateOf engineStateFunc) map[string]bool {
 	refs, err := quietItemRefs()
-	noteVesselRead("runs-with parts", err, "alarm rules: could not read the equipment items, rules on parts that run with an item read as before: %v")
+	noteVesselRead("runs-with parts", err, "could not read the equipment items, alarm rules and gauge values on parts that run with an item read as before: %v")
 	if err != nil {
 		return nil
 	}
@@ -131,5 +142,5 @@ func partsOffFor(snapshot *signalKSnapshot, now time.Time) map[string]bool {
 	}
 	health := sourceHealthFor(snapshot, snapshot.selfContext())
 	_, lastMessage := snapshot.status()
-	return runsWithPartsOff(refs, runsWith, snapshotRunningInput(snapshot, health, now, now.Sub(lastMessage)))
+	return runsWithPartsOff(refs, runsWith, snapshotRunningInputWith(snapshot, health, now, now.Sub(lastMessage), engineStateOf))
 }
