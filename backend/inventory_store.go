@@ -213,6 +213,9 @@ type equipmentItem struct {
 	LocationDetail   string  `json:"location_detail"`
 	InstallDate      string  `json:"install_date"`
 	ProfileID        string  `json:"profile_id"`
+	// PartOf is the id of the one larger item this sits inside (ADR 0314), null
+	// when none. Never omitted: the browser binds it through a TypeScript field.
+	PartOf *string `json:"part_of"`
 	// Kind is derived from the profile on every read and ignored on a write:
 	// "other" for an item with no profile, "" when its profile is missing or
 	// does not load.
@@ -810,6 +813,7 @@ func normalizeAliases(in []string) []string {
 // drift apart from each other.
 var equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.model, e.serial, e.part_number, e.quantity, e.required_quantity, e.status,
 	e.zone_id, e.bin_id, e.location_detail, e.install_date, e.profile_id, e.aliases_json,
+	e.part_of,
 	e.verified_aboard, e.notes, e.created_at, e.updated_at,
 	` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
 	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
@@ -826,7 +830,7 @@ const equipmentFromClause = `equipment e
 
 func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	var it equipmentItem
-	var zoneID, binID, zoneName, binCode sql.NullString
+	var zoneID, binID, zoneName, binCode, partOf sql.NullString
 	var required sql.NullInt64
 	var aliasesJSON, source string
 	extras := make([]string, len(extraSourceGroups))
@@ -836,6 +840,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	dest := []any{
 		&it.ID, &it.Name, &it.Category, &it.System, &it.Manufacturer, &it.Model, &it.Serial, &it.PartNumber, &it.Quantity, &required, &it.Status,
 		&zoneID, &binID, &it.LocationDetail, &it.InstallDate, &it.ProfileID, &aliasesJSON,
+		&partOf,
 		&verified, &it.Notes, &createdAt, &updatedAt,
 		&source,
 	}
@@ -862,6 +867,10 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	if required.Valid {
 		v := int(required.Int64)
 		it.RequiredQuantity = &v
+	}
+	if partOf.Valid {
+		v := partOf.String
+		it.PartOf = &v
 	}
 	it.ZoneName = zoneName.String
 	it.BinCode = binCode.String
@@ -1132,6 +1141,10 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	if err := refuseReservedProfileTx(tx, "", item.ProfileID); err != nil {
 		return equipmentItem{}, err
 	}
+	partOf, err := validatePartOfTx(tx, "", item.PartOf)
+	if err != nil {
+		return equipmentItem{}, err
+	}
 	item.Category = deriveEquipmentCategory(tileSource(item))
 
 	resolvedZoneID, err := validateEquipmentLocation(tx, item.ZoneID, item.BinID)
@@ -1151,13 +1164,13 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 			zone_id, bin_id, location_detail, install_date, profile_id,
 			aliases_json, verified_aboard, notes, created_at, updated_at,
 			capacity_ah, cells, warn_voltage, high_voltage,
-			tank_warn_percent, tank_alarm_percent, tank_alarms_off
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			tank_warn_percent, tank_alarm_percent, tank_alarms_off, part_of
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, name, item.Category, system, strings.TrimSpace(item.Manufacturer), strings.TrimSpace(item.Model), strings.TrimSpace(item.Serial), strings.TrimSpace(item.PartNumber), quantity, required, status,
 		nullableString(resolvedZoneID), nullableString(item.BinID), item.LocationDetail, item.InstallDate, item.ProfileID,
 		string(aliasesJSON), boolToInt(item.VerifiedAboard), item.Notes, now.Unix(), now.Unix(),
 		item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
-		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff),
+		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff), nullableString(partOf),
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("create equipment: %w", err)
 	}
@@ -1239,6 +1252,10 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 			return equipmentItem{}, errVesselNoBin
 		}
 	}
+	partOf, err := validatePartOfTx(tx, id, item.PartOf)
+	if err != nil {
+		return equipmentItem{}, err
+	}
 	item.Category = deriveEquipmentCategory(tileSource(item))
 	oldSources, err := equipmentSourcesTx(tx, id)
 	if err != nil {
@@ -1261,13 +1278,13 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 			zone_id = ?, bin_id = ?, location_detail = ?, install_date = ?, profile_id = ?,
 			aliases_json = ?, verified_aboard = ?, notes = ?, updated_at = ?,
 			capacity_ah = ?, cells = ?, warn_voltage = ?, high_voltage = ?,
-			tank_warn_percent = ?, tank_alarm_percent = ?, tank_alarms_off = ?
+			tank_warn_percent = ?, tank_alarm_percent = ?, tank_alarms_off = ?, part_of = ?
 		WHERE id = ?`,
 		name, item.Category, system, strings.TrimSpace(item.Manufacturer), strings.TrimSpace(item.Model), strings.TrimSpace(item.Serial), strings.TrimSpace(item.PartNumber), quantity, required, status,
 		nullableString(resolvedZoneID), nullableString(item.BinID), item.LocationDetail, item.InstallDate, item.ProfileID,
 		string(aliasesJSON), boolToInt(item.VerifiedAboard), item.Notes, now.Unix(),
 		item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
-		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff),
+		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff), nullableString(partOf),
 		id,
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: %w", err)
@@ -1292,6 +1309,79 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	}
 
 	return equipmentByID(tx, id)
+}
+
+// validatePartOfTx checks the larger item id is to sit inside and returns it
+// trimmed, nil for none. id is "" on a create. It refuses the Vessel as a
+// part (it is part of nothing), an item as part of itself, a parent that does
+// not exist, and a parent that is already part of id further up its chain.
+// An item may be part of the Vessel.
+func validatePartOfTx(tx *sql.Tx, id string, parent *string) (*string, error) {
+	parent = trimStringPtr(parent)
+	if parent == nil {
+		return nil, nil
+	}
+	if id == alarmVesselItemID {
+		return nil, errVesselPartOfNothing
+	}
+	if id != "" && *parent == id {
+		return nil, errEquipmentPartOfSelf
+	}
+	ok, err := rowExists(tx, `SELECT 1 FROM equipment WHERE id = ?`, *parent)
+	if err != nil {
+		return nil, fmt.Errorf("check part of: %w", err)
+	}
+	if !ok {
+		return nil, errEquipmentPartOfMissing
+	}
+	if id == "" {
+		return parent, nil
+	}
+	// Walk up the parent's chain. The seen set stops a loop that is already
+	// stored, which this check would have refused, from running forever.
+	seen := map[string]bool{}
+	for at := *parent; at != ""; {
+		if at == id {
+			var name string
+			if err := tx.QueryRow(`SELECT name FROM equipment WHERE id = ?`, *parent).Scan(&name); err != nil {
+				return nil, fmt.Errorf("check part of: %w", err)
+			}
+			var self string
+			if err := tx.QueryRow(`SELECT name FROM equipment WHERE id = ?`, id).Scan(&self); err != nil {
+				return nil, fmt.Errorf("check part of: %w", err)
+			}
+			return nil, fmt.Errorf("%w: %s is already part of %s", errEquipmentPartOfLoop, name, self)
+		}
+		if seen[at] {
+			break
+		}
+		seen[at] = true
+		var next sql.NullString
+		if err := tx.QueryRow(`SELECT part_of FROM equipment WHERE id = ?`, at).Scan(&next); err != nil {
+			return nil, fmt.Errorf("check part of: %w", err)
+		}
+		at = next.String
+	}
+	return parent, nil
+}
+
+// PartsOf lists the items that are part of id, by name; never nil.
+func (s *documentStore) PartsOf(id string) ([]dependantPart, error) {
+	defer lockDocumentsPartsOf.held(&s.mu).release()
+	rows, err := s.db.Query(`SELECT id, name FROM equipment WHERE part_of = ? ORDER BY name COLLATE NOCASE, id`, id)
+	if err != nil {
+		return nil, fmt.Errorf("list parts: %w", err)
+	}
+	defer rows.Close()
+	parts := []dependantPart{}
+	for rows.Next() {
+		var p dependantPart
+		if err := rows.Scan(&p.ID, &p.Name); err != nil {
+			return nil, fmt.Errorf("list parts: %w", err)
+		}
+		parts = append(parts, p)
+	}
+	return parts, rows.Err()
 }
 
 // DeleteEquipment removes an equipment row. Its equipment_documents links
@@ -1360,8 +1450,15 @@ func deleteEquipmentTx(tx *sql.Tx, id string, deletePhotos bool) (deletedPhotoSH
 	if err := releaseItemRulesTx(tx, time.Now().UTC(), id, sources, "", true); err != nil {
 		return nil, err
 	}
+	// Unlink the parts by hand so their updated_at, and with it the record
+	// version a Mate change is built on, moves on. The part_of foreign key (ON
+	// DELETE SET NULL) stays as a backstop.
+	if _, err := tx.Exec(`UPDATE equipment SET part_of = NULL, updated_at = ? WHERE part_of = ?`, time.Now().UTC().Unix(), id); err != nil {
+		return nil, fmt.Errorf("delete equipment: unlink parts: %w", err)
+	}
 	// Foreign keys are enforced on this connection (openSQLite verifies it), so
-	// the delete takes the item's equipment_sources row with it.
+	// the delete takes the item's equipment_sources row with it, and its parts
+	// stay as items of their own.
 	if _, err := tx.Exec(`DELETE FROM equipment WHERE id = ?`, id); err != nil {
 		return nil, fmt.Errorf("delete equipment: %w", err)
 	}

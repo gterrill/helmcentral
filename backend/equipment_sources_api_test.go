@@ -71,7 +71,7 @@ func TestUpdateEquipmentRefusesASourcesKeyThatIsNotTheGroup(t *testing.T) {
 	store := withTestDocumentStore(t)
 	id := seedSourced(t, store, "House bank", "electrical", "electrical.batteries.1")
 
-	code, out := putSourcesItem(t, id, `{"name":"House bank","sources":{"tank":"electrical.batteries.1"}}`)
+	code, out := putSourcesItem(t, id, `{"name":"House bank","part_of":null,"sources":{"tank":"electrical.batteries.1"}}`)
 	if code != http.StatusBadRequest || out["field"] != "sources" {
 		t.Fatalf("want 400 on sources, got %d %v", code, out)
 	}
@@ -81,7 +81,7 @@ func TestUpdateEquipmentRefusesTwoSourcesForNow(t *testing.T) {
 	store := withTestDocumentStore(t)
 	id := seedSourced(t, store, "House bank", "electrical", "electrical.batteries.1")
 
-	code, out := putSourcesItem(t, id, `{"name":"House bank","sources":{"battery":"electrical.batteries.1","generator":"electrical.generator.0"}}`)
+	code, out := putSourcesItem(t, id, `{"name":"House bank","part_of":null,"sources":{"battery":"electrical.batteries.1","generator":"electrical.generator.0"}}`)
 	if code != http.StatusBadRequest || out["field"] != "sources" || !strings.Contains(fmt.Sprint(out["message"]), "an item holds one source plus an AC meter and a temperature sensor for now") {
 		t.Fatalf("want the one-source refusal on sources, got %d %v", code, out)
 	}
@@ -132,7 +132,7 @@ func TestATakeFromAnotherItemStillSwapsAndMovesWithSources(t *testing.T) {
 	b := seedSourced(t, store, "Fuel port", "fuel", "tanks.fuel.5")
 	spare := seedSourced(t, store, "Spare tank", "fuel", "")
 
-	code, out := putSourcesItem(t, a, `{"name":"Fuel starboard","sources":{"tank":"tanks.fuel.5"},"take_source_from":"`+b+`","take_source_mode":"swap"}`)
+	code, out := putSourcesItem(t, a, `{"name":"Fuel starboard","part_of":null,"sources":{"tank":"tanks.fuel.5"},"take_source_from":"`+b+`","take_source_mode":"swap"}`)
 	if code != http.StatusOK {
 		t.Fatalf("swap: %d %v", code, out)
 	}
@@ -143,7 +143,7 @@ func TestATakeFromAnotherItemStillSwapsAndMovesWithSources(t *testing.T) {
 		t.Fatalf("b after swap: %v", got)
 	}
 
-	code, out = putSourcesItem(t, spare, `{"name":"Spare tank","sources":{"tank":"tanks.fuel.2"},"take_source_from":"`+b+`","take_source_mode":"move"}`)
+	code, out = putSourcesItem(t, spare, `{"name":"Spare tank","part_of":null,"sources":{"tank":"tanks.fuel.2"},"take_source_from":"`+b+`","take_source_mode":"move"}`)
 	if code != http.StatusOK {
 		t.Fatalf("move: %d %v", code, out)
 	}

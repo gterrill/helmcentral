@@ -532,3 +532,46 @@ sensor means no tile line and no alarm, because not every tank has one.
 - **Mate.** `hot_water_status` doesn't report the tank temperature. It answers
   why the heater is on or off, and the temperature plays no part in that. The
   quiet-sensor and circuit problems already reach it in its problems list.
+
+## Built in PR 6a
+
+PR 6 is split in two. 6a stores part of, lets the operator and Mate set it, and
+shows it in the editor. 6b makes an alarm carry its item and the item above it,
+so a "where" line can name both.
+
+- **Part of means physically inside.** A starter battery is part of its engine
+  because it sits in the engine's space. It says nothing about what powers what.
+  There is no "fed by" link, so a heater on a shared circuit gets no say: the
+  hot water heater role still needs the heater's own switch, and the refusal now
+  reads "<name> has no switch of its own. A heater on a shared circuit can't be
+  controlled: give it a switch of its own." Roles validation and the setup save
+  use the same words, for a battery or an item that holds only a sensor.
+- **An item may be part of the Vessel.** The operator chose this, against the
+  planner's advice that the Vessel already holds everything no item owns. The
+  Vessel itself is part of nothing, and the store refuses to give it a parent.
+- **One column.** `equipment.part_of` is a nullable id with
+  `REFERENCES equipment(id) ON DELETE SET NULL` and a check that the id is not
+  its own and that the Vessel has none, with an index. Every item starts at
+  null: nothing converts. Deleting the larger item unlinks its parts in the same
+  transaction, with no code of its own, so a REST delete and a Mate changeset
+  delete do the same. The delete confirmations name the parts, and Mate's
+  delete effects count them.
+- **The store refuses what a table can't.** `validatePartOfTx` runs on every
+  create and update. It refuses a parent that is the item itself, one that
+  doesn't exist, the Vessel as the child, and a parent whose chain of larger
+  items reaches the item, which would make a loop. Each is a 400 on the
+  `part_of` field over REST and a field error in a Mate changeset. A part of a
+  part is allowed, and "one level up" applies to how alarms are shown in 6b only.
+- **An update must carry the key.** As with `sources`, a PUT without `part_of`
+  is a 400 that names it, because a client that doesn't know the field would
+  otherwise unlink every part it saved. `null` and `""` mean none, and a POST
+  may leave it out. A source swap or move keeps the taker's value, since the
+  taker's whole record is what the save sends.
+- **Mate can write it.** The equipment record type has a writable, nullable
+  `part_of` that references equipment, and an update that leaves it out keeps it.
+- **The editor.** A **Part of** choice follows Kind, leaves out the item and
+  everything inside it, offers the Vessel and is hidden on the Vessel. The larger
+  item shows a read-only **Parts** line, each name a link. The dependants list
+  carries `parts`, filled only for the whole-item question, so a delete names
+  them and a source change doesn't.
+- **Not shown.** Part of is not in the index rows or in notification text.

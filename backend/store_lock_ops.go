@@ -148,6 +148,7 @@ var (
 	lockDocumentsListZones                 = newLockOp("documents.ListZones")
 	lockDocumentsGetEquipment              = newLockOp("documents.GetEquipment")
 	lockDocumentsEquipmentExists           = newLockOp("documents.EquipmentExists")
+	lockDocumentsPartsOf                   = newLockOp("documents.PartsOf")
 	lockDocumentsListEquipment             = newLockOp("documents.ListEquipment")
 	lockDocumentsEquipmentDocuments        = newLockOp("documents.EquipmentDocuments")
 	lockDocumentsEquipmentLinkedToDocument = newLockOp("documents.EquipmentLinkedToDocument")

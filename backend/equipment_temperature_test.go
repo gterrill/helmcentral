@@ -496,7 +496,7 @@ func TestMovingASensorAwayFromTheHeaterLeavesItsSwitchAndItsRole(t *testing.T) {
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
 
 	// A write user may move the sensor: it is not the heater's switch.
-	body := `{"name":"Cabin sensor","sources":{"temperature":"` + tempSensor24 + `"},"take_source_from":"` + heater.ID + `","take_source_mode":"move"}`
+	body := `{"name":"Cabin sensor","part_of":null,"sources":{"temperature":"` + tempSensor24 + `"},"take_source_from":"` + heater.ID + `","take_source_mode":"move"}`
 	if code, out := saveItemAs(t, roleReadwrite, spare.ID, body); code != http.StatusOK {
 		t.Fatalf("a sensor move: %d %s", code, out)
 	}
@@ -556,14 +556,14 @@ func TestAWriteUserMayAddAndClearASensorOnTheHeaterItem(t *testing.T) {
 	heater := s.heaterItem(hwSwitchSource)
 	s.seedRoles(vesselRoles{HotWaterHeater: heater.ID})
 
-	add := `{"name":"Hot water heater","sources":{"switch":"` + hwSwitchSource + `","temperature":"` + tempSensor24 + `"}}`
+	add := `{"name":"Hot water heater","part_of":null,"sources":{"switch":"` + hwSwitchSource + `","temperature":"` + tempSensor24 + `"}}`
 	if code, body := saveItemAs(t, roleReadwrite, heater.ID, add); code != http.StatusOK {
 		t.Fatalf("adding a sensor: %d %s", code, body)
 	}
 	if got := mustGet(t, globalDocumentStore, heater.ID); got.Sources["temperature"] != tempSensor24 || got.Sources["switch"] != hwSwitchSource {
 		t.Fatalf("after the add: %v", got.Sources)
 	}
-	clear := `{"name":"Hot water heater","sources":{"switch":"` + hwSwitchSource + `"}}`
+	clear := `{"name":"Hot water heater","part_of":null,"sources":{"switch":"` + hwSwitchSource + `"}}`
 	if code, body := saveItemAs(t, roleReadwrite, heater.ID, clear); code != http.StatusOK {
 		t.Fatalf("clearing a sensor: %d %s", code, body)
 	}
@@ -574,7 +574,7 @@ func TestAWriteUserMayAddAndClearASensorOnTheHeaterItem(t *testing.T) {
 		t.Fatalf("SignalK is not asked about a sensor: %v", s.relayChecks)
 	}
 	// Taking the switch away is still the admin's.
-	away := `{"name":"Hot water heater","sources":{"temperature":"` + tempSensor24 + `"}}`
+	away := `{"name":"Hot water heater","part_of":null,"sources":{"temperature":"` + tempSensor24 + `"}}`
 	if code, body := saveItemAs(t, roleReadwrite, heater.ID, away); code != http.StatusForbidden {
 		t.Fatalf("dropping the switch stays admin only: %d %s", code, body)
 	}

@@ -51,6 +51,7 @@ import {
   deleteEquipmentPhoto,
   fetchEquipmentDependants,
   setEquipmentPhotoOrder,
+  useEquipment,
   useEquipmentItem,
   useInventoryZones,
   type EquipmentInput,
@@ -60,6 +61,8 @@ import {
   type InventoryFieldError,
 } from '@/hooks/use-inventory'
 import { ApiError } from '@/lib/api-query'
+import { formatAppLocation } from '@/lib/app-location'
+import { partOfChoices, partsOf } from '@/lib/equipment-part-of'
 import { documentIsImage, documentTypeBadge, formatDocumentTime } from '@/lib/document-display'
 import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
@@ -108,6 +111,7 @@ function DocumentTypeIcon({ doc }: { doc: DisplayedDocument }) {
 }
 
 const NO_ZONE_VALUE = '__no_zone__'
+const NO_PART_OF_VALUE = '__no_part_of__'
 const NO_BIN_VALUE = '__no_bin__'
 /** Make and model "None": the kind's generic profile. */
 const NO_MAKE_VALUE = '__no_make__'
@@ -136,6 +140,7 @@ function draftFromItem(item: EquipmentItem): EquipmentInput {
     tank_alarm_percent: item.tank_alarm_percent,
     tank_alarms_off: item.tank_alarms_off,
     profile_id: item.profile_id,
+    part_of: item.part_of,
     aliases: item.aliases,
     verified_aboard: item.verified_aboard,
     notes: item.notes,
@@ -180,6 +185,7 @@ function sameDraft(a: EquipmentInput, b: EquipmentInput): boolean {
     && a.tank_alarm_percent === b.tank_alarm_percent
     && a.tank_alarms_off === b.tank_alarms_off
     && a.profile_id === b.profile_id
+    && a.part_of === b.part_of
     && a.verified_aboard === b.verified_aboard
     && a.notes === b.notes
     && sameStringArray(a.aliases, b.aliases)
@@ -257,6 +263,8 @@ export function EquipmentEditor(
   const { profiles, loading: profilesLoading, error: profilesError } = useEquipmentProfiles(true)
   const { kinds } = useEquipmentKinds(true)
   const { discovery } = useVesselDiscovery()
+  // Every item, for the Part of choices and the Parts line (ADR 0314).
+  const { items: allItems, loading: allItemsLoading, error: allItemsError } = useEquipment({})
   // Code-review finding: the delete confirmation only ever said "This
   // removes the equipment record," giving no hint that deleting an item
   // cascades away every maintenance rule and service log entry against it
@@ -1243,6 +1251,45 @@ export function EquipmentEditor(
                     </p>
                   )}
                 </Field>
+
+                {!isVessel && (
+                  <Field>
+                    <FieldLabel htmlFor="equipment-part-of">Part of</FieldLabel>
+                    <Select
+                      value={draft.part_of ?? NO_PART_OF_VALUE}
+                      onValueChange={(v) => setDraft((p) => ({ ...p, part_of: !v || v === NO_PART_OF_VALUE ? null : v }))}
+                    >
+                      <SelectTrigger id="equipment-part-of" aria-label="Part of">
+                        <SelectValue>{(v: string) => (v === NO_PART_OF_VALUE ? 'None' : allItems.find((i) => i.id === v)?.name ?? (allItemsLoading ? 'Loading…' : 'Unavailable'))}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value={NO_PART_OF_VALUE}>None</SelectItem>
+                        {partOfChoices(allItems, id ?? '').map((i) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}
+                      </SelectPopup>
+                    </Select>
+                    <FieldDescription>The larger item this sits inside, such as the engine a starter battery belongs to.</FieldDescription>
+                  </Field>
+                )}
+
+                {allItemsError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    Couldn't load the other items: {allItemsError}. Part of and Parts can't be shown until they load.
+                  </p>
+                )}
+
+                {id !== null && partsOf(allItems, id).length > 0 && (
+                  <Field>
+                    <FieldLabel>Parts</FieldLabel>
+                    <p data-testid="equipment-parts" className="text-sm">
+                      {partsOf(allItems, id).map((part, i) => (
+                        <span key={part.id}>
+                          {i > 0 && ', '}
+                          <a className="text-primary underline" href={formatAppLocation({ panel: 'inventory', route: { view: 'equipment', id: part.id } }, { firstPageId: null })}>{part.name}</a>
+                        </span>
+                      ))}
+                    </p>
+                  </Field>
+                )}
 
                 {!isVessel && draftKind !== 'unknown' && draftKind !== 'loading' && draftKind !== 'unavailable' && (
                   <Field>

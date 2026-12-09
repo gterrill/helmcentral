@@ -171,7 +171,18 @@ var (
 	errVesselProfileFixed = errors.New("The Vessel's profile can't be changed")
 	// errVesselNoSource is a source given to, or taken from, the Vessel.
 	errVesselNoSource = errors.New("The Vessel owns no SignalK source")
+	// The part_of refusals (ADR 0314). Each is a 400 on the part_of field.
+	errEquipmentPartOfSelf    = errors.New("An item can't be part of itself")
+	errEquipmentPartOfLoop    = errors.New("That would make a loop")
+	errEquipmentPartOfMissing = errors.New("The larger item doesn't exist")
+	errVesselPartOfNothing    = errors.New("The Vessel is part of nothing")
 )
+
+// isPartOfError says whether err is one of the part_of refusals.
+func isPartOfError(err error) bool {
+	return errors.Is(err, errEquipmentPartOfSelf) || errors.Is(err, errEquipmentPartOfLoop) ||
+		errors.Is(err, errEquipmentPartOfMissing) || errors.Is(err, errVesselPartOfNothing)
+}
 
 // seedVesselRow inserts the Vessel item if it is missing. It is a seed, not a
 // conversion: INSERT OR IGNORE leaves an existing row, rename and all, alone,

@@ -466,7 +466,7 @@ func TestCreateEquipmentHandler_BadInstallDateReturns400(t *testing.T) {
 func TestCreateEquipmentHandler_UnknownSourceReturns400(t *testing.T) {
 	withTestDocumentStore(t)
 
-	body := `{"name":"Generator","sources":{"engine":"electrical generator runtime"}}`
+	body := `{"name":"Generator","part_of":null,"sources":{"engine":"electrical generator runtime"}}`
 	c, rec := newDocumentEchoContext(http.MethodPost, "/api/inventory/equipment", body, "")
 	if err := createEquipmentHandler(c); err != nil {
 		t.Fatalf("createEquipmentHandler returned error: %v", err)
@@ -487,7 +487,7 @@ func TestCreateEquipmentHandler_SourceAlreadyOwnedReturns409(t *testing.T) {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Another engine","sources":{"engine":"propulsion.port"}}`
+	body := `{"name":"Another engine","part_of":null,"sources":{"engine":"propulsion.port"}}`
 	c, rec := newDocumentEchoContext(http.MethodPost, "/api/inventory/equipment", body, "")
 	if err := createEquipmentHandler(c); err != nil {
 		t.Fatalf("createEquipmentHandler returned error: %v", err)
@@ -620,7 +620,7 @@ func TestUpdateEquipmentHandler_ReplacesFields(t *testing.T) {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Generator (Onan)","category":"mechanical","manufacturer":"Onan","status":"stored","sources":{}}`
+	body := `{"name":"Generator (Onan)","category":"mechanical","manufacturer":"Onan","status":"stored","part_of":null,"sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -660,7 +660,7 @@ func TestUpdateEquipmentHandler_UnchangedProfileIDSurvivesProfileDeletion(t *tes
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Generator","category":"mechanical","profile_id":"now-deleted-profile","sources":{}}`
+	body := `{"name":"Generator","category":"mechanical","profile_id":"now-deleted-profile","part_of":null,"sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -682,7 +682,7 @@ func TestUpdateEquipmentHandler_ChangedProfileIDStillValidated(t *testing.T) {
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Generator","category":"mechanical","profile_id":"a-different-unknown-profile","sources":{}}`
+	body := `{"name":"Generator","category":"mechanical","profile_id":"a-different-unknown-profile","part_of":null,"sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -739,7 +739,7 @@ func TestUpdateEquipmentHandlerSeedsFullBankRuleWhenProfileIDLinksHouseBank(t *t
 
 	// A PUT replaces the whole record, so the page sends the source and the
 	// bank figures back with the profile.
-	body := `{"name":"House bank","category":"mechanical","profile_id":"test-battery-wiring","sources":{"battery":"electrical.batteries.0"},"capacity_ah":400,"cells":8}`
+	body := `{"name":"House bank","category":"mechanical","profile_id":"test-battery-wiring","part_of":null,"sources":{"battery":"electrical.batteries.0"},"capacity_ah":400,"cells":8}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)
@@ -775,7 +775,7 @@ func TestUpdateEquipmentHandlerDoesNotReseedForUnrelatedEquipment(t *testing.T) 
 		t.Fatalf("CreateEquipment: %v", err)
 	}
 
-	body := `{"name":"Spare impeller","category":"general","profile_id":"test-battery-wiring","sources":{}}`
+	body := `{"name":"Spare impeller","category":"general","profile_id":"test-battery-wiring","part_of":null,"sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/"+item.ID, body, item.ID)
 	if err := updateEquipmentHandler(c); err != nil {
 		t.Fatalf("updateEquipmentHandler returned error: %v", err)

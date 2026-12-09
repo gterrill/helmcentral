@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -44,6 +45,18 @@ func (e *inventoryValidationError) Error() string { return e.Message }
 
 var installDatePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
+// optionalID is a JSON string that remembers whether the key was in the body:
+// null and "" both mean none, and an absent key is a request that did not say.
+type optionalID struct {
+	Set   bool
+	Value *string
+}
+
+func (o *optionalID) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	return json.Unmarshal(b, &o.Value)
+}
+
 // equipmentRequest is the JSON body POST/PUT /api/inventory/equipment
 // accept - a full replace on PUT, matching CreateEquipment/UpdateEquipment's
 // own whole-record contract (inventory_store.go).
@@ -64,6 +77,10 @@ type equipmentRequest struct {
 	BinID            *string `json:"bin_id"`
 	LocationDetail   string  `json:"location_detail"`
 	InstallDate      string  `json:"install_date"`
+	// PartOf is the one larger item this sits inside (ADR 0314), null or "" for
+	// none. A create may leave it out; an update must carry it, so a client that
+	// does not know the field cannot unlink a part without saying so.
+	PartOf optionalID `json:"part_of"`
 	// Sources are the SignalK nodes the item owns, keyed by source group; the
 	// bank figures apply to a battery item. A nil map is a request that left
 	// the field out: a create reads it as none, an update refuses it.
@@ -213,6 +230,7 @@ func validateEquipmentInput(req equipmentRequest, existingProfileID string) (equ
 		LocationDetail:   strings.TrimSpace(req.LocationDetail),
 		InstallDate:      installDate,
 		Sources:          sources,
+		PartOf:           trimStringPtr(req.PartOf.Value),
 		CapacityAh:       req.CapacityAh,
 		Cells:            req.Cells,
 		WarnVoltage:      req.WarnVoltage,
@@ -456,6 +474,10 @@ func updateEquipmentHandler(c echo.Context) error {
 	// clear them without saying so: say which field is missing instead.
 	if req.Sources == nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": "sources", "message": `sources is required on an update; send {} to give the item none`})
+	}
+
+	if !req.PartOf.Set {
+		return c.JSON(http.StatusBadRequest, map[string]string{"field": "part_of", "message": `part_of is required on an update; send null for none`})
 	}
 
 	existing, err := globalDocumentStore.GetEquipment(c.Param("id"))

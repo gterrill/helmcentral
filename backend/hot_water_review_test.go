@@ -125,7 +125,7 @@ func TestAnUnrelatedSourceEditSavesWhateverTheRolesBlockSays(t *testing.T) {
 	}
 	invalidateSourceItems()
 	s.breakRoles("some-other-item")
-	if code, body := putItem(t, bank.ID, `{"name":"Bank","sources":{"battery":"electrical.batteries.2"}}`); code != http.StatusOK {
+	if code, body := putItem(t, bank.ID, `{"name":"Bank","part_of":null,"sources":{"battery":"electrical.batteries.2"}}`); code != http.StatusOK {
 		t.Fatalf("an unrelated battery edit: %d %s", code, body)
 	}
 }
@@ -134,7 +134,7 @@ func TestTheHeaterItemIsStillCheckedWhateverTheRolesBlockSays(t *testing.T) {
 	s := newHWSetupRig(t)
 	item := s.heaterItem(hwSwitchSource)
 	s.breakRoles(item.ID)
-	if code, body := putItem(t, item.ID, `{"name":"Hot water heater","sources":{"battery":"electrical.batteries.4"}}`); code != http.StatusBadRequest {
+	if code, body := putItem(t, item.ID, `{"name":"Hot water heater","part_of":null,"sources":{"battery":"electrical.batteries.4"}}`); code != http.StatusBadRequest {
 		t.Fatalf("the heater item moved to a battery: %d %s", code, body)
 	}
 }

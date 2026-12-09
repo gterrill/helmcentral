@@ -53,6 +53,14 @@ the data plate:
   source belongs to one item, but you can swap two items' sources or move one in
   a single save. See
   [Set up your vessel](../how-to/set-up-your-vessel.md).
+- **Part of.** An item can be part of one larger item, such as a starter
+  battery that sits inside its engine. You choose it under **Part of** in the
+  Organisation section, and the larger item lists its parts under **Parts**,
+  each one a link to its own page. Part of means physically inside, so it says
+  nothing about what powers what. A part can have parts of its own. You can't
+  make an item part of itself, or part of something that is already part of it.
+  If you delete the larger item, its parts stay as items of their own, and the
+  delete confirmation names them first.
 - **Hour meter.** You don't enter it. An engine or a generator reads its
   runtime counter from its SignalK source, and the Maintenance section shows it
   read only, or **Not reporting**. Service rules counted in hours need that
@@ -87,6 +95,9 @@ documents and maintenance to it the same way as to any other item.
   and its kind stays Vessel.
 - **It isn't offered as gear.** You can't choose it as the house bank, a tank
   or any other part of the boat.
+- **Things can be part of it, and it's part of nothing.** An item that belongs
+  to the whole boat rather than to one machine can be made part of the Vessel
+  from its **Part of** choice. The Vessel itself has no **Part of**.
 
 Tap a column heading (Name, Status and so on) to sort the list by it, and tap
 again to reverse the order. Each row's own menu opens the record or removes it.

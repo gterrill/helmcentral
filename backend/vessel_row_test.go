@@ -107,7 +107,7 @@ func TestTheVesselOwnsNoSource(t *testing.T) {
 	if _, err := ds.UpdateEquipment(alarmVesselItemID, v); err == nil {
 		t.Fatal("the store must refuse a source on the Vessel")
 	}
-	body := `{"name":"Vessel","profile_id":"generic.vessel","sources":{"tank":"tanks.fuel.2"}}`
+	body := `{"name":"Vessel","profile_id":"generic.vessel","part_of":null,"sources":{"tank":"tanks.fuel.2"}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/vessel", body, alarmVesselItemID)
 	_ = updateEquipmentHandler(c)
 	if rec.Code != http.StatusBadRequest {
@@ -270,7 +270,7 @@ func TestTheVesselStaysDeployedAndOutOfBins(t *testing.T) {
 		t.Errorf("a zone is allowed: %v", err)
 	}
 
-	body := `{"name":"Vessel","profile_id":"generic.vessel","status":"stored","sources":{}}`
+	body := `{"name":"Vessel","profile_id":"generic.vessel","status":"stored","part_of":null,"sources":{}}`
 	c, rec := newDocumentEchoContext(http.MethodPut, "/api/inventory/equipment/vessel", body, alarmVesselItemID)
 	_ = updateEquipmentHandler(c)
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "deployed") {

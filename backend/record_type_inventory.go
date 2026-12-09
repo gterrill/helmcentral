@@ -62,7 +62,7 @@ func equipmentRecordType() *recordType {
 	return &recordType{
 		Name:    recordTypeEquipment,
 		Label:   "equipment item",
-		Summary: "An item in the equipment registry: gear aboard or a spare, with where it lives. Setting bin_id alone files it in that bin's location; setting zone_id alone to a different location takes it out of its old bin. The item with id vessel is the boat itself: it can be renamed and given notes, documents and maintenance, but it can't be deleted, has no SignalK source and keeps its generic.vessel profile.",
+		Summary: "An item in the equipment registry: gear aboard or a spare, with where it lives. Setting bin_id alone files it in that bin's location; setting zone_id alone to a different location takes it out of its old bin. The item with id vessel is the boat itself: it can be renamed and given notes, documents and maintenance, but it can't be deleted, has no SignalK source and keeps its generic.vessel profile. part_of names the one larger item an item sits physically inside, such as the engine a starter battery belongs to; an item may be part of the Vessel, and the Vessel is part of nothing.",
 		Actions: []string{changeCreate, changeUpdate, changeDelete},
 		Filters: map[string]string{"query": "name, maker, model or alias contains this", "system": "one system", "status": "deployed or stored", "zone_id": "in this location", "bin_id": "in this bin"},
 		Fields: []recordField{
@@ -80,6 +80,7 @@ func equipmentRecordType() *recordType {
 			{Name: "location_detail", Kind: kindString, Writable: true, Description: "free text about where, e.g. \"port side, behind the panel\""},
 			{Name: "install_date", Kind: kindDate, Writable: true, Description: "YYYY-MM-DD or blank"},
 			{Name: "profile_id", Kind: kindString, Writable: true, Description: "the equipment profile it follows: a make-and-model profile, or the kind's generic profile (generic.engine, generic.battery, generic.heater, generic.tank and so on; an empty value means Other)"},
+			{Name: "part_of", Kind: kindID, Writable: true, Nullable: true, Ref: recordTypeEquipment, Description: "the one larger item this sits physically inside, such as the engine a starter battery belongs to; null when none. It may be the Vessel (id vessel). Loops are refused"},
 			{Name: "kind", Kind: kindString, Description: "what sort of thing it is, taken from its profile: engine, alternator, generator, battery, heater, tank, solar_charger, charger, inverter, circuit, vessel (the boat itself, never given to another item) or other; empty when its profile cannot be read. Change it by setting profile_id to the kind's generic profile"},
 			{Name: "aliases", Kind: kindStringList, Writable: true, Description: "other names it goes by"},
 			{Name: "verified_aboard", Kind: kindBoolean, Writable: true, Description: "whether the operator has checked it is on the boat"},
@@ -147,7 +148,7 @@ func equipmentSnapshot(it equipmentItem) recordSnapshot {
 			"part_number": it.PartNumber, "quantity": it.Quantity, "required_quantity": nilInt(it.RequiredQuantity),
 			"status": it.Status, "zone_id": nilStringPtr(it.ZoneID), "bin_id": nilStringPtr(it.BinID),
 			"location_detail": it.LocationDetail, "install_date": it.InstallDate,
-			"profile_id": it.ProfileID, "kind": it.Kind, "aliases": aliases, "verified_aboard": it.VerifiedAboard, "notes": it.Notes,
+			"profile_id": it.ProfileID, "part_of": nilStringPtr(it.PartOf), "kind": it.Kind, "aliases": aliases, "verified_aboard": it.VerifiedAboard, "notes": it.Notes,
 			"category": it.Category, "zone_name": it.ZoneName, "bin_code": it.BinCode,
 			"sources": it.Sources, "capacity_ah": it.CapacityAh, "cells": it.Cells,
 			"warn_voltage": it.WarnVoltage, "high_voltage": it.HighVoltage, "tank_warn_percent": it.TankWarnPercent, "tank_alarm_percent": it.TankAlarmPercent, "tank_alarms_off": it.TankAlarmsOff,
@@ -238,6 +239,8 @@ func mapInventoryError(err error) error {
 		return fieldErr("sources", "%s", err)
 	case errors.Is(err, errEquipmentIsVessel):
 		return fieldErr("id", "%s", err)
+	case isPartOfError(err):
+		return fieldErr("part_of", "%s", err)
 	}
 	var inUse *inventoryInUseError
 	if errors.As(err, &inUse) {
@@ -310,7 +313,14 @@ func equipmentDeleteEffects(q sqlQueryer, before recordSnapshot) ([]string, erro
 	if err != nil {
 		return nil, fmt.Errorf("count alarm rules: %w", err)
 	}
+	parts, err := count(`SELECT COUNT(*) FROM equipment WHERE part_of = ?`)
+	if err != nil {
+		return nil, fmt.Errorf("count parts: %w", err)
+	}
 	var out []string
+	if parts > 0 {
+		out = append(out, fmt.Sprintf("unlinks its %s, which stay as items of their own", plural(parts, "part", "parts")))
+	}
 	if alarms > 0 {
 		// Deleting the item gives its alarms back to the vessel when it has a
 		// source to name them by, and removes them when it has none.

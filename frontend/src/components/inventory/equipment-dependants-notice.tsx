@@ -1,5 +1,5 @@
 import type { DependantsState } from '@/hooks/use-equipment-dependants'
-import { describeDependants } from '@/lib/equipment-dependants'
+import { describeDependants, describeParts } from '@/lib/equipment-dependants'
 
 /** What deleting an item does to the things that use it. Nothing is removed with it. */
 export const DELETE_CONSEQUENCE =
@@ -35,10 +35,11 @@ export function EquipmentDependantsNotice({ state, consequence }: EquipmentDepen
     )
   }
   const sentence = describeDependants(state.dependants)
-  if (sentence === '') return null
+  const parts = describeParts(state.dependants)
+  if (sentence === '' && parts === '') return null
   return (
     <p data-testid="equipment-dependants" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
-      {sentence} {consequence}
+      {[parts, sentence === '' ? '' : `${sentence} ${consequence}`].filter((part) => part !== '').join(' ')}
     </p>
   )
 }

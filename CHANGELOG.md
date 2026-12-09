@@ -51,6 +51,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Say what an item is part of.** An equipment item now has a **Part of**
+  choice in the Organisation section, so you can say that a starter battery sits
+  inside its engine. The larger item lists its parts, each one a link to its
+  page. Part of means physically inside: it doesn't say what powers what. If you
+  delete the larger item, its parts stay as items of their own, and the delete
+  confirmation names them first. Mate can set it too. A heater with no switch of
+  its own is still refused as the hot water heater, and the message now says why:
+  a heater on a shared circuit can't be controlled, so give it a switch of its
+  own.
 - **The Hot Water tile shows the tank temperature, and an alarm tells you when
   the sensor goes quiet.** If you've assigned a temperature sensor to the heater
   item, the tile shows a line such as "Tank 58 °C" in your units, or "Tank --"

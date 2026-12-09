@@ -163,6 +163,8 @@ export interface EquipmentItem {
   /** The live hour meter derived from the source, such as 'propulsion.port.runTime'; '' when it has none. */
   hour_meter_source: string
   profile_id: string
+  /** The id of the one larger item this sits inside (ADR 0314), null when none. May be the Vessel's id. */
+  part_of: string | null
   /** Derived from the profile on every read: 'other' with no profile, '' when the profile cannot be read. */
   kind: EquipmentKindId | ''
   aliases: string[]
@@ -220,6 +222,8 @@ export interface EquipmentInput {
   tank_alarm_percent: number
   tank_alarms_off: boolean
   profile_id: string
+  /** The larger item this sits inside, null for none. Sent on every save: an update without it is refused. */
+  part_of: string | null
   aliases: string[]
   verified_aboard: boolean
   notes: string
@@ -255,6 +259,7 @@ export const BLANK_DRAFT: EquipmentInput = {
   tank_alarm_percent: 0,
   tank_alarms_off: false,
   profile_id: '',
+  part_of: null,
   aliases: [],
   verified_aboard: false,
   notes: '',
@@ -335,7 +340,14 @@ function equipmentDeleted(id: string): Promise<void> {
     const filter = key[1] as { equipment?: string } | undefined
     return filter?.equipment === id
   })
-  return invalidateQueries([EQUIPMENT])
+  // The delete unlinked the item's parts, and a part's cached record still
+  // names it: saving that record as it stands would be refused. The response
+  // doesn't say which items were parts, so every other cached item re-reads.
+  const deletedKey = itemPath(id)
+  const isOtherItemKey = (key: readonly unknown[]) =>
+    key.length === 1 && typeof key[0] === 'string' && key[0] !== deletedKey && /^\/api\/inventory\/equipment\/[^/?]+$/.test(key[0])
+  const partsRead = invalidateQueries([], (key) => !isOtherItemKey(key))
+  return Promise.all([invalidateQueries([EQUIPMENT]), partsRead]).then(() => undefined)
 }
 
 /**
@@ -541,6 +553,7 @@ export function toEquipmentInput(item: EquipmentItem): EquipmentInput {
     tank_alarm_percent: item.tank_alarm_percent,
     tank_alarms_off: item.tank_alarms_off,
     profile_id: item.profile_id,
+    part_of: item.part_of,
     aliases: item.aliases,
     verified_aboard: item.verified_aboard,
     notes: item.notes,

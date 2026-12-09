@@ -45,6 +45,11 @@ type dependantAlarmRule struct {
 	Kind  string `json:"kind"`
 }
 
+type dependantPart struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // equipmentDependants is everything that reads or follows one item. Every
 // group is a non-nil slice so the JSON is arrays, never null.
 type equipmentDependants struct {
@@ -53,6 +58,8 @@ type equipmentDependants struct {
 	Roles      []dependantRole      `json:"roles"`
 	AlarmRules []dependantAlarmRule `json:"alarm_rules"`
 	Features   []string             `json:"features"`
+	// Parts are the items that are part of this one; a delete unlinks them.
+	Parts []dependantPart `json:"parts"`
 }
 
 // dependantFeature is a backend feature that reads every mapped item of the
@@ -96,7 +103,7 @@ func equipmentDependantsFor(id string) (equipmentDependants, error) {
 // goes; "" is the whole item.
 func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependants, error) {
 	out := equipmentDependants{ItemID: id,
-		Tiles: []dependantTile{}, Roles: []dependantRole{}, AlarmRules: []dependantAlarmRule{}, Features: []string{}}
+		Tiles: []dependantTile{}, Roles: []dependantRole{}, AlarmRules: []dependantAlarmRule{}, Features: []string{}, Parts: []dependantPart{}}
 	item, err := globalDocumentStore.GetEquipment(id)
 	if err != nil {
 		return out, err
@@ -106,6 +113,13 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 	if only != "" {
 		source = strings.TrimSpace(item.Sources[string(only)])
 		group = only
+	}
+	// A delete unlinks the item's parts, so only the whole-item question lists
+	// them.
+	if only == "" {
+		if out.Parts, err = globalDocumentStore.PartsOf(id); err != nil {
+			return out, err
+		}
 	}
 	// The item's own source is read by the tiles, the roles and the checks
 	// below; an extra source (the AC meter, a temperature sensor) by nothing
