@@ -9,7 +9,8 @@ import type { NoteLink } from '@/lib/note-links'
 // from the Notes panel and from the Documents viewer, neither of which the
 // kiosk route mounts, but a lazy import here still keeps that dependency
 // graph out of every chunk the kiosk DOES load eagerly.
-const NoteMarkdownImpl = lazy(() => import('./note-markdown-impl'))
+export const loadNoteMarkdown = () => import('./note-markdown-impl')
+const NoteMarkdownImpl = lazy(loadNoteMarkdown)
 
 interface NoteMarkdownProps {
   content: string

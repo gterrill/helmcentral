@@ -30,10 +30,14 @@ vi.mock('@/lib/image-downscale', () => ({
 // can pin what happens when the server refuses that pick.
 // The viewer drawer has its own tests (documents-panel's viewer); here only
 // which document the editor asks it to open matters.
+// viewerPatchNote is the patchNote the editor hands the viewer, so a test can
+// save through it the way the viewer would.
+let viewerPatchNote: ((id: string, patch: { title?: string; body?: string }) => Promise<unknown>) | null = null
 vi.mock('@/components/documents/document-viewer-sheet', () => ({
-  DocumentViewerSheet: ({ documentId }: { documentId: string | null }) => (
-    documentId ? <div data-testid="viewer-stub">viewing {documentId}</div> : null
-  ),
+  DocumentViewerSheet: ({ documentId, patchNote }: { documentId: string | null; patchNote: typeof viewerPatchNote }) => {
+    viewerPatchNote = patchNote
+    return documentId ? <div data-testid="viewer-stub">viewing {documentId}</div> : null
+  },
 }))
 vi.mock('@/lib/document-download', () => ({
   documentContentUrl: (id: string) => `/api/documents/${id}/content`,
@@ -2629,6 +2633,24 @@ describe('EquipmentEditor', () => {
       await waitForLoaded()
       fireEvent.click(await screen.findByText('Manual'))
       expect(screen.getByTestId('viewer-stub')).toHaveTextContent('viewing d1')
+    })
+
+    it('renaming a note in the viewer shows the new title in the Documents list', async () => {
+      const note = { ...pdf, title: 'Old name', kind: 'note', mime: 'text/markdown' }
+      currentDocuments = [note]
+      const baseImpl = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url).endsWith('/api/notes/d1') && init?.method === 'PATCH') {
+          currentDocuments = [{ ...note, title: 'New name' }]
+          return Promise.resolve({ ok: true, json: async () => ({ document: { id: 'd1', title: 'New name' }, body: '' }) })
+        }
+        return baseImpl(url, init)
+      })
+      render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+      await waitForLoaded()
+      expect(await screen.findByText('Old name')).toBeInTheDocument()
+      await act(async () => { await viewerPatchNote!('d1', { title: 'New name' }) })
+      expect(await screen.findByText('New name')).toBeInTheDocument()
     })
 
     it('Open from the menu opens the viewer without dirtying the form', async () => {

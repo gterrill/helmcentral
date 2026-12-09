@@ -81,7 +81,7 @@ function LabelDialog({ open, onOpenChange, title, description, labels, sheet, em
         </DialogContent>
       </Dialog>
       {open && !empty && createPortal(
-        <div className="label-print-root"><LabelSheet labels={labels} sheet={sheet} /></div>,
+        <div className="label-print-root" data-print-root><LabelSheet labels={labels} sheet={sheet} /></div>,
         document.body,
       )}
     </>

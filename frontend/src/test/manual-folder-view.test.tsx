@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { testRouter } from './helpers/router'
 
 import { ManualFolderView } from '@/components/documents/manual-folder-view'
+import { SaveBarSlot } from '@/components/patterns/save-bar-slot'
 import { useManuals } from '@/hooks/use-manuals'
 import { useNotes } from '@/hooks/use-notes'
 import type { ManualTreeNode } from '@/hooks/use-manuals'
@@ -28,14 +30,7 @@ vi.mock('@/hooks/use-notes')
 // and that Save goes through use-notes.ts's patchNote, so it stands in a
 // lightweight fake exposing exactly that contract (value/onSave), the same
 // way a heavy lazy dependency is stubbed anywhere else in this suite.
-vi.mock('@/components/note-editor', () => ({
-  NoteEditor: ({ value, onSave }: { value: string; onSave: (body: string) => void | Promise<void> }) => (
-    <div>
-      <p>editor: {value}</p>
-      <button type="button" onClick={() => { void onSave(`${value} edited`) }}>Save</button>
-    </div>
-  ),
-}))
+vi.mock('@/components/note-editor', () => import('./helpers/fake-note-editor'))
 
 // checklist-runner.tsx has its own full coverage (checklist-runner.test.tsx)
 // against a mocked use-checklist-run - this file only needs to prove
@@ -71,6 +66,7 @@ function makeManualsMock(overrides: Partial<ManualsMock> = {}): ManualsMock {
     flagManual: vi.fn(),
     clearManual: vi.fn(),
     reorder: vi.fn(),
+    renameNode: vi.fn(),
     ...overrides,
   }
 }
@@ -102,6 +98,24 @@ function rootTree(children: ManualTreeNode[], overrides: Partial<ManualTreeNode>
     children,
     ...overrides,
   }
+}
+
+// The shell's header carries the SaveBarSlot a dirty draft's save bar portals
+// into (App.tsx); this stand-in header is what the tests look for it in.
+function renderView(props: Partial<React.ComponentProps<typeof ManualFolderView>> = {}) {
+  return render(
+    <>
+      <header data-testid="header" className="relative"><SaveBarSlot /></header>
+      <ManualFolderView
+        folderId="m1"
+        sectionId="n1"
+        onSectionChange={vi.fn()}
+        onDemoted={vi.fn()}
+        onNavigateDocument={vi.fn()}
+        {...props}
+      />
+    </>,
+  )
 }
 
 beforeEach(() => {
@@ -187,15 +201,376 @@ describe('ManualFolderView: reading and editing a section', () => {
     mockedUseManuals.mockReturnValue(makeManualsMock({ tree: rootTree([docNode({ id: 'n1', name: 'Genset start-up' })]) }))
     mockedUseNotes.mockReturnValue(makeNotesMock({ getNote, patchNote }))
 
-    render(<ManualFolderView folderId="m1" sectionId="n1" onSectionChange={vi.fn()} onDemoted={vi.fn()} onNavigateDocument={vi.fn()} />)
+    renderView()
     await screen.findByText('Open the seacock first.')
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    expect(screen.getByText('editor: Open the seacock first.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Note body')).toHaveValue('Open the seacock first.')
 
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Open the seacock first. edited' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => expect(patchNote).toHaveBeenCalledWith('n1', { body: 'Open the seacock first. edited' }))
+  })
+})
+
+// Save sits at the top: the app header's save bar (the CRUD pattern library's
+// SaveBar), not a button under the text. It appears once the operator has
+// changed something, and while it is there the only ways out are Save and
+// Discard.
+describe('ManualFolderView: saving a note from the header', () => {
+  async function openEditor(overrides: Partial<NotesMock> = {}) {
+    const getNote = vi.fn().mockResolvedValue({ document: docNode(), body: 'Open the seacock first.' })
+    const patchNote = vi.fn().mockResolvedValue({ document: docNode(), body: 'Open the seacock first. edited' })
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: rootTree([docNode({ id: 'n1', name: 'Genset start-up' })]) }))
+    mockedUseNotes.mockReturnValue(makeNotesMock({ getNote, patchNote, ...overrides }))
+    renderView()
+    await screen.findByText('Open the seacock first.')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    return { patchNote }
+  }
+  const header = () => within(screen.getByTestId('header'))
+
+  it('shows no Save until something changes, then offers Save and Discard in the header', async () => {
+    await openEditor()
+    expect(header().queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+
+    expect(header().getByText('Unsaved changes')).toBeInTheDocument()
+    expect(header().getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(header().getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+  })
+
+  it('draws no Save button under the text', async () => {
+    await openEditor()
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+    const pane = screen.getByLabelText('Note body').closest('[data-testid="reading-pane"]') as HTMLElement
+    expect(within(pane).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  })
+
+  it('hides the Read toggle while there are unsaved changes', async () => {
+    await openEditor()
+    expect(screen.getByRole('button', { name: 'Read' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+
+    expect(screen.queryByRole('button', { name: 'Read' })).not.toBeInTheDocument()
+  })
+
+  it('Save patches the note and returns to the read view', async () => {
+    const { patchNote } = await openEditor()
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+
+    fireEvent.click(header().getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(patchNote).toHaveBeenCalledWith('n1', { body: 'Closed.' }))
+    await waitFor(() => expect(screen.queryByLabelText('Note body')).not.toBeInTheDocument())
+    expect(header().queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  })
+
+  it('Discard throws the edits away and shows the saved note again', async () => {
+    const { patchNote } = await openEditor()
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Something else' } })
+
+    fireEvent.click(header().getByRole('button', { name: 'Discard' }))
+
+    expect(screen.queryByLabelText('Note body')).not.toBeInTheDocument()
+    expect(screen.getByText('Open the seacock first.')).toBeInTheDocument()
+    expect(header().queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(patchNote).not.toHaveBeenCalled()
+
+    // The next Edit starts from the saved note, not from the thrown-away draft.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByLabelText('Note body')).toHaveValue('Open the seacock first.')
+    expect(screen.getByLabelText('Title')).toHaveValue('Genset start-up')
+  })
+
+  it('a failed save shows the error in the bar and stays dirty in edit mode', async () => {
+    const patchNote = vi.fn().mockRejectedValue(new Error('disk full'))
+    await openEditor({ patchNote })
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+
+    fireEvent.click(header().getByRole('button', { name: 'Save' }))
+
+    expect(await header().findByRole('alert')).toHaveTextContent('disk full')
+    expect(screen.getByLabelText('Note body')).toHaveValue('Closed.')
+    expect(header().getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Read' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ManualFolderView: Export PDF', () => {
+  async function openNote() {
+    const getNote = vi.fn().mockResolvedValue({ document: docNode(), body: 'Open the seacock first.' })
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: rootTree([docNode({ id: 'n1', name: 'Genset start-up' })]) }))
+    mockedUseNotes.mockReturnValue(makeNotesMock({ getNote }))
+    renderView()
+    await screen.findByText('Open the seacock first.')
+  }
+
+  it('is offered beside Edit once the note has loaded', async () => {
+    await openNote()
+    expect(screen.getByRole('button', { name: 'Export PDF' })).toBeEnabled()
+  })
+
+  it('is hidden while editing, and back after Read', async () => {
+    await openNote()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByRole('button', { name: 'Export PDF' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }))
+    expect(screen.getByRole('button', { name: 'Export PDF' })).toBeInTheDocument()
+  })
+
+  it('is hidden while a checklist runs', async () => {
+    const getNote = vi.fn().mockResolvedValue({
+      document: docNode(),
+      body: '- [ ] Seacocks open',
+      checklist: [{ item_key: 'k1', occurrence: 0, text: 'Seacocks open', depth: 0 }],
+    })
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: rootTree([docNode({ id: 'n1', name: 'Genset start-up' })]) }))
+    mockedUseNotes.mockReturnValue(makeNotesMock({ getNote }))
+    renderView()
+    fireEvent.click(await screen.findByRole('button', { name: /Start checklist/ }))
+
+    expect(screen.queryByRole('button', { name: 'Export PDF' })).not.toBeInTheDocument()
+  })
+
+  it('is not offered for a filed document that is not a note', () => {
+    mockedUseManuals.mockReturnValue(makeManualsMock({
+      tree: rootTree([docNode({ id: 'd1', name: 'Data plate photo', kind: 'file', note_type: undefined })]),
+    }))
+    renderView({ sectionId: 'd1' })
+
+    expect(screen.queryByRole('button', { name: 'Export PDF' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ManualFolderView: the title field in Edit', () => {
+  async function openEditor(patchNote = vi.fn().mockResolvedValue({ document: docNode(), body: 'Open the seacock first.' })) {
+    const getNote = vi.fn().mockResolvedValue({ document: docNode(), body: 'Open the seacock first.' })
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: rootTree([docNode({ id: 'n1', name: 'Genset start-up' })]) }))
+    mockedUseNotes.mockReturnValue(makeNotesMock({ getNote, patchNote }))
+    renderView()
+    await screen.findByText('Open the seacock first.')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    return { patchNote }
+  }
+  const header = () => within(screen.getByTestId('header'))
+
+  it('shows a Title field above the editor holding the current title', async () => {
+    await openEditor()
+    const title = screen.getByLabelText('Title')
+    expect(title).toHaveValue('Genset start-up')
+    expect(title.compareDocumentPosition(screen.getByLabelText('Note body')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('changing the title alone makes the draft dirty and saves the title alone', async () => {
+    const { patchNote } = await openEditor()
+    expect(header().queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '  Genset shutdown  ' } })
+    fireEvent.click(header().getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(patchNote).toHaveBeenCalledTimes(1))
+    expect(patchNote).toHaveBeenCalledWith('n1', { title: 'Genset shutdown' })
+  })
+
+  it('a blank title blocks Save and says the note needs a title', async () => {
+    const { patchNote } = await openEditor()
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: '   ' } })
+
+    expect(header().getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByText('The note needs a title.')).toBeInTheDocument()
+    expect(patchNote).not.toHaveBeenCalled()
+  })
+})
+
+// A draft that is dirty holds any move off the open section: the router's own
+// unsaved-changes prompt (Save and continue / Discard / Cancel) decides.
+describe('ManualFolderView: unsaved edits and moving to another section', () => {
+  const twoSections = () => rootTree([
+    docNode({ id: 'n1', name: 'Genset start-up' }),
+    docNode({ id: 'n2', name: 'Genset shutdown', sort_index: 1 }),
+  ])
+  const bodies: Record<string, string> = { n1: 'Open the seacock first.', n2: 'Close the seacock last.' }
+  const getNote = vi.fn().mockImplementation(async (id: string) => ({ document: docNode({ id }), body: bodies[id] }))
+  const sectionOf = (router: ReturnType<typeof testRouter>['router']) => {
+    const location = router.getSnapshot().location
+    return location.panel === 'documents' && location.route.view === 'browse' ? location.route.sectionId : undefined
+  }
+
+  function renderRouted(patchNote = vi.fn()) {
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: twoSections() }))
+    mockedUseNotes.mockReturnValue(makeNotesMock({ getNote, patchNote }))
+    const { router, wrapper } = testRouter('/documents?folder=m1&section=n1')
+    const onSectionChange = (id: string | null) =>
+      router.navigate({ panel: 'documents', route: { view: 'browse', folderId: 'm1', sectionId: id, documentId: null } })
+    const view = (sectionId: string | null) => (
+      <>
+        <header data-testid="header" className="relative"><SaveBarSlot /></header>
+        <ManualFolderView folderId="m1" sectionId={sectionId} onSectionChange={onSectionChange} onNavigateDocument={vi.fn()} />
+      </>
+    )
+    const utils = render(view('n1'), { wrapper })
+    return { router, patchNote, utils, view }
+  }
+
+  it('holds the move to another section while the draft is dirty', async () => {
+    const { router } = renderRouted()
+    await screen.findByText('Open the seacock first.')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Genset shutdown' }))
+
+    expect(sectionOf(router)).toBe('n1')
+    expect(router.getSnapshot().pending).not.toBeNull()
+    expect(router.getSnapshot().pending?.kind).toBe('dirty')
+  })
+
+  it('Save and continue saves the draft and then opens the other section', async () => {
+    const patchNote = vi.fn().mockResolvedValue({ document: docNode(), body: 'Closed.' })
+    const { router } = renderRouted(patchNote)
+    await screen.findByText('Open the seacock first.')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Genset shutdown' }))
+
+    await act(async () => { await router.saveAndContinue() })
+
+    expect(patchNote).toHaveBeenCalledWith('n1', { body: 'Closed.' })
+    expect(sectionOf(router)).toBe('n2')
+  })
+
+  it('does not hold the move while the note is only being read, or is open but untouched', async () => {
+    const { router } = renderRouted()
+    await screen.findByText('Open the seacock first.')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Genset shutdown' }))
+
+    expect(router.getSnapshot().pending).toBeNull()
+    expect(sectionOf(router)).toBe('n2')
+  })
+
+  it('a save that answers after another section was opened leaves that section alone', async () => {
+    let finish!: (value: { document: ManualTreeNode; body: string }) => void
+    const patchNote = vi.fn(() => new Promise<{ document: ManualTreeNode; body: string }>((resolve) => { finish = resolve }))
+    const { utils, view } = renderRouted(patchNote)
+    await screen.findByText('Open the seacock first.')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.change(screen.getByLabelText('Note body'), { target: { value: 'Closed.' } })
+    fireEvent.click(within(screen.getByTestId('header')).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patchNote).toHaveBeenCalled())
+
+    utils.rerender(view('n2'))
+    await screen.findByText('Close the seacock last.')
+    await act(async () => { finish({ document: docNode(), body: 'Closed.' }) })
+
+    expect(screen.getByText('Close the seacock last.')).toBeInTheDocument()
+    expect(screen.queryByText('Closed.')).not.toBeInTheDocument()
+  })
+})
+
+describe('ManualFolderView: renaming and details from the tree', () => {
+  const tree = () => rootTree([
+    docNode({ id: 'n1', name: 'Departure Checklist' }),
+    { type: 'folder', id: 'f1', name: 'Engine room', sort_index: 1, updated_at: '2026-01-01T00:00:00Z', children: [] },
+  ])
+
+  it('every section row has an actions menu named for the section', () => {
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree() }))
+    renderView({ sectionId: null })
+
+    expect(screen.getByRole('button', { name: 'Actions for "Departure Checklist"' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions for "Engine room"' })).toBeInTheDocument()
+  })
+
+  it('keeps the menu trigger at the 44px touch target', () => {
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree() }))
+    renderView({ sectionId: null })
+
+    const trigger = screen.getByRole('button', { name: 'Actions for "Departure Checklist"' })
+    expect(trigger.className).toContain('h-11')
+    expect(trigger.className).toContain('w-11')
+  })
+
+  it('hides the menus while Arrange is on', () => {
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree() }))
+    renderView({ sectionId: null })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange' }))
+
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument()
+  })
+
+  it('a document row offers Rename and Details…, a folder row only Rename', () => {
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree() }))
+    renderView({ sectionId: null, onEditDocument: vi.fn() })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for "Departure Checklist"' }))
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Details…' })).toBeInTheDocument()
+  })
+
+  it('Rename on a document asks for a Title and renames it', async () => {
+    const renameNode = vi.fn().mockResolvedValue(undefined)
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree(), renameNode }))
+    renderView({ sectionId: null })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for "Departure Checklist"' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const field = await screen.findByLabelText('Title')
+    expect(field).toHaveValue('Departure Checklist')
+    fireEvent.change(field, { target: { value: 'Leaving the dock' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(renameNode).toHaveBeenCalledWith({ type: 'document', id: 'n1' }, 'Leaving the dock'))
+    await waitFor(() => expect(screen.queryByLabelText('Title')).not.toBeInTheDocument())
+  })
+
+  it('Rename on a folder asks for a Folder name and renames the folder', async () => {
+    const renameNode = vi.fn().mockResolvedValue(undefined)
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree(), renameNode }))
+    renderView({ sectionId: null })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for "Engine room"' }))
+    expect(screen.queryByRole('menuitem', { name: 'Details…' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const field = await screen.findByLabelText('Folder name')
+    fireEvent.change(field, { target: { value: 'Engine bay' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(renameNode).toHaveBeenCalledWith({ type: 'folder', id: 'f1' }, 'Engine bay'))
+  })
+
+  it('a failed rename says why and keeps the dialog open', async () => {
+    const renameNode = vi.fn().mockRejectedValue(new Error('folder name already exists'))
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree(), renameNode }))
+    renderView({ sectionId: null })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for "Engine room"' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    fireEvent.change(await screen.findByLabelText('Folder name'), { target: { value: 'Galley' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('folder name already exists')).toBeInTheDocument()
+    expect(screen.getByLabelText('Folder name')).toBeInTheDocument()
+  })
+
+  it('Details… opens that document\'s Details page', () => {
+    const onEditDocument = vi.fn()
+    mockedUseManuals.mockReturnValue(makeManualsMock({ tree: tree() }))
+    renderView({ sectionId: null, onEditDocument })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for "Departure Checklist"' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Details…' }))
+
+    expect(onEditDocument).toHaveBeenCalledWith('n1')
   })
 })
 

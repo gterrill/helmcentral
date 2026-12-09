@@ -317,6 +317,14 @@ export function EquipmentEditor(
       setSaveError(`The documents list could not be reloaded: ${errorMessage(err)}`)
     })
   }, [refreshDocuments])
+  // A note renamed in the viewer shows its new title in the Documents tab:
+  // the item's own record carries the linked documents' titles, and the
+  // viewer can't name this item's query.
+  const saveViewerNote = useCallback(async (noteId: string, patch: Parameters<typeof saveNote>[1]) => {
+    const saved = await saveNote(noteId, patch)
+    if (patch.title !== undefined && id !== null) reloadDocuments(id)
+    return saved
+  }, [id, reloadDocuments])
   const [pendingRemoves, setPendingRemoves] = useState<string[]>([])
   // Resets pendingAdds/pendingRemoves the moment `id` itself changes - in
   // the SAME render as the change, via React's own "adjust state while
@@ -1557,7 +1565,7 @@ export function EquipmentEditor(
         documentId={viewerDocumentId}
         onDocumentChange={setViewerDocumentId}
         getNote={fetchNote}
-        patchNote={saveNote}
+        patchNote={saveViewerNote}
       />
       <DocumentLinkPicker
         open={pickerOpen}

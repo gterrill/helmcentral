@@ -91,4 +91,39 @@ describe('SaveBar', () => {
   it('does not require a slot while nothing is dirty', () => {
     expect(() => render(<SaveBar dirty={false} onSave={vi.fn()} onDiscard={vi.fn()} />)).not.toThrow()
   })
+
+  // A modal's overlay covers the header, so a modal draws the same bar in its
+  // own layout instead.
+  describe('inline', () => {
+    it('renders in place with no header slot, and renders nothing while clean', () => {
+      const { rerender } = render(<main data-testid="body"><SaveBar inline dirty={false} onSave={vi.fn()} onDiscard={vi.fn()} /></main>)
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+
+      rerender(<main data-testid="body"><SaveBar inline dirty onSave={vi.fn()} onDiscard={vi.fn()} /></main>)
+      const body = screen.getByTestId('body')
+      expect(within(body).getByText('Unsaved changes')).toBeInTheDocument()
+      expect(within(body).getByRole('button', { name: 'Save' })).toBeInTheDocument()
+      expect(within(body).getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    })
+
+    it('calls onSave and onDiscard, blocks Save with saveDisabled, and shows the error', () => {
+      const onSave = vi.fn()
+      const onDiscard = vi.fn()
+      const { rerender } = render(<SaveBar inline dirty onSave={onSave} onDiscard={onDiscard} error="disk full" />)
+      expect(screen.getByRole('alert')).toHaveTextContent('disk full')
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(onDiscard).toHaveBeenCalledTimes(1)
+
+      rerender(<SaveBar inline dirty saveDisabled onSave={onSave} onDiscard={onDiscard} />)
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    })
+
+    it('disables both buttons and shows the busy label while saving', () => {
+      render(<SaveBar inline dirty saving onSave={vi.fn()} onDiscard={vi.fn()} />)
+      expect(screen.getByRole('button', { name: /saving/i })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled()
+    })
+  })
 })

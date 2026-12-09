@@ -53,11 +53,9 @@ import {
 } from '@/lib/note-editor-config'
 import { insertDictatedText } from '@/lib/note-editor-dictation'
 import { insertUploadedPhotos, type UploadedPhoto } from '@/lib/note-editor-image-insert'
-import { useUnsavedWorkReport } from '@/hooks/use-navigation-guard'
 import { resolveNoteHref } from '@/lib/note-links'
 import { cn } from '@/lib/utils'
 
-import type { NoteEditorProps } from './note-editor'
 import { errorMessage } from '@/lib/errors'
 
 // Plan "Notes and the Boat's Manual" §7 (Phase 2b) / ADR 0117: the actual
@@ -280,18 +278,18 @@ const NOTE_EDITOR_COMPONENTS = {
 }
 
 // ── the editor body ──────────────────────────────────────────────────────
-// ADR 0124: split out of what used to be the whole of NoteEditorImpl, so
-// note-capture-sheet.tsx can embed the ADR 0117 editor - toolbar, WYSIWYG
-// surface, Markdown source escape hatch, the lot - without its Save button
-// and dirty line. Capture keeps exactly one commit action (its own Capture
-// button); a second, disconnected Save inside the body would be a second
-// unsaved buffer over the same note, which is the ambiguity a helm screen
-// cannot afford. NoteEditorImpl below is now this plus a footer.
+// ADR 0124: the ADR 0117 editor - toolbar, WYSIWYG surface, Markdown source
+// escape hatch, the lot - with no Save button or dirty line of its own. Each
+// screen that embeds it (note capture, the manual's reading pane, the document
+// viewer) keeps exactly one commit action; a second, disconnected Save inside
+// the body would be a second unsaved buffer over the same note, which is the
+// ambiguity a helm screen cannot afford. ADR 0315: this is the only editor.
 
 export interface NoteEditorBodyProps {
-  /** The note's current Markdown body - see NoteEditorProps.value's own
-   * doc comment (note-editor.tsx) for why this is read once, at
-   * construction, and not reacted to afterwards. */
+  /** The note's current Markdown body. Read once, when the editor is
+   * constructed, and not reacted to afterwards: a changed value on an
+   * already-live editor would either be ignored or throw away the operator's
+   * edits. To show another body, unmount the editor and mount it again. */
   value: string
   /** Puts the caret in the body the moment it mounts - the capture sheet
    * wants this (ADR 0124: "the operator presses New Note... and gets the
@@ -299,28 +297,22 @@ export interface NoteEditorBodyProps {
    * not, since the operator hasn't asked to type yet. */
   autoFocus?: boolean
   /** Fires on an operator edit only - WYSIWYG or source mode - never on
-   * mount, never from Plate's own mount-time normalisation. Same mountedRef
-   * gate NoteEditorImpl's markDirty used to carry directly; it now lives
-   * here so every caller (the footer below, and the capture sheet) gets it
-   * for free rather than re-deriving it.
+   * mount, never from Plate's own mount-time normalisation. The gate lives
+   * here so every caller gets it for free rather than re-deriving it.
    *
    * No payload (unlike onMarkdownChange below) - this is the sink for a
-   * caller that only needs to know an edit happened (NoteEditorImpl's own
-   * markDirty), so nothing here has to pay for serialising the Slate
-   * document just to hand over a string that gets thrown away. */
+   * caller that only needs to know an edit happened (the draft's dirty
+   * flag), so nothing here has to pay for serialising the Slate document
+   * just to hand over a string that gets thrown away. */
   onChange?: () => void
   /** Same edit gate as onChange, but carries the fresh Markdown body - for a
    * caller that actually needs it (the capture sheet's handleBodyChange,
    * tracking whether there's anything to Capture).
    *
-   * Code review: this used to be onChange's own payload, computed
-   * (serializeNoteMarkdown over the whole Slate document) on every keystroke
-   * regardless of whether anything read it - wasted work for
-   * NoteEditorImpl's markDirty, which ignores its argument entirely. Kept as
-   * a second, optional prop instead of a return value or a ref read: a
-   * caller that needs it gets the same "fresh, not stale" guarantee the
-   * single onChange used to give (see the note this replaced, still true
-   * below at the Plate/source call sites) - `getMarkdown()` off the
+   * A second, optional prop rather than onChange's own payload, so the
+   * whole Slate document is serialised on a keystroke only when a caller
+   * reads it. It gives the "fresh, not stale" guarantee a return value or a
+   * ref read cannot (see the Plate/source call sites below) - `getMarkdown()` off the
    * imperative handle is a closure over state as of the LAST completed
    * render, and reading it from inside the event handler that is itself
    * about to cause the next render reads the value from before that
@@ -338,9 +330,8 @@ export interface NoteEditorBodyProps {
 export interface NoteEditorHandle {
   /** The current body as Markdown - sourceText verbatim in source mode
    * (plan §7's escape hatch is authoritative over its own buffer), else
-   * through the same serializeNoteMarkdown the footer's own Save uses, so
-   * a caller that reads this at Capture time gets byte-for-byte what the
-   * editor would have written on Save. */
+   * through serializeNoteMarkdown, so a caller that reads this at Capture
+   * or Save time gets exactly what the editor holds. */
   getMarkdown(): string
   /** Inserts dictated text at the caret (ADR 0124's mic-in-the-editor
    * decision) - lib/note-editor-dictation.ts's insertDictatedText in
@@ -363,10 +354,7 @@ export const NoteEditorBody = forwardRef<NoteEditorHandle, NoteEditorBodyProps>(
     // A function, not a plain value: this runs AFTER the editor's plugins
     // are registered, which is what deserializeNoteMarkdown needs (it reads
     // plugin-provided type mappings off `editor`). Re-deserialised only
-    // once, here, at construction - see note-editor.tsx's own doc comment
-    // on NoteEditorProps.value: switching notes remounts this component
-    // (the caller keys it by note id) rather than this file reacting to a
-    // changed `value` prop on an already-live editor.
+    // once, here, at construction - see NoteEditorBodyProps.value.
     value: (ed) => deserializeNoteMarkdown(ed, value),
   })
 
@@ -392,7 +380,7 @@ export const NoteEditorBody = forwardRef<NoteEditorHandle, NoteEditorBodyProps>(
   // Takes a thunk, not the markdown itself: the Plate call site below has to
   // serialise the whole Slate document to produce it, and that cost is only
   // worth paying when onMarkdownChange is actually wired up - a caller that
-  // only wants onChange (markDirty, which ignores its argument) must not
+  // only wants onChange (which carries no argument) must not
   // pay for a serialisation nobody reads. handleSourceChange/insertDictation
   // already have their string for free (the textarea's own value), so
   // wrapping it in `() => next` there costs nothing either way.
@@ -503,54 +491,6 @@ export const NoteEditorBody = forwardRef<NoteEditorHandle, NoteEditorBodyProps>(
     </div>
   )
 })
-
-// ── the editor itself ────────────────────────────────────────────────────
-// The footer (Save button, dirty line, save error) composed on top of
-// NoteEditorBody - the shape every caller besides note-capture-sheet.tsx
-// still gets (the viewer's Edit toggle, manual-folder-view.tsx). Behaviour
-// unchanged from before the ADR 0124 split: nothing here reacts to `value`
-// changing identity after mount (switching notes remounts this component,
-// keyed by the caller), and dirty still only ever comes from NoteEditorBody
-// reporting an actual operator edit through onChange.
-
-export default function NoteEditorImpl({ value, onSave, saving = false }: NoteEditorProps) {
-  const bodyRef = useRef<NoteEditorHandle>(null)
-  const [dirty, setDirty] = useState(false)
-  useUnsavedWorkReport('note-editor', dirty)
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  const markDirty = useCallback(() => setDirty(true), [])
-
-  const handleSave = useCallback(async () => {
-    const markdown = bodyRef.current?.getMarkdown() ?? ''
-    try {
-      await onSave(markdown)
-      setDirty(false)
-      setSaveError(null)
-    } catch (err) {
-      // AGENTS.md fallback policy: surface the caller's own message rather
-      // than a generic failure, and leave `dirty` alone - a failed save
-      // must not look, to the operator, like a successful one.
-      setSaveError(errorMessage(err))
-    }
-  }, [onSave])
-
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      <NoteEditorBody ref={bodyRef} value={value} onChange={markDirty} />
-
-      {saveError && (
-        <p role="alert" className="text-xs text-destructive">{saveError}</p>
-      )}
-      <div className="flex items-center justify-end gap-2">
-        {dirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
-        <Button type="button" disabled={!dirty || saving} onClick={() => { void handleSave() }}>
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-      </div>
-    </div>
-  )
-}
 
 // ── toolbar ───────────────────────────────────────────────────────────────
 // Every control here is a direct editor.tf/editor.api call or a named

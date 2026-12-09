@@ -49,6 +49,8 @@ export interface RowActionsProps<T> {
   row: T
   actions: RowAction<T>[]
   label: string
+  /** Extra classes for the trigger button, e.g. a larger touch target in a dense list. */
+  triggerClassName?: string
 }
 
 /** A per-row overflow menu. Stops the click AND the keydown reaching a
@@ -60,7 +62,7 @@ export interface RowActionsProps<T> {
  * it's open) would otherwise still reach a clickable row wrapping it —
  * opening/navigating the row instead of, or on top of, whatever the menu
  * itself just did. */
-export function RowActions<T>({ row, actions, label }: RowActionsProps<T>) {
+export function RowActions<T>({ row, actions, label, triggerClassName }: RowActionsProps<T>) {
   if (actions.length === 0) return null
   return (
     <div
@@ -71,7 +73,7 @@ export function RowActions<T>({ row, actions, label }: RowActionsProps<T>) {
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button type="button" variant="ghost" size="icon" aria-label={label}>
+            <Button type="button" variant="ghost" size="icon" aria-label={label} className={triggerClassName}>
               <MoreVertical className="h-4 w-4" aria-hidden="true" />
             </Button>
           }
