@@ -126,6 +126,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Changed
 
+- **A gauge's alarm names the item that holds its path.** When you pick a path
+  for a gauge yourself, such as a tank's level, and you set a zone that raises an
+  alarm, the alarm card now names the equipment item that holds that path's
+  source, and the item's page lists the alarm. Nothing you saved changes. If you
+  give the source to another item, the alarm moves with it. A path no item holds
+  still gives an alarm with no item named.
 - **A part's gauges show a dash, not STALE, while its item is off.** An
   alternator that's part of a switched-off engine now shows a dash on its
   gauges, gauge groups and lamps once its reading is more than two minutes old,

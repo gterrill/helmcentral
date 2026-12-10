@@ -86,6 +86,11 @@ A rule made this way appears in the Alarms drawer's rules list, marked as coming
 from a gauge. You edit it on the gauge, not in the list. Removing the zone
 removes the rule.
 
+If you picked the gauge's path yourself and an equipment item holds that
+reading's source, the alarm card names the item. A gauge on a fuel tank's level
+names the tank, for example. If you later give that source to another item, the
+alarm follows it. A path no item holds gives an alarm with no item named.
+
 On a tile that shows a piece of equipment, such as an engine cluster, the zones
 belong to the equipment's profile. The form shows the profile's zones and says
 what else the change applies to. Saving the tile saves the profile, and every

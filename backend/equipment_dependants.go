@@ -146,7 +146,7 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 		out.Roles = append(out.Roles, dependantRole{Role: "solar_items_to_watch", Label: "Hot water solar charger"})
 	}
 
-	out.AlarmRules = collectDependantRules(id, source, ownGroup, roleFields, only)
+	out.AlarmRules = collectDependantRules(id, ownGroup, roleFields, only)
 
 	if source != "" && ownGroupAsked {
 		for _, f := range dependantFeatures {
@@ -291,10 +291,9 @@ func titleIfOwner(owner bool, name string) string {
 
 // collectDependantRules lists the alarm rules that follow the item: every rule
 // stored on it, rules that follow a role the item holds, and the ones raised
-// from a tank's levels or an item's profile zones, which carry the item id. A
-// plain gauge's zones carry no item and are found by the prefix of the path
-// under the item's source (ADR 0314: they move to item and reading later).
-func collectDependantRules(id, source string, ownGroup sourceGroup, roleFields []string, only sourceGroup) []dependantAlarmRule {
+// from a tank's levels, an item's profile zones or a plain gauge's zones, which
+// all carry the item id and the source group they read.
+func collectDependantRules(id string, ownGroup sourceGroup, roleFields []string, only sourceGroup) []dependantAlarmRule {
 	rules := []dependantAlarmRule{}
 	seen := map[string]bool{}
 	add := func(r alarmRule, kind string) {
@@ -304,11 +303,7 @@ func collectDependantRules(id, source string, ownGroup sourceGroup, roleFields [
 		seen[r.ID] = true
 		rules = append(rules, dependantAlarmRule{ID: r.ID, Label: r.Label, Kind: kind})
 	}
-	underSource := func(r alarmRule) bool {
-		return source != "" && (r.Path == source || strings.HasPrefix(r.Path, source+"."))
-	}
-	// The derived rules (a gauge's zones, a tank's levels) belong to the item's
-	// own source, never to an extra source.
+	// A tank's levels belong to the item's own source, never to an extra source.
 	ownGroupAsked := !isExtraGroup(only)
 	holdsRole := map[string]bool{}
 	for _, f := range roleFields {
@@ -329,12 +324,7 @@ func collectDependantRules(id, source string, ownGroup sourceGroup, roleFields [
 	// A zone rule is on the source its slot reads: the slot's source group, or
 	// the item's own group when it names none.
 	for _, r := range zoneDerivedAlarmRules() {
-		switch {
-		case r.ItemID == id:
-			if only == "" || firstNonEmpty(r.SourceGroup, string(ownGroup)) == string(only) {
-				add(r, dependantRuleZone)
-			}
-		case r.ItemID == "" && ownGroupAsked && underSource(r):
+		if r.ItemID == id && (only == "" || firstNonEmpty(r.SourceGroup, string(ownGroup)) == string(only)) {
 			add(r, dependantRuleZone)
 		}
 	}
