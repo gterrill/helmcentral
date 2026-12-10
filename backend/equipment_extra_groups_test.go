@@ -104,14 +104,17 @@ func TestAGaugeGroupCannotBeOfAnExtraGroupKind(t *testing.T) {
 	}
 }
 
-func TestTheSourceItemListRowsOfExtraGroupsAreNotAnItemsOwnSource(t *testing.T) {
+func TestAnItemsSourceRowsAreFoundByGroupAndItsOwnIsTheFirstOutsideTheExtras(t *testing.T) {
 	items := []sourceItem{
 		{ID: "g", Name: "Genset", Source: acGen, Group: sourceGenerator, Instance: "0"},
 		{ID: "g", Name: "Genset", Source: tempSensor24, Group: sourceTemperature, Instance: "24"},
 		{ID: "g", Name: "Genset", Source: acMeter0, Group: sourceAC, Instance: "0"},
 	}
-	byID := ownSourceItemsByID(items)
-	if len(byID) != 1 || byID["g"].Group != sourceGenerator {
-		t.Fatalf("byID: %+v", byID)
+	holdings := holdingsByID(items)
+	if first, ok := holdings.first("g"); len(holdings) != 1 || !ok || first.Group != sourceGenerator {
+		t.Fatalf("holdings: %+v", holdings)
+	}
+	if ac, ok := holdings.in("g", sourceAC); !ok || ac.Source != acMeter0 {
+		t.Fatalf("the AC meter is found by its group: %+v", ac)
 	}
 }

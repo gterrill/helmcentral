@@ -77,13 +77,17 @@ func TestUpdateEquipmentRefusesASourcesKeyThatIsNotTheGroup(t *testing.T) {
 	}
 }
 
-func TestUpdateEquipmentRefusesTwoSourcesForNow(t *testing.T) {
+func TestUpdateEquipmentTakesOneSourcePerGroupAndRefusesASecondInAGroup(t *testing.T) {
 	store := withTestDocumentStore(t)
 	id := seedSourced(t, store, "House bank", "electrical", "electrical.batteries.1")
 
 	code, out := putSourcesItem(t, id, `{"name":"House bank","part_of":null,"sources":{"battery":"electrical.batteries.1","generator":"electrical.generator.0"}}`)
-	if code != http.StatusBadRequest || out["field"] != "sources" || !strings.Contains(fmt.Sprint(out["message"]), "an item holds one source plus an AC meter and a temperature sensor for now") {
-		t.Fatalf("want the one-source refusal on sources, got %d %v", code, out)
+	if code != http.StatusOK {
+		t.Fatalf("two groups are fine, got %d %v", code, out)
+	}
+	code, out = putSourcesItem(t, id, `{"name":"House bank","part_of":null,"sources":{"battery":"electrical.batteries.1","battery-2":"electrical.batteries.2"}}`)
+	if code != http.StatusBadRequest || out["field"] != "sources" || !strings.Contains(fmt.Sprint(out["message"]), "one battery source") {
+		t.Fatalf("want the one-per-group refusal on sources, got %d %v", code, out)
 	}
 }
 

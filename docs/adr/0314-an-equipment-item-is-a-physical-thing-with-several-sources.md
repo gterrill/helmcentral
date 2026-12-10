@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-07). Partly built: PR 1 and PR 2 below. Amends
+Accepted (2026-12-07). Built across PR 1 to PR 8d, each described below. Amends
 [ADR 0187](0187-equipment-items-own-their-signalk-source.md) (one source per
 item, the item's kind taken from its source, the generator's AC input as a bare
 instance, state-of-charge bands bound by `path_role`),
@@ -108,6 +108,17 @@ An item holds at most one source of each group, and the store refuses a second.
 switch on the generator, such as its preheat, is a part of the generator with a
 switch of its own.
 
+Because an item holds several sources, "the item's source" means nothing on its
+own. A reader that means a group asks for that group: the inverter role finds a
+MultiPlus through its inverter source, the battery figures need a battery group,
+a tank's levels need a tank group, the hour meter comes from the engine or the
+generator, and a take moves only the group taken. Only a reader with no group to
+ask for, such as a tile that names none, uses the item's **own source**: the
+first group it holds in the order engine, battery, alternator, solar, tank,
+generator, charger, inverter, switch. An AC meter or a temperature sensor is
+never an own source. A MultiPlus that holds a charger and an inverter reads as
+its charger.
+
 **The profile sets the item's kind.** A source no longer says what the item is:
 the heater holds a switch and a temperature sensor, and neither makes it a
 heater. Its profile does.
@@ -126,8 +137,11 @@ heater. Its profile does.
   number to get one.
 
 - The heater holds its switch and, if fitted, its temperature sensor.
-- The generator holds `electrical.generator.<id>`, its start switch and the AC
-  meter on its output. The `generator_ac_instance` role goes.
+- The generator holds `electrical.generator.<id>`, the AC meter on its output
+  and, if the operator wants it recorded, the relay the GX starts it with. The
+  GX generator service drives that relay from `manualStart`, so Helmcentral reads
+  it and never writes it. A start from the panel or the generator's own button
+  shows through the AC meter. The `generator_ac_instance` role goes.
 - An engine holds `propulsion.<id>`.
 
 **One item may be part of another.** Each engine's starter battery is part of
@@ -366,7 +380,8 @@ source, so an operator sees nothing change.
   field does, and a refused source is a field error on `sources`.
 - **Readers ask by group.** `sourceOf(item, group)` returns an item's source in a
   group. `tileSource(item)` returns the one source for the readers that have no
-  group to ask for, such as tiles and lamps; PR 8 replaces it. The backend
+  group to ask for, such as tiles and lamps; PR 8b renamed it `ownSource`, and PR 8d
+  made it follow the group order. The backend
   readers that work from the vessel's list of sources already hold one
   `(item, group)` row each, so they needed no change. On the frontend,
   `itemSource` and `tileSource` in `lib/equipment-sources.ts` do the same, and
@@ -376,7 +391,7 @@ source, so an operator sees nothing change.
 
 The AC meter is the second source an item can hold, and the generator's AC input
 role is gone. An item now holds one source of its own plus at most one AC meter,
-until PR 8 lets it hold more.
+until PR 8d let it hold more.
 
 - **The `ac` group.** `electrical.ac.<id>` is a source shape like the other
   nine. Its signature is a real-power leaf (`phase.A.realPower`,
@@ -434,7 +449,7 @@ until PR 8 lets it hold more.
 The `temperature` group is the third source an item can hold, and the readers
 that meant "the item's own source" no longer say it as "not the AC meter". An
 item now holds one source of its own plus an AC meter and a temperature sensor,
-until PR 8 lets it hold more. PR 5b puts the heater's sensor on its tile.
+until PR 8d let it hold more. PR 5b puts the heater's sensor on its tile.
 
 - **The shape.** `environment.venus.<id>` is a source shape like the other ten,
   with `sourcePath` giving `"environment.venus." + id`. It covers GX inputs
@@ -608,7 +623,7 @@ the index rows.
   sets their `ItemID`). A band on a tile with no item, a hot water problem, a
   bus notification and the collision, anchor and forecast alarms carry none.
   The hot water alarms got an item in PR 7a, with the quiet-source alarm; the
-  rest follow in PR 8.
+  vessel-wide alarms carry none, and PR 8d keeps it so (see PR 8d).
 - **Cache.** Every equipment write already drops the cached refs, so a change to
   `part_of` alone and a delete that unlinks parts show on the next list. Tests
   hold that.
@@ -840,7 +855,7 @@ its own source.
   slot's own item, not the tile's. It still offers the tile item's profile
   readings to such a slot, as it did before.
 - **Not built.** One source per group per item and the generator's start relay
-  (8d). Plain gauge zones are matched to their item in 8c.
+  (built in 8d). Plain gauge zones are matched to their item in 8c.
 
 ## Built in PR 8c
 
@@ -872,3 +887,73 @@ when the rules are derived, so nothing stored changes and nothing migrates.
   empty and the rules derive with no item. `currentEquipmentIndex` logs the
   failure once, so nothing is hidden and the alarms still work.
 - **Lamps.** A lamp has no zones, so there is nothing to derive for it.
+
+## Built in PR 8d
+
+An item now holds one source per group, with no other limit, so a MultiPlus is
+one item that holds its charger and its inverter. The generator can hold the
+relay the GX starts it with, which Helmcentral never writes.
+
+- **The rule.** `checkSources` refuses a second source in a group, naming the
+  group and the source already held ("an item holds one charger source, and it
+  already holds ..."). The primary key `(item_id, source_group)` still backs it.
+  The old limit of one own source, one AC meter and one temperature sensor is
+  gone, and so is its message.
+- **The own source follows the item's kind.** `ownGroupOf(sources, kind)` takes
+  the held source of the group the kind stands for (`kindOwnGroups`: inverter for
+  a MultiPlus, generator for a generator, tank for a tank), and falls back to the
+  first group in `sourceGroupOrder` outside the extra groups when the item holds
+  none of its kind's group or its kind (Other, Heater, Circuit) stands for none.
+  This is the operator's decision, replacing "charger before inverter". The
+  frontend `ownSource` mirrors it, and `equipmentSourceOf` (the SQL) orders by
+  the kind's group, then the same rank, so tiles, profile gauges, the zone paths
+  and the category agree and nothing depends on row order. `equipmentRef`
+  carries the profile kind for it. `equipmentRef.Extras` holds every
+  other source, so it is no longer only the AC meter and the sensor.
+- **Readers ask for their group.** Roles look up `holdings.in(id, spec.group)`,
+  in the role check, the vessel view and the alarm rule paths. Bank figures
+  need a battery source, tank levels a tank source, the hour meter and the
+  category come from the engine or generator source
+  (`equipmentHourMeterSourceOf`), and the heater check keys on the switch group
+  through `heaterSwitchChanges`. The dependants list treats the own group as the
+  whole-item question and any other group as a question of its own.
+  `resolveTank` asks for the tank group. Discovery shows bank or tank figures on a
+  row only for a battery or a tank.
+- **A move clears one group's figures.** A giver that loses its battery loses
+  the bank figures only, and one that loses its tank loses the tank levels only.
+- **A bad source is not dropped.** `sourcesFromList` names a second source that
+  fails to parse in the log; only one fits the key the refusal reads.
+- **A take moves one group.** `takeEquipmentSourceTx` already worked by the
+  taken source's group. The giver keeps its other sources and the rules on them.
+  The Save bar words a charger, an inverter or a switch by its noun, because the
+  giver still holds something.
+- **The generator's relay.** The GX drives the relay from `manualStart`. Helmcentral
+  writes `manualStart` and `manualStartTimer` from the Generator tile and never
+  the relay. The one writer of any switch is the hot water controller, and
+  `refuseGeneratorSwitchWrite` refuses a write to a switch a generator item
+  holds (a generator source, or a generator profile: one predicate,
+  `isGeneratorItem`, for the role check, the wiring, the guard and the form). The
+  heater role refuses such an item, `heaterSwitchItem` never returns it, and the
+  heater's form leaves it out. A read failure never stops the heater being
+  switched off: the guard is skipped for an OFF write when the equipment cannot
+  be read (logged once), and an ON write is refused. A start at the panel or the generator's button is seen through the AC
+  meter, as 7b reads it, so the running reading is unchanged.
+- **Where the operator assigns it.** Discovery never lists switches, so there is
+  no row to assign, and the Discovery page has no switch wording. A generator
+  item's **Add a source** offers **Switch**, from the switches the boat reports.
+  `candidateItems` still offers a generator item for a switch, Assign only.
+  The relay never takes the Source row of a generator item: with the generator
+  cleared it keeps its own row.
+- **Candidates.** An item that holds a source is offered another group only by
+  its kind: an inverter or charger item takes the other of the two, a generator
+  takes a switch. An item of kind Other that holds a source is offered no more.
+- **Vessel-wide alarms carry no item.** Anchor, collision and forecast alarms stay
+  without one. This corrects PR 6b's "the rest follow in PR 8".
+- **Mate.** The equipment snapshot already shows `sources` as a map, so a
+  MultiPlus reads with both. Mate still can't set them, and nothing else changed.
+- **No migration.** A boat that made a charger item and an inverter item keeps
+  both. Adding the charger to the inverter item moves it, and the empty item can
+  go.
+- **Not built.** Gauge slots and tiles for a second own group read it by
+  `sourceGroup`, as for an AC meter. Tile conversion (`bySource`) still knows only
+  each item's own source.

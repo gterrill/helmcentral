@@ -393,8 +393,9 @@ func vesselDiscovery(snapshot *signalKSnapshot, vessel vesselView, items []sourc
 			}
 			if it, ok := owner[source]; ok {
 				ref := &discoveryItemRef{ID: it.ID, Name: it.Name}
-				// An extra source carries no figures: moving it away clears none.
-				if !isExtraGroup(group) {
+				// Only a battery or a tank carries figures: moving any other source
+				// away clears none.
+				if group == sourceBattery || group == sourceTank {
 					ref.Figures = sourceItemFigures(it)
 				}
 				row.Item = ref

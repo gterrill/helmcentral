@@ -2,7 +2,7 @@ import type { EngineStatus } from '@/hooks/use-gauge-values'
 import type { EquipmentItem } from '@/hooks/use-inventory'
 import type { TankLevel } from '@/hooks/use-tanks-state'
 import type { EngineProfile, EngineProfileGauge, EngineProfileZone } from '@/lib/engine-profiles'
-import { isOtherSource, ownSource, sourceFor } from '@/lib/equipment-sources'
+import { isOtherSource, itemSource, ownSource, sourceFor } from '@/lib/equipment-sources'
 import { convertBetweenUnits } from '@/lib/quantities'
 import { fuelBarZones } from '@/lib/tank-levels'
 import {
@@ -74,8 +74,8 @@ function engineInstance(source: string): string {
  * An engine whose state the server knows is not silent while it is off.
  */
 export function engineIdOf(item: TileItem | undefined): string | null {
-  const held = item ? ownSource(item) : null
-  return held && held.group === 'engine' ? engineInstance(held.source) : null
+  const source = item ? itemSource(item, 'engine') : ''
+  return source !== '' ? engineInstance(source) : null
 }
 
 /** `propulsion.<id>.*` -> id, or null: the engine a cluster's readings come from. */
@@ -219,8 +219,7 @@ export function resolveCluster(
     side: config.fuel.side,
     bars: config.fuel.bars.map((bar) => {
       const tank = findItem(ctx, bar.tankId)
-      const held = tank ? ownSource(tank) : null
-      const source = held && held.group === 'tank' ? held.source : ''
+      const source = tank ? itemSource(tank, 'tank') : ''
       const label = bar.label ?? ''
       // The bar's colours are the tank's own levels (ADR 0214), the numbers its
       // alarms use. Until the tank has reported them the bar has no bands.

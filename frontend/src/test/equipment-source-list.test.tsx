@@ -8,6 +8,11 @@ import { addableGroups, ownSource, withGroupSource } from '@/lib/equipment-sourc
 import { sourceTakeLabel, sourceTakeMessage, sourceTakePlan } from '@/lib/equipment-source-take'
 import { noTracking, type DiscoveryRow, type VesselDiscoveryResponse } from '@/lib/vessel-settings'
 
+let livePaths: { path: string }[] = []
+vi.mock('@/hooks/use-signalk-paths', () => ({
+  useSignalKPaths: () => ({ paths: livePaths, loading: false, error: null }),
+}))
+
 // The editor's Sources list (ADR 0314, PR 4c): one row per source an item
 // holds, an item holds one source of its own plus one AC meter, and a swap or
 // move is staged per group, one per save.
@@ -36,11 +41,11 @@ const discovery: VesselDiscoveryResponse = {
   ],
 }
 
-function Harness({ initial, saved, id = 'gen' }: { initial: Record<string, string>; saved?: Record<string, string>; id?: string | null }) {
+function Harness({ initial, saved, id = 'gen', itemKind, disc = discovery }: { initial: Record<string, string>; saved?: Record<string, string>; id?: string | null; itemKind?: string; disc?: VesselDiscoveryResponse }) {
   const [draft, setDraft] = useState<EquipmentInput>({ ...BLANK_DRAFT, sources: initial })
   return (
     <>
-      <EquipmentSourceSection id={id} draft={draft} savedSources={saved ?? initial} setDraft={setDraft} discovery={discovery} canWrite />
+      <EquipmentSourceSection id={id} draft={draft} savedSources={saved ?? initial} setDraft={setDraft} discovery={disc} canWrite itemKind={itemKind} />
       <output data-testid="sources">{JSON.stringify(draft.sources)}</output>
       <output data-testid="take">{draft.take_source_from ?? ''}</output>
     </>
@@ -73,27 +78,38 @@ describe('the Sources list', () => {
 
   it('Add a source offers only what the server would allow', () => {
     const { unmount } = render(<Harness initial={{ generator: 'electrical.generator.0' }} />)
-    // One own source: the AC meter and the temperature sensor can be added.
+    // An item holds one source of each kind, so every kind it has none of can be added.
     const add = screen.getByLabelText('Add a source')
-    expect(within(add).getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a source…', 'AC meter', 'Temperature sensor'])
+    expect(within(add).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Add a source…', 'Engine', 'Battery', 'Alternator', 'Solar controller', 'Tank', 'Charger', 'Inverter', 'AC meter', 'Temperature sensor',
+    ])
     unmount()
 
-    // Own source and meter held: only the sensor is left.
+    // A group held is not offered again.
     const meter = render(<Harness initial={{ generator: 'electrical.generator.0', ac: 'electrical.ac.0' }} />)
-    expect(within(screen.getByLabelText('Add a source')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Add a source…', 'Temperature sensor'])
+    const left = within(screen.getByLabelText('Add a source')).getAllByRole('option').map((o) => o.textContent)
+    expect(left).toContain('Temperature sensor')
+    expect(left).not.toContain('AC meter')
+    expect(left).not.toContain('Generator')
     meter.unmount()
 
-    // All three held: nothing is left to add, so the control is not offered.
-    const all = render(<Harness initial={{ generator: 'electrical.generator.0', ac: 'electrical.ac.0', temperature: 'environment.venus.24' }} />)
-    expect(screen.queryByLabelText('Add a source')).toBeNull()
-    all.unmount()
+    // A MultiPlus holds both its charger and its inverter, and can still hold others.
+    const multi = render(<Harness initial={{ charger: 'electrical.chargers.276', inverter: 'electrical.inverters.276' }} />)
+    const multiLeft = within(screen.getByLabelText('Add a source')).getAllByRole('option').map((o) => o.textContent)
+    expect(multiLeft).not.toContain('Charger')
+    expect(multiLeft).not.toContain('Inverter')
+    expect(multiLeft).toContain('Battery')
+    expect(screen.getByLabelText('Source')).toBeInTheDocument()
+    expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('electrical.chargers.276')
+    expect((screen.getByLabelText('Inverter') as HTMLSelectElement).value).toBe('electrical.inverters.276')
+    multi.unmount()
 
     // Only a meter: a source of its own can still be added, and the meter cannot.
     render(<Harness initial={{ ac: 'electrical.ac.0' }} />)
     const options = within(screen.getByLabelText('Add a source')).getAllByRole('option').map((o) => o.textContent)
     expect(options).not.toContain('AC meter')
-    expect(options).toContain('generator')
-    expect(options).toContain('battery')
+    expect(options).toContain('Generator')
+    expect(options).toContain('Battery')
   })
 
   it('adds an AC meter beside the item\'s own source', () => {
@@ -191,14 +207,14 @@ describe('the Sources list with a temperature sensor', () => {
 })
 
 describe('equipment-sources helpers', () => {
-  it('an item holds one source of its own plus an AC meter', () => {
+  it('an item holds one source per group and Add a source offers the rest', () => {
     expect(addableGroups({})).toContain('ac')
-    // Discovery never lists a switch, so Add a source would have nothing to offer for it.
+    // Discovery never lists a switch, so Add a source has nothing to offer for it.
     expect(addableGroups({})).not.toContain('switch')
     expect(addableGroups({ ac: 'a' })).not.toContain('switch')
-    expect(addableGroups({ generator: 'g' })).toEqual(['ac', 'temperature'])
+    expect(addableGroups({ generator: 'g' })).toContain('charger')
     expect(addableGroups({ ac: 'a' })).not.toContain('ac')
-    expect(addableGroups({ generator: 'g', ac: 'a', temperature: 't' })).toEqual([])
+    expect(addableGroups({ generator: 'g', ac: 'a', temperature: 't' })).not.toContain('ac')
   })
 
   it('ownSource is the item\'s own source, never the AC meter', () => {
@@ -206,8 +222,8 @@ describe('equipment-sources helpers', () => {
     expect(ownSource({ sources: { ac: 'electrical.ac.0' } })).toBeNull()
   })
 
-  it('withGroupSource replaces an own source, keeps the meter, and removes with an empty source', () => {
-    expect(withGroupSource({ generator: 'g', ac: 'a' }, 'battery', 'b')).toEqual({ ac: 'a', battery: 'b' })
+  it('withGroupSource adds a group beside the others, and removes with an empty source', () => {
+    expect(withGroupSource({ generator: 'g', ac: 'a' }, 'battery', 'b')).toEqual({ generator: 'g', ac: 'a', battery: 'b' })
     expect(withGroupSource({ generator: 'g', ac: 'a' }, 'ac', '')).toEqual({ generator: 'g' })
   })
 })
@@ -238,3 +254,74 @@ describe('the save bar for a staged take', () => {
 })
 
 vi.mock('@/hooks/use-vessel-state', () => ({ useVesselStateSelector: () => undefined }))
+
+describe('the Sources list of a MultiPlus and a generator relay', () => {
+  const multiDiscovery: VesselDiscoveryResponse = {
+    ...discovery,
+    groups: [
+      { kind: 'charger', mappable: true, signature_label: 'current', rows: [row('electrical.chargers.276'), row('electrical.chargers.277')] },
+      { kind: 'inverter', mappable: true, signature_label: 'AC out', rows: [row('electrical.inverters.276')] },
+      { kind: 'battery', mappable: true, signature_label: 'voltage', rows: [row('electrical.batteries.1')] },
+    ],
+  }
+
+  it('adds the inverter to an inverter item: the Source row becomes the inverter and the charger gets its own row', () => {
+    render(<Harness initial={{ charger: 'electrical.chargers.276' }} disc={multiDiscovery} itemKind="inverter" />)
+
+    fireEvent.change(screen.getByLabelText('Add a source'), { target: { value: 'inverter' } })
+    fireEvent.change(screen.getByLabelText('Inverter'), { target: { value: 'electrical.inverters.276' } })
+
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"charger":"electrical.chargers.276","inverter":"electrical.inverters.276"}')
+    expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('electrical.inverters.276')
+    expect((screen.getByLabelText('Charger') as HTMLSelectElement).value).toBe('electrical.chargers.276')
+    expect(screen.queryByLabelText('Inverter')).toBeNull()
+  })
+
+  it('an Other item holding both reads the group order: the charger is the Source row', () => {
+    render(<Harness initial={{ charger: 'electrical.chargers.276', inverter: 'electrical.inverters.276' }} disc={multiDiscovery} itemKind="other" />)
+    expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('electrical.chargers.276')
+    expect((screen.getByLabelText('Inverter') as HTMLSelectElement).value).toBe('electrical.inverters.276')
+  })
+
+  it('clearing a generator item\'s generator leaves the relay in its own row, never in the Source select', () => {
+    livePaths = [{ path: 'electrical.switches.venus-0.state' }]
+    render(<Harness initial={{ generator: 'electrical.generator.0', switch: 'electrical.switches.venus-0' }} itemKind="generator" />)
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: '' } })
+
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"switch":"electrical.switches.venus-0"}')
+    expect((screen.getByLabelText('Source') as HTMLSelectElement).value).toBe('')
+    expect((screen.getByLabelText('Switch') as HTMLSelectElement).value).toBe('electrical.switches.venus-0')
+    expect(screen.getByText(/never switches it/)).toBeInTheDocument()
+    livePaths = []
+  })
+
+  it('refuses a second source of a kind the item holds from the Source row', () => {
+    render(<Harness initial={{ battery: 'electrical.batteries.1', charger: 'electrical.chargers.276' }} disc={multiDiscovery} />)
+    // The own source is the battery. Choosing the charger there would be a second one.
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'electrical.chargers.277' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('already holds a charger')
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"battery":"electrical.batteries.1","charger":"electrical.chargers.276"}')
+  })
+
+  it('removes the inverter with None and keeps the charger', () => {
+    render(<Harness initial={{ charger: 'electrical.chargers.276', inverter: 'electrical.inverters.276' }} disc={multiDiscovery} />)
+    fireEvent.change(screen.getByLabelText('Inverter'), { target: { value: '' } })
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"charger":"electrical.chargers.276"}')
+  })
+
+  it('offers a generator its start relay from the switches the boat reports, and no other kind', () => {
+    livePaths = [{ path: 'electrical.switches.venus-0.state' }, { path: 'electrical.switches.venus-1.state' }, { path: 'electrical.batteries.1.voltage' }]
+    const { unmount } = render(<Harness initial={{ generator: 'electrical.generator.0' }} itemKind="generator" />)
+    fireEvent.change(screen.getByLabelText('Add a source'), { target: { value: 'switch' } })
+    const choices = within(screen.getByLabelText('Switch')).getAllByRole('option').map((o) => o.textContent)
+    expect(choices).toEqual(['Choose one…', 'electrical.switches.venus-0', 'electrical.switches.venus-1'])
+    fireEvent.change(screen.getByLabelText('Switch'), { target: { value: 'electrical.switches.venus-0' } })
+    expect(screen.getByTestId('sources')).toHaveTextContent('{"generator":"electrical.generator.0","switch":"electrical.switches.venus-0"}')
+    expect(screen.getByText(/never switches it/)).toBeInTheDocument()
+    unmount()
+
+    render(<Harness initial={{ generator: 'electrical.generator.0' }} itemKind="inverter" />)
+    expect(within(screen.getByLabelText('Add a source')).queryByRole('option', { name: 'Switch' })).toBeNull()
+    livePaths = []
+  })
+})

@@ -43,13 +43,17 @@ const (
 	sourceTemperature sourceGroup = "temperature"
 )
 
-// extraSourceGroups are the groups an item holds beside its own source, in the
-// order they are listed. An item's own source is the one in none of them, so
-// every reader that means "the item's own source" asks isExtraGroup or builds
-// from this list; none may spell it "not the AC meter".
+// extraSourceGroups are the groups that are never an item's own source: an AC
+// meter and a temperature sensor describe a piece of gear without being what it
+// is. An item that holds only these has no own source. The own source of any
+// other item is the group its kind stands for when it holds one there, else the
+// first it holds in sourceGroupOrder (ownGroupOf), so a MultiPlus (kind
+// inverter) that holds a charger and an inverter has its inverter as its own.
+// A reader that means a particular group asks for that group; only the readers
+// with none to ask for (category, a tile with no sourceGroup) use the own one.
 var extraSourceGroups = []sourceGroup{sourceAC, sourceTemperature}
 
-// isExtraGroup reports whether g is held beside an item's own source.
+// isExtraGroup reports whether g can never be an item's own source.
 func isExtraGroup(g sourceGroup) bool {
 	for _, extra := range extraSourceGroups {
 		if g == extra {
@@ -68,18 +72,105 @@ func extraGroupsSQL() string {
 	return strings.Join(quoted, ",")
 }
 
-// ownSourceItemsByID is the items that hold an own source, by item id. A source
-// item list has one row per source, so an item that also holds an AC meter or a
-// temperature sensor is listed again for each; a role names the item by its own
-// source, so the extra rows are left out.
-func ownSourceItemsByID(items []sourceItem) map[string]sourceItem {
-	byID := make(map[string]sourceItem, len(items))
-	for _, it := range items {
-		if !isExtraGroup(it.Group) {
-			byID[it.ID] = it
+// sourceGroupRankSQL is a SQL CASE that ranks a source_group column by its place
+// in sourceGroupOrder, so the first-ranked group is the own one.
+func sourceGroupRankSQL(column string) string {
+	var b strings.Builder
+	b.WriteString("CASE " + column)
+	for i, g := range sourceGroupOrder {
+		fmt.Fprintf(&b, " WHEN '%s' THEN %d", g, i)
+	}
+	b.WriteString(" ELSE 999 END")
+	return b.String()
+}
+
+// kindOwnGroups is the source group each item kind stands for: a Multi is of
+// kind inverter and is known by its inverter. A kind with no entry (Other,
+// Heater, Circuit, Vessel) stands for no group.
+var kindOwnGroups = map[string]sourceGroup{
+	profileKindEngine: sourceEngine, profileKindAlternator: sourceAlternator, profileKindGenerator: sourceGenerator,
+	profileKindBattery: sourceBattery, profileKindTank: sourceTank, profileKindSolarCharger: sourceSolar,
+	profileKindCharger: sourceCharger, profileKindInverter: sourceInverter,
+}
+
+// kindOwnGroupSQL is the group kindOwnGroups gives the kind of the item whose id
+// is the SQL expression idExpr, as a SQL value: NULL for a kind with no group.
+func kindOwnGroupSQL(idExpr string) string {
+	var b strings.Builder
+	b.WriteString("CASE (SELECT p.kind FROM equipment_profiles p WHERE p.id = (SELECT k.profile_id FROM equipment k WHERE k.id = " + idExpr + "))")
+	for _, kind := range sortedKeys(kindOwnGroups) {
+		fmt.Fprintf(&b, " WHEN '%s' THEN '%s'", kind, kindOwnGroups[kind])
+	}
+	b.WriteString(" END")
+	return b.String()
+}
+
+func sortedKeys(m map[string]sourceGroup) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// ownGroupOf is the group and source an item that holds sources is known by:
+// the group its kind stands for when it holds a source there, else the first
+// group in sourceGroupOrder that is not an extra group. ok is false for an item
+// that holds none, or only extras. The one rule: the Go readers and
+// equipmentSourceOf both follow it.
+func ownGroupOf(sources map[string]string, kind string) (group sourceGroup, source string, ok bool) {
+	if g, has := kindOwnGroups[kind]; has {
+		if s := strings.TrimSpace(sources[string(g)]); s != "" {
+			return g, s, true
 		}
 	}
-	return byID
+	for _, g := range sourceGroupOrder {
+		if isExtraGroup(g) {
+			continue
+		}
+		if s := strings.TrimSpace(sources[string(g)]); s != "" {
+			return g, s, true
+		}
+	}
+	return "", "", false
+}
+
+// itemHoldings is every source an item holds, by item id and then group, from a
+// source item list that has one row per source.
+type itemHoldings map[string]map[sourceGroup]sourceItem
+
+func holdingsByID(items []sourceItem) itemHoldings {
+	out := make(itemHoldings, len(items))
+	for _, it := range items {
+		if out[it.ID] == nil {
+			out[it.ID] = map[sourceGroup]sourceItem{}
+		}
+		out[it.ID][it.Group] = it
+	}
+	return out
+}
+
+// in is the item's row in group.
+func (h itemHoldings) in(id string, group sourceGroup) (sourceItem, bool) {
+	it, ok := h[id][group]
+	return it, ok
+}
+
+// first is the item's own row, else its first row in the group order: the one
+// to name it by when a message has no group to ask for.
+func (h itemHoldings) first(id string) (sourceItem, bool) {
+	for _, g := range sourceGroupOrder {
+		if it, ok := h[id][g]; ok && !isExtraGroup(g) {
+			return it, true
+		}
+	}
+	for _, g := range sourceGroupOrder {
+		if it, ok := h[id][g]; ok {
+			return it, true
+		}
+	}
+	return sourceItem{}, false
 }
 
 // sourceGroupOrder is the order groups are listed in, in Discovery and

@@ -213,13 +213,13 @@ func checkAlarmRuleTarget(q sqlQueryer, rule *alarmRule, prev *alarmRule) error 
 		}
 		id := *spec.get(&roles)
 		ref, ok := byID[id]
-		if id == "" || id == roleNone || !ok || ref.Source == "" {
+		if id == "" || id == roleNone || !ok || len(ref.heldGroups()) == 0 {
 			if !lenient {
 				return fmt.Errorf("choose %s in Settings first: this rule follows it", spec.label)
 			}
 			return nil
 		}
-		if ref.Group != spec.group {
+		if ref.sourceIn(string(spec.group)) == "" {
 			return fmt.Errorf("%s must be a %s item", spec.label, spec.group)
 		}
 	}
@@ -287,8 +287,8 @@ func resolveAlarmRulePathsWith(rules []alarmRule, refs []equipmentRef, loadRoles
 			id := *spec.get(&roles)
 			if ref, ok := byID[id]; ok && id != roleNone {
 				r.ItemName = ref.Name
-				if ref.Group == spec.group {
-					r.Path = alarmReadingPath(ref.Source, r.Reading)
+				if source := ref.sourceIn(string(spec.group)); source != "" {
+					r.Path = alarmReadingPath(source, r.Reading)
 					r.resolvedItemID = ref.ID
 				}
 			}
@@ -400,9 +400,9 @@ func alarmRuleHoldersHandler(c echo.Context) error {
 		held := ref.heldGroups()
 		for _, group := range held {
 			h := alarmHolder{ID: ref.ID, Name: ref.Name, SourceGroup: group, Source: ref.sourceIn(group)}
-			// The item's own source reads as the item's name; an extra source (its
-			// AC meter, its temperature sensor) is the one that needs telling apart.
-			if len(held) > 1 && isExtraGroup(sourceGroup(group)) {
+			// The item's own source reads as the item's name; any other source it
+			// holds (its AC meter, its inverter beside a charger) needs telling apart.
+			if len(held) > 1 && sourceGroup(group) != ref.Group {
 				noun := sourceKindNouns[sourceGroup(group)]
 				h.GroupLabel = strings.ToUpper(noun[:1]) + noun[1:]
 			}

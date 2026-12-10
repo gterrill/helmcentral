@@ -9,10 +9,11 @@ import { useVesselDiscovery } from '@/hooks/use-vessel-discovery'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
-import { itemSource, sourcesOf, ownSource } from '@/lib/equipment-sources'
+import { itemSource, sourcesOf } from '@/lib/equipment-sources'
 import {
   OPTIONAL_ROLE_FIELDS,
   ROLE_NONE,
+  SOURCE_KINDS,
   SOURCE_KIND_LABELS,
   discoveryRowFor,
   discoveryRows,
@@ -96,9 +97,12 @@ export function SignalKRolesSection({ draft, onChange }: SignalKRolesSectionProp
     const byKind = new Map<string, EquipmentItem[]>()
     const known = new Set(items.map((i) => i.id))
     for (const item of [...items, ...madeItems.filter((m) => !known.has(m.id))]) {
-      const held = ownSource(item)
-      if (held === null) continue
-      byKind.set(held.group, [...(byKind.get(held.group) ?? []), item])
+      // An item is listed under each group it holds: a MultiPlus is both a
+      // shore charger and an inverter.
+      for (const group of SOURCE_KINDS) {
+        if (itemSource(item, group) === '') continue
+        byKind.set(group, [...(byKind.get(group) ?? []), item])
+      }
     }
     for (const list of byKind.values()) list.sort((a, b) => a.name.localeCompare(b.name))
     return byKind

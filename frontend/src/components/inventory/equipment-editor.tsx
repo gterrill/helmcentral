@@ -67,7 +67,7 @@ import { documentIsImage, documentTypeBadge, formatDocumentTime } from '@/lib/do
 import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
 import { fetchNote, saveNote } from '@/lib/note-api'
-import { isExtraGroup, ownSource } from '@/lib/equipment-sources'
+import { isBesideGroup, itemSource, ownSource } from '@/lib/equipment-sources'
 import { SOURCE_KIND_NOUNS, hourMeterSourceFor, type SourceKind } from '@/lib/vessel-settings'
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
@@ -293,8 +293,8 @@ export function EquipmentEditor(
   // change above, and answered through the same kind of promise.
   const [sourceChange, setSourceChange] = useState<{ dependants: EquipmentDependants; clearing: boolean; itemName: string; group: SourceKind } | null>(null)
   // What the confirmation calls the source being cleared or changed: the AC meter,
-  // the temperature sensor, or just "source" for an item's own.
-  const sourceChangeNoun = sourceChange && isExtraGroup(sourceChange.group) ? SOURCE_KIND_NOUNS[sourceChange.group] : 'source'
+  // the temperature sensor, the inverter, or just "source" for an item's own kinds.
+  const sourceChangeNoun = sourceChange && isBesideGroup(sourceChange.group) ? SOURCE_KIND_NOUNS[sourceChange.group] : 'source'
   const sourceDecision = useRef<{ resolve: () => void; reject: (err: Error) => void } | null>(null)
   const profilePreviewSeq = useRef(0)
   const profilePreviewPending = useRef(false)
@@ -467,8 +467,8 @@ export function EquipmentEditor(
   // Picking a source another item owns is a swap or move, spelled out in the
   // Save bar and confirmed by saving.
   const savedSources = useMemo(() => item?.sources ?? {}, [item])
-  // The hour meter is the item's own source's: a generator's runtime, never the AC meter's.
-  const draftSource = ownSource(draft)?.source ?? ''
+  // The hour meter is the item's engine's or generator's: a generator's runtime, never the AC meter's.
+  const draftSource = itemSource(draft, 'engine') || itemSource(draft, 'generator')
   const takePlan = useMemo(
     () => sourceTakePlan(draft.take_source_from, draft.sources, savedSources, discovery),
     [draft.take_source_from, draft.sources, savedSources, discovery],
@@ -830,14 +830,19 @@ export function EquipmentEditor(
       // taken off an item is not the item's whole source going.
       if (id !== null && item) {
         for (const [group, savedSource] of Object.entries(item.sources)) {
-          // The own source changing kind (a battery to a tank) is a change of source, not a clear.
-          const draftSource = isExtraGroup(group) ? (draft.sources[group] ?? '') : (ownSource(draft)?.source ?? '')
+          // Each group is asked on its own: an item holds one source per group.
+          const draftSource = draft.sources[group] ?? ''
           if (savedSource.trim() === '' || draftSource.trim() === savedSource.trim()) continue
+          // The own source changing kind (a battery to a tank) is a change of
+          // source, not a clear: the Source row now holds the other kind.
+          const savedOwn = ownSource(item)?.group
+          const draftOwn = ownSource(draft, draftKind)?.group
+          const movedToAnotherKind = draftSource === '' && group === savedOwn && draftOwn !== undefined && draftOwn !== group && item.sources[draftOwn] === undefined
           const dependants = await fetchEquipmentDependants(id, group)
           if (hasDependants(dependants)) {
             await new Promise<void>((resolve, reject) => {
               sourceDecision.current = { resolve, reject }
-              setSourceChange({ dependants, clearing: draftSource.trim() === '', itemName: item.name, group: group as SourceKind })
+              setSourceChange({ dependants, clearing: draftSource.trim() === '' && !movedToAnotherKind, itemName: item.name, group: group as SourceKind })
             })
           }
         }
@@ -1502,6 +1507,7 @@ export function EquipmentEditor(
             setDraft={setDraft}
             discovery={discovery}
             canWrite={canWrite}
+            itemKind={draftKind}
           />
         )}
 
@@ -1604,7 +1610,7 @@ export function EquipmentEditor(
         open={sourceChange !== null}
         onOpenChange={(isOpen) => { if (!isOpen) decideSourceChange(false) }}
         title={sourceChange?.clearing ? `Clear the ${sourceChangeNoun} of "${sourceChange.itemName}"?` : `Change the ${sourceChangeNoun} of "${sourceChange?.itemName}"?`}
-        description={sourceChange && isExtraGroup(sourceChange.group)
+        description={sourceChange && isBesideGroup(sourceChange.group)
           ? (sourceChange.clearing
             ? `This item will stop reading from that ${sourceChangeNoun}. Everything that uses it is affected.`
             : `This item will read from a different ${sourceChangeNoun}. Everything that uses it is affected.`)

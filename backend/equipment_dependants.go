@@ -108,13 +108,7 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 	if err != nil {
 		return out, err
 	}
-	source := strings.TrimSpace(ownSource(item))
-	group, _, _ := parseSource(source)
-	ownGroup := group
-	if only != "" {
-		source = strings.TrimSpace(item.Sources[string(only)])
-		group = only
-	}
+	ownGroup, _, _ := ownGroupOf(item.Sources, item.Kind)
 	// A delete unlinks the item's parts, so only the whole-item question lists
 	// them.
 	if only == "" {
@@ -122,11 +116,6 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 			return out, err
 		}
 	}
-	// The item's own source is read by the tiles, the roles and the checks
-	// below; an extra source (the AC meter, a temperature sensor) by nothing
-	// that is not named after it.
-	ownGroupAsked := !isExtraGroup(only)
-
 	out.Tiles = collectDependantTiles(id, item.Name, only, ownGroup)
 
 	roles, err := loadVesselRoles(getEnv("SETTINGS_FILE", "../settings.yaml"))
@@ -148,10 +137,15 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 
 	out.AlarmRules = collectDependantRules(id, ownGroup, roleFields, only)
 
-	if source != "" && ownGroupAsked {
+	// Each source the question covers earns the features registered for its
+	// group: the whole item asks every group it holds, a group only itself.
+	for _, held := range sourceGroupOrder {
+		if item.Sources[string(held)] == "" || (only != "" && only != held) {
+			continue
+		}
 		for _, f := range dependantFeatures {
 			for _, g := range f.groups {
-				if g == group {
+				if g == held {
 					out.Features = append(out.Features, f.label)
 				}
 			}
@@ -303,8 +297,9 @@ func collectDependantRules(id string, ownGroup sourceGroup, roleFields []string,
 		seen[r.ID] = true
 		rules = append(rules, dependantAlarmRule{ID: r.ID, Label: r.Label, Kind: kind})
 	}
-	// A tank's levels belong to the item's own source, never to an extra source.
-	ownGroupAsked := !isExtraGroup(only)
+	// A tank's levels belong to the item's tank source: asked of the whole item
+	// or of the tank group, whatever its own group is.
+	tankAsked := only == "" || only == sourceTank
 	holdsRole := map[string]bool{}
 	for _, f := range roleFields {
 		holdsRole[f] = true
@@ -328,7 +323,7 @@ func collectDependantRules(id string, ownGroup sourceGroup, roleFields []string,
 			add(r, dependantRuleZone)
 		}
 	}
-	if !ownGroupAsked {
+	if !tankAsked {
 		return rules
 	}
 	for _, r := range tankDerivedAlarmRules() {

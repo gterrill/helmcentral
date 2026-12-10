@@ -123,9 +123,8 @@ func TestAnItemMayHoldOneSourcePlusAnACMeterPlusATemperatureSensor(t *testing.T)
 			t.Errorf("%s is accepted: %v", name, err)
 		}
 	}
-	_, err := checkSources(map[string]string{"switch": hwSwitchSource, "battery": tempBank1})
-	if err == nil || !strings.Contains(err.Error(), "an item holds one source plus an AC meter and a temperature sensor for now") {
-		t.Fatalf("two own sources are refused with the new wording: %v", err)
+	if _, err := checkSources(map[string]string{"switch": hwSwitchSource, "battery": tempBank1}); err != nil {
+		t.Fatalf("one source per group is the only limit: %v", err)
 	}
 	if _, err := checkSources(map[string]string{"temperature": tempSensor24, "temp2": tempSensor25}); err == nil {
 		t.Fatal("two sensors must be refused")
@@ -165,7 +164,7 @@ func TestAnItemHoldingASwitchAndASensorReadsTheSwitchAsItsOwnSource(t *testing.T
 	if err := store.db.QueryRow(`SELECT `+equipmentSourceExpr+` FROM equipment e WHERE e.id = ?`, heater.ID).Scan(&own); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.db.QueryRow(`SELECT `+equipmentSourceOf("?"), heater.ID).Scan(&byID); err != nil {
+	if err := store.db.QueryRow(`SELECT `+equipmentSourceOf("?"), heater.ID, heater.ID).Scan(&byID); err != nil {
 		t.Fatal(err)
 	}
 	if own != hwSwitchSource || byID != hwSwitchSource {
@@ -213,7 +212,7 @@ func TestMovingAGeneratorsSensorFirstLeavesItsCategoryFromTheGenerator(t *testin
 	gen := mustCreate(t, store, equipmentItem{Name: "Genset"})
 	insertSourceRowsInOrder(t, store, gen.ID, [2]string{"temperature", tempSensor24}, [2]string{"generator", acGen})
 	if err := store.RunTx(lockDocumentsSwapEquipmentSource, func(tx *sql.Tx, now time.Time) error {
-		return refreshEquipmentCategoryTx(tx, now, gen.ID, false)
+		return refreshEquipmentCategoryTx(tx, now, gen.ID, "")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +583,7 @@ func TestAnItemHoldingOnlyASensorHasNoOwnSource(t *testing.T) {
 	store := newTestDocumentStore(t)
 	cabin := mustCreate(t, store, equipmentItem{Name: "Cabin sensor", Sources: oneSource(tempSensor24)})
 	var own string
-	if err := store.db.QueryRow(`SELECT `+equipmentSourceOf("?"), cabin.ID).Scan(&own); err != nil {
+	if err := store.db.QueryRow(`SELECT `+equipmentSourceOf("?"), cabin.ID, cabin.ID).Scan(&own); err != nil {
 		t.Fatal(err)
 	}
 	if own != "" || ownSource(mustGet(t, store, cabin.ID)) != "" {
