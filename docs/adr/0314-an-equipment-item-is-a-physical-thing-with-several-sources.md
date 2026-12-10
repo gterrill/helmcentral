@@ -770,5 +770,72 @@ already did.
 - **A failed read.** If the equipment can't be read, the failure is logged once
   for alarm rules and gauge values together, and gauge values are what they
   were. Nothing is blanked on a guess.
-- **Not built.** An OFF pill on the tile, and tiles reading any source of an
-  item. Both stay with the rest of PR 8.
+- **Not built.** An OFF pill on the tile.
+
+## Built in PR 8b
+
+A gauge slot or a lamp bound to an item can name which of the item's sources it
+reads. A generator slot can read its AC meter's `phase.A.realPower` instead of
+its own source.
+
+- **The field.** `dashboardGaugeConfig` and `dashboardLamp` gain an optional
+  `sourceGroup`, in Go and in the TypeScript types. It is not called `group`,
+  because `LampConfig.group` is already the lamp's heading. Absent means the
+  item's own source, so every saved tile loads unchanged: no conversion, no
+  Breaking entry.
+- **One lookup.** `equipmentRef.sourceFor(group)` is the tile resolvers' lookup.
+  An empty group gives the own source, any other gives the source the item holds
+  in that group, and a group the item doesn't hold gives "". `resolveSlot`,
+  `resolveLamp` and the zone walker ask it. An empty result means no path, no
+  subscription and no alarm, and never the own source, per the fallback policy.
+  The frontend mirrors it as `sourceFor` in `equipment-sources.ts`.
+- **The rename.** `tileSource` is now `ownSource`, on both sides, for the readers
+  that have no group to ask for: category, battery figures, take detection and
+  the editor. Its meaning is unchanged.
+- **Validation.** `validateSlotConfig` and `validateLampStripConfig` refuse a
+  `sourceGroup` that is not one of the eleven source shapes, with a 400 from the
+  page save. A group that is valid but not held by the item saves, and the tile
+  reads nothing until the item holds it. A gauge or lamp that reads a path takes
+  no `sourceGroup`.
+- **Profile gauges stay on the own source.** A profile gauge is keyed to the
+  suffix under the own source, so a slot on another group never takes it: not
+  its zones, quantity, unit or scale, on the server (`resolveSlot`,
+  `collectSlot`) or in the editor (`resolveSlot`, `planTileZones`, which leaves
+  such a slot's zones as `stays`). Its zones are its own, and its alarm is a
+  plain-gauge rule under the tile's id, as for any plain gauge, with `ItemID` and
+  `SourceGroup` set and the path of the resolved source.
+- **Dependants.** A derived zone rule is on the group it carries, or on the
+  item's own group when it carries none. `GET .../dependants?group=ac` lists the
+  AC slot's zone rule and `?group=generator` does not. This replaces the earlier
+  rule that every derived rule belongs to the own source, and applies to profile
+  rules too: they carry no group, so they stay with the own source.
+- **Subscription.** `gaugeBoundPaths` already walks `resolveSlot` and
+  `resolveLamp`, so the AC path joins the stream with no further change.
+- **The picker.** `otherSources(item)` lists the sources an item holds beside its
+  own, labelled with the capitalised `SOURCE_KIND_NOUNS` noun ("AC meter"), the
+  one the editor's Sources list and the quiet-source alarm titles use. The
+  Reading list in `GaugeFields` and in the lamp strip dialog adds one `optgroup`
+  per such source, filled from what the boat reports under it. An option's value
+  is the bare suffix for the own source and `<group>|<suffix>` for another
+  (`readingKey`); a suffix never holds a bar. Choosing one saves `sourceGroup`,
+  and choosing an own-source reading removes it. A lamp whose item changes
+  while it reads another source resets to the new item's default reading.
+- **The own group is no group.** A `sourceGroup` that names the item's own group
+  reads as none. `equipmentRef.otherGroup` (backend) and `isOtherSource`
+  (frontend) are the one comparison, used by the resolvers, the zone walker, the
+  dependants tile list and the editor, so the profile gauge and its alarms stay.
+- **Tiles in the dependants list.** `?group=ac` lists every tile whose slots or
+  lamps (cluster rows, arcs and footer, gauge group slots, lamp strips and the
+  ribbon) read that group of the item, found by `tileReadGroups`. The own-group
+  question skips a tile whose readings of the item are all on another source,
+  and the whole-item question lists every tile.
+- **Moving a reading.** Choosing a reading on another source, or moving off one,
+  clears the slot's zones, scale, decimals, quantity and unit (back to raw), so
+  thresholds in the old unit never follow it. Changing a gauge group's item
+  clears the reading of each slot that was on another source, as the lamp strip
+  does.
+- **Footer slots on another item.** The Reading list offers the sources of the
+  slot's own item, not the tile's. It still offers the tile item's profile
+  readings to such a slot, as it did before.
+- **Not built.** One source per group per item and the generator's start relay
+  (8d). Plain gauge zones still match by path prefix (8c).

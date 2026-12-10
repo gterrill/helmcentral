@@ -494,11 +494,11 @@ func updateEquipmentHandler(c echo.Context) error {
 	// commands, whichever way its source changes (ADR 0311). Only a take in the
 	// item's own source group moves a switch; an extra source (an AC meter, a
 	// temperature sensor) never does.
-	existingSource, newSource := tileSource(existing), tileSource(item)
+	existingSource, newSource := ownSource(existing), ownSource(item)
 	changes := []itemSourceChange{{ID: existing.ID, OldSource: existingSource, NewSource: newSource}}
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
 		if owner, err := globalDocumentStore.GetEquipment(from); err == nil {
-			ownerSource, handedOver := tileSource(owner), tileSource(owner)
+			ownerSource, handedOver := ownSource(owner), ownSource(owner)
 			if takenOwn := newSource != "" && newSource == ownerSource; takenOwn {
 				// A swap hands the owner this item's old source; a move leaves it none.
 				handedOver = ""

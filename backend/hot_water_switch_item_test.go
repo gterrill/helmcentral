@@ -315,8 +315,8 @@ func TestEditingTheHeaterItemsSourceChecksTheNewSwitch(t *testing.T) {
 		t.Fatalf("a switch that takes no commands: %d %s", code, body)
 	}
 	got, _ := globalDocumentStore.GetEquipment(item.ID)
-	if tileSource(got) != hwSwitchSource {
-		t.Fatalf("a refused save changed the source to %q", tileSource(got))
+	if ownSource(got) != hwSwitchSource {
+		t.Fatalf("a refused save changed the source to %q", ownSource(got))
 	}
 
 	s.relayAnswer = func(string) (bool, error) { return false, errors.New("SignalK is not answering") }
@@ -328,8 +328,8 @@ func TestEditingTheHeaterItemsSourceChecksTheNewSwitch(t *testing.T) {
 	if code, body = putItem(t, item.ID, `{"name":"Hot water heater","part_of":null,"sources":{"switch":"`+hwSwitchSource2+`"}}`); code != http.StatusOK {
 		t.Fatalf("a switch that takes commands: %d %s", code, body)
 	}
-	if got, _ = globalDocumentStore.GetEquipment(item.ID); tileSource(got) != hwSwitchSource2 {
-		t.Fatalf("source = %q", tileSource(got))
+	if got, _ = globalDocumentStore.GetEquipment(item.ID); ownSource(got) != hwSwitchSource2 {
+		t.Fatalf("source = %q", ownSource(got))
 	}
 }
 
@@ -388,8 +388,8 @@ func TestASwapOntoTheHeaterItemChecksTheSwitchItGets(t *testing.T) {
 	if code != http.StatusBadRequest || !strings.Contains(out, "doesn't accept commands") {
 		t.Fatalf("a swap onto a switch that takes no commands: %d %s", code, out)
 	}
-	if got, _ := globalDocumentStore.GetEquipment(other.ID); tileSource(got) != hwSwitchSource2 {
-		t.Fatalf("a refused swap moved the other item: %q", tileSource(got))
+	if got, _ := globalDocumentStore.GetEquipment(other.ID); ownSource(got) != hwSwitchSource2 {
+		t.Fatalf("a refused swap moved the other item: %q", ownSource(got))
 	}
 
 	// The other item takes the heater's switch: the heater item gets the other's.
@@ -398,8 +398,8 @@ func TestASwapOntoTheHeaterItemChecksTheSwitchItGets(t *testing.T) {
 	if code != http.StatusBadRequest || !strings.Contains(out, "doesn't accept commands") {
 		t.Fatalf("a swap that hands the heater a switch that takes no commands: %d %s", code, out)
 	}
-	if got, _ := globalDocumentStore.GetEquipment(heater.ID); tileSource(got) != hwSwitchSource {
-		t.Fatalf("a refused swap moved the heater item: %q", tileSource(got))
+	if got, _ := globalDocumentStore.GetEquipment(heater.ID); ownSource(got) != hwSwitchSource {
+		t.Fatalf("a refused swap moved the heater item: %q", ownSource(got))
 	}
 
 	s.relayAnswer = func(string) (bool, error) { return true, nil }
@@ -422,8 +422,8 @@ func TestAMoveThatTakesTheHeaterItemsSwitchAwayIsRefused(t *testing.T) {
 	if code != http.StatusBadRequest || !strings.Contains(out, "hot water heater") {
 		t.Fatalf("a move off the heater item: %d %s", code, out)
 	}
-	if got, _ := globalDocumentStore.GetEquipment(heater.ID); tileSource(got) != hwSwitchSource {
-		t.Fatalf("a refused move took the switch: %q", tileSource(got))
+	if got, _ := globalDocumentStore.GetEquipment(heater.ID); ownSource(got) != hwSwitchSource {
+		t.Fatalf("a refused move took the switch: %q", ownSource(got))
 	}
 }
 

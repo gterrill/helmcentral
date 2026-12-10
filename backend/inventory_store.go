@@ -1145,7 +1145,7 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	if err != nil {
 		return equipmentItem{}, err
 	}
-	item.Category = deriveEquipmentCategory(tileSource(item))
+	item.Category = deriveEquipmentCategory(ownSource(item))
 
 	resolvedZoneID, err := validateEquipmentLocation(tx, item.ZoneID, item.BinID)
 	if err != nil {
@@ -1256,7 +1256,7 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	if err != nil {
 		return equipmentItem{}, err
 	}
-	item.Category = deriveEquipmentCategory(tileSource(item))
+	item.Category = deriveEquipmentCategory(ownSource(item))
 	oldSources, err := equipmentSourcesTx(tx, id)
 	if err != nil {
 		return equipmentItem{}, err

@@ -128,7 +128,7 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tileSource(item)
+		return ownSource(item)
 	}
 	if got := source(f.port); got != "propulsion.port" {
 		t.Errorf("port engine source = %q", got)
@@ -148,12 +148,12 @@ func TestConvertLegacyVesselMapsItemsAndWritesRoles(t *testing.T) {
 	}
 	// A hand-typed hour meter that named the generator's runtime counter becomes its source.
 	gen, _ := f.store.GetEquipment(f.gen)
-	if tileSource(gen) != "electrical.generator.3" || gen.HourMeterSource != "electrical.generator.3.runtime" || gen.Category != "mechanical" {
+	if ownSource(gen) != "electrical.generator.3" || gen.HourMeterSource != "electrical.generator.3.runtime" || gen.Category != "mechanical" {
 		t.Errorf("genset: %+v", gen)
 	}
 	// One no source covers is retired and said so.
 	spare, _ := f.store.GetEquipment(f.spare)
-	if tileSource(spare) != "" || spare.Category != "general" {
+	if ownSource(spare) != "" || spare.Category != "general" {
 		t.Errorf("spare: %+v", spare)
 	}
 	var leftover int
@@ -256,7 +256,7 @@ func TestConvertLegacyVesselDoesNotStealASource(t *testing.T) {
 		t.Fatal(err)
 	}
 	port, _ := f.store.GetEquipment(f.port)
-	if tileSource(port) != "" {
+	if ownSource(port) != "" {
 		t.Errorf("propulsion.port belongs to the other item: %+v", port)
 	}
 	if !strings.Contains(logs.String(), `propulsion.port already belongs to "Old port engine"`) {
@@ -401,9 +401,9 @@ func TestConvertLegacyVesselCreatesItemsForNamedSourcesWithNoItem(t *testing.T) 
 	}
 	count := map[string]int{}
 	for _, it := range all {
-		if tileSource(it) != "" {
-			bySource[tileSource(it)] = it
-			count[tileSource(it)]++
+		if ownSource(it) != "" {
+			bySource[ownSource(it)] = it
+			count[ownSource(it)]++
 		}
 	}
 	want := map[string]string{

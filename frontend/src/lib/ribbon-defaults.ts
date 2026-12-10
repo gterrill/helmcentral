@@ -1,4 +1,4 @@
-import { tileSource } from '@/lib/equipment-sources'
+import { ownSource } from '@/lib/equipment-sources'
 import type { TileItem } from '@/lib/equipment-tiles'
 import type { SourceKind } from '@/lib/vessel-settings'
 
@@ -55,7 +55,7 @@ export function suggestRibbonLamps(items: readonly TileItem[]): LampConfig[] {
   const lamps: LampConfig[] = []
   for (const entry of RIBBON_KINDS) {
     const matching = items
-      .filter((item) => tileSource(item)?.group === entry.kind)
+      .filter((item) => ownSource(item)?.group === entry.kind)
       .sort((a, b) => sideRank(a.name) - sideRank(b.name) || a.name.localeCompare(b.name))
     for (const item of matching) {
       lamps.push({

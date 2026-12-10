@@ -128,6 +128,10 @@ type dashboardLamp struct {
 	Path        string `json:"path"`
 	EquipmentID string `json:"equipmentId,omitempty"`
 	Suffix      string `json:"suffix,omitempty"`
+	// SourceGroup names which of the item's sources the suffix is read under, such
+	// as "ac" for a generator's AC meter. Empty reads the item's own source. Not
+	// the lamp's Group, which is its heading.
+	SourceGroup string `json:"sourceGroup,omitempty"`
 	Label       string `json:"label"`
 	// Invert lights the lamp when the value is zero or absent, for a signal
 	// whose healthy state is "off" (a bilge float, a fault line).
@@ -374,6 +378,9 @@ type dashboardGaugeConfig struct {
 	// Suffix replaces Path on a slot of a tile that shows an equipment item:
 	// the reading under the item's source, such as oilPressure or fuel.rate.
 	Suffix string `json:"suffix,omitempty"`
+	// SourceGroup names which of the item's sources the suffix is read under, such
+	// as "ac" for a generator's AC meter. Empty reads the item's own source.
+	SourceGroup string `json:"sourceGroup,omitempty"`
 	// EquipmentID reads this slot from another item than the tile's own, for the
 	// cluster's footer: the starter battery, the alternator and the exhaust are
 	// different pieces of equipment from the engine. Empty reads the tile's item.
@@ -1400,6 +1407,9 @@ func validateGaugeConfig(g dashboardGaugeConfig, ctx string) string {
 	if g.Suffix != "" {
 		return "a gauge that reads a path takes no suffix: " + ctx
 	}
+	if g.SourceGroup != "" {
+		return "a gauge that reads a path takes no source group: " + ctx
+	}
 	if msg := validateGaugeSettings(g, ctx); msg != "" {
 		return msg
 	}
@@ -1463,6 +1473,9 @@ func validateSlotConfig(g dashboardGaugeConfig, hasItem bool, ctx string) string
 		}
 	} else if len(suffix) > dashboardSuffixMaxLen || !dashboardSuffixPattern.MatchString(suffix) {
 		return "invalid reading name: " + ctx
+	}
+	if g.SourceGroup != "" && !validSourceGroup(sourceGroup(g.SourceGroup)) {
+		return "unknown source group " + g.SourceGroup + ": " + ctx
 	}
 	if msg := validateGaugeSettings(g, ctx); msg != "" {
 		return msg
@@ -1681,9 +1694,15 @@ func validateLampStripConfig(cfg *dashboardLampStripConfig, where string) string
 			if len(suffix) > dashboardSuffixMaxLen || !dashboardSuffixPattern.MatchString(suffix) {
 				return "lamp needs a valid reading name: " + where
 			}
+			if lamp.SourceGroup != "" && !validSourceGroup(sourceGroup(lamp.SourceGroup)) {
+				return "unknown lamp source group " + lamp.SourceGroup + ": " + where
+			}
 		} else {
 			if lamp.Suffix != "" {
 				return "a lamp that reads a path takes no suffix: " + where
+			}
+			if lamp.SourceGroup != "" {
+				return "a lamp that reads a path takes no source group: " + where
 			}
 			if path == "" {
 				return "lamp requires a SignalK path: " + where

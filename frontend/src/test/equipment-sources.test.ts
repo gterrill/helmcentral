@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EXTRA_GROUPS, addableGroups, isExtraGroup, itemSource, sourcesOf, tileSource, withGroupSource } from '@/lib/equipment-sources'
+import { EXTRA_GROUPS, addableGroups, isExtraGroup, itemSource, sourcesOf, ownSource, withGroupSource } from '@/lib/equipment-sources'
 import { kindForSourceGroup } from '@/lib/equipment-kinds'
 import { sourceKindOf } from '@/lib/vessel-settings'
 
@@ -13,13 +13,13 @@ describe('itemSource', () => {
   })
 })
 
-describe('tileSource', () => {
+describe('ownSource', () => {
   it('is the one source and its group', () => {
-    expect(tileSource({ sources: { engine: 'propulsion.port' } })).toEqual({ group: 'engine', source: 'propulsion.port' })
+    expect(ownSource({ sources: { engine: 'propulsion.port' } })).toEqual({ group: 'engine', source: 'propulsion.port' })
   })
 
   it('is null for an item with no source', () => {
-    expect(tileSource({ sources: {} })).toBeNull()
+    expect(ownSource({ sources: {} })).toBeNull()
   })
 })
 
@@ -45,11 +45,11 @@ describe('the extra groups', () => {
     }
   })
 
-  it('tileSource ignores every extra group', () => {
+  it('ownSource ignores every extra group', () => {
     const sources = { temperature: 'environment.venus.24', ac: 'electrical.ac.0', switch: 'electrical.switches.gx.relay2' }
-    expect(tileSource({ sources })).toEqual({ group: 'switch', source: 'electrical.switches.gx.relay2' })
-    expect(tileSource({ sources: { temperature: 'environment.venus.24' } })).toBeNull()
-    expect(tileSource({ sources: { temperature: 'environment.venus.24', ac: 'electrical.ac.0' } })).toBeNull()
+    expect(ownSource({ sources })).toEqual({ group: 'switch', source: 'electrical.switches.gx.relay2' })
+    expect(ownSource({ sources: { temperature: 'environment.venus.24' } })).toBeNull()
+    expect(ownSource({ sources: { temperature: 'environment.venus.24', ac: 'electrical.ac.0' } })).toBeNull()
   })
 
   it('addableGroups offers what the server would accept: one own source, a meter, a sensor', () => {

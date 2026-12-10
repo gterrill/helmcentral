@@ -173,11 +173,11 @@ func TestAnItemHoldingASwitchAndASensorReadsTheSwitchAsItsOwnSource(t *testing.T
 	}
 
 	got := mustGet(t, store, heater.ID)
-	if tileSource(got) != hwSwitchSource {
-		t.Fatalf("tileSource = %q", tileSource(got))
+	if ownSource(got) != hwSwitchSource {
+		t.Fatalf("tileSource = %q", ownSource(got))
 	}
 	for i := 0; i < 200; i++ { // map order is random: one run proves nothing
-		if s := tileSource(got); s != hwSwitchSource {
+		if s := ownSource(got); s != hwSwitchSource {
 			t.Fatalf("tileSource flipped to %q on run %d", s, i)
 		}
 	}
@@ -587,7 +587,7 @@ func TestAnItemHoldingOnlyASensorHasNoOwnSource(t *testing.T) {
 	if err := store.db.QueryRow(`SELECT `+equipmentSourceOf("?"), cabin.ID).Scan(&own); err != nil {
 		t.Fatal(err)
 	}
-	if own != "" || tileSource(mustGet(t, store, cabin.ID)) != "" {
+	if own != "" || ownSource(mustGet(t, store, cabin.ID)) != "" {
 		t.Fatalf("a sensor is not the item's own source: %q", own)
 	}
 	if ref := refFor(t, store, cabin.ID); ref.Source != "" || ref.Group != "" || ref.sourceIn("temperature") != tempSensor24 {

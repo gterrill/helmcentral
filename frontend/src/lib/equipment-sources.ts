@@ -1,4 +1,4 @@
-import { DISCOVERY_KINDS, sourceKindOf, type SourceKind } from '@/lib/vessel-settings'
+import { DISCOVERY_KINDS, SOURCE_KINDS, SOURCE_KIND_NOUNS, sourceKindOf, type SourceKind } from '@/lib/vessel-settings'
 
 /**
  * The groups an item holds beside its own source: an AC meter and a temperature
@@ -31,14 +31,67 @@ export function itemSource(item: HasSources, group: SourceKind): string {
 /**
  * The item's own source and its group, or null when it holds none: the one
  * outside every extra group. For the readers that have no group to ask for
- * (tiles, lamps, pickers). An item holds one source plus an AC meter and a
- * temperature sensor until PR 8 (ADR 0314), which replaces this: a tile then names the reading it shows, and
- * the reading names its source.
+ * (category, setup, the editor). A tile or lamp asks sourceFor, which takes
+ * the group it reads.
  */
-export function tileSource(item: HasSources): { group: SourceKind; source: string } | null {
+export function ownSource(item: HasSources): { group: SourceKind; source: string } | null {
   const entry = Object.entries(item.sources).find(([group]) => !isExtraGroup(group))
   if (entry === undefined) return null
   return { group: entry[0] as SourceKind, source: entry[1] }
+}
+
+/**
+ * The source a tile or lamp reads: the item's own source when it names no
+ * group, else the item's source in that group. '' when the item holds none
+ * there; never the own source in its place (mirrors equipmentRef.sourceFor in
+ * backend/dashboard_equipment.go).
+ */
+export function sourceFor(item: HasSources, group: string | undefined): string {
+  if (group === undefined || group === '') return ownSource(item)?.source ?? ''
+  return item.sources[group] ?? ''
+}
+
+/**
+ * Whether a tile or lamp's source group names one of the item's other sources.
+ * Unset, or the item's own group, is the own source: one rule for both spellings
+ * (mirrors equipmentRef.otherGroup in backend/dashboard_equipment.go).
+ */
+export function isOtherSource(item: HasSources, group: string | undefined): boolean {
+  return group !== undefined && group !== '' && group !== ownSource(item)?.group
+}
+
+/** A source an item holds beside its own, as a tile's reading picker offers it. */
+export interface OtherSource {
+  group: SourceKind
+  source: string
+  /** The source's noun as the editor's Sources list words it, capitalised: "AC meter". */
+  label: string
+}
+
+/** The sources the item holds beside its own, in the order of SOURCE_KINDS. A tile's reading can be on any of them. */
+export function otherSources(item: HasSources): OtherSource[] {
+  const own = ownSource(item)?.group
+  return SOURCE_KINDS.filter((group) => group !== own && (item.sources[group] ?? '') !== '').map((group) => {
+    const noun = SOURCE_KIND_NOUNS[group]
+    return { group, source: item.sources[group], label: noun.charAt(0).toUpperCase() + noun.slice(1) }
+  })
+}
+
+const READING_KEY_SEPARATOR = '|'
+
+/**
+ * A reading picker's option value: the bare suffix for the item's own source,
+ * `<group>|<suffix>` for a reading on another of its sources. A suffix never
+ * holds a bar, so the two cannot be mistaken.
+ */
+export function readingKey(sourceGroup: string | undefined, suffix: string): string {
+  return sourceGroup ? `${sourceGroup}${READING_KEY_SEPARATOR}${suffix}` : suffix
+}
+
+/** The reading a picker value names, the other way round from readingKey. */
+export function splitReadingKey(key: string): { sourceGroup?: string; suffix: string } {
+  const at = key.indexOf(READING_KEY_SEPARATOR)
+  return at < 0 ? { suffix: key } : { sourceGroup: key.slice(0, at), suffix: key.slice(at + 1) }
 }
 
 /**

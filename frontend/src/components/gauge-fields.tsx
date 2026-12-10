@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import type { SignalKPath } from '@/hooks/use-signalk-paths'
 import type { EngineProfileGauge } from '@/lib/engine-profiles'
 import { GAUGE_TREND_WINDOWS, type GaugeDisplay, type GaugeWidgetConfig, type GaugeZone } from '@/lib/dashboard-widgets'
+import { readingKey, splitReadingKey } from '@/lib/equipment-sources'
 import { effectiveScale } from '@/lib/equipment-tiles'
 import { identifierInputProps } from '@/lib/identifier-input'
 import { inferredQuantityForSIUnit, QUANTITIES, quantityById, unitOption } from '@/lib/quantities'
@@ -58,6 +59,10 @@ export interface GaugeEquipmentMode {
   onZonesChange: (zones: GaugeZone[]) => void
   /** Readings the boat reports under the item's source that the profile has no gauge for. */
   reportedSuffixes?: readonly string[]
+  /** What the boat reports under each of the item's other sources (an AC meter), offered as readings after the own source's. */
+  otherSources?: readonly { group: string; label: string; suffixes: readonly string[] }[]
+  /** The slot reads one of those other sources: it has no profile gauge, and its zones are its own. */
+  onOtherSource?: boolean
   /** Says what editing the zones touches. */
   zoneNotice: string
   /** The slot still holds zones of its own, with none on the profile gauge to hold them, so its own unit applies. */
@@ -86,6 +91,17 @@ interface GaugeFieldsProps {
   zoned?: boolean
 }
 
+/**
+ * The slot with its reading cleared: no suffix or source group, and the zones,
+ * scale, decimals, quantity and unit the old reading set put back to a new
+ * gauge's. The label and display stay.
+ */
+export function clearedReading(slot: GaugeWidgetConfig): GaugeWidgetConfig {
+  const { sourceGroup: _group, zones: _zones, min: _min, max: _max, decimals: _decimals, ...kept } = slot
+  void _group; void _zones; void _min; void _max; void _decimals
+  return { ...kept, suffix: '', quantity: 'raw', unit: 'raw' }
+}
+
 /** The slot with a profile gauge's label, display, units and scale filled in. */
 export function slotFromProfileGauge(slot: GaugeWidgetConfig, gauge: EngineProfileGauge): GaugeWidgetConfig {
   return {
@@ -112,7 +128,8 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
   const offersZones = drawnOnScale || zoned === true
   // On an equipment slot the profile's gauge decides the quantity and unit,
   // because its zone thresholds are in that unit.
-  const profileGauge = equipment?.holdsOwnZones
+  const slotOwnsZones = equipment?.onOtherSource === true
+  const profileGauge = equipment?.holdsOwnZones || slotOwnsZones
     ? undefined
     : equipment?.profileGauges.find((g) => g.path_suffix === (value.suffix ?? '').trim())
   const shownQuantity = profileGauge ? profileGauge.quantity : value.quantity
@@ -148,12 +165,29 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
     })
   }
 
-  const chooseSuffix = (suffix: string) => {
-    const gauge = equipment?.profileGauges.find((g) => g.path_suffix === suffix)
-    onChange(gauge ? slotFromProfileGauge({ ...value, suffix }, gauge) : { ...value, suffix })
+  // The Reading pick's value is a suffix on the own source, or "<group>|<suffix>"
+  // on another of the item's sources (readingKey).
+  const chooseReading = (key: string) => {
+    const { sourceGroup, suffix } = splitReadingKey(key)
+    // A reading on another source has its own scale, unit and zones, and zone
+    // thresholds are in the slot's unit. Moving the slot to or from one, or to
+    // another reading on it, leaves nothing of the old reading's behind.
+    const moved = (value.sourceGroup ?? '') !== (sourceGroup ?? '') || (sourceGroup !== undefined && suffix !== value.suffix)
+    const base = moved ? clearedReading(value) : { ...value, sourceGroup: undefined }
+    const gauge = sourceGroup === undefined ? equipment?.profileGauges.find((g) => g.path_suffix === suffix) : undefined
+    const next = { ...base, suffix, ...(sourceGroup !== undefined ? { sourceGroup } : {}) }
+    onChange(gauge ? slotFromProfileGauge(next, gauge) : next)
   }
+  const others = equipment?.otherSources ?? []
+  // A group naming the item's own source is the own source: only the item's other sources are keyed.
+  const shownGroup = others.some((o) => o.group === value.sourceGroup) ? value.sourceGroup : undefined
+  const readingKeyNow = readingKey(shownGroup, value.suffix ?? '')
 
   const { min, max } = effectiveScale(value.min, value.max, undefined)
+
+  const pickedIsListed = shownGroup
+    ? others.some((o) => o.group === shownGroup && o.suffixes.includes(value.suffix ?? ''))
+    : (equipment?.profileGauges.some((g) => g.path_suffix === value.suffix) ?? false) || (equipment?.reportedSuffixes ?? []).includes(value.suffix ?? '')
 
   const unitLabel = unitOption(shownQuantity, shownUnit).label
 
@@ -165,8 +199,9 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
    */
   // On a slot of an equipment tile the zones are the profile's, so they are read
   // from and written to it rather than the slot.
-  const zones = equipment ? (equipment.zones ?? []) : (value.zones ?? [])
-  const setZones = (next: GaugeZone[]) => (equipment ? equipment.onZonesChange(next) : onChange({ ...value, zones: next }))
+  const profileZones = equipment !== undefined && !slotOwnsZones
+  const zones = profileZones ? (equipment.zones ?? []) : (value.zones ?? [])
+  const setZones = (next: GaugeZone[]) => (profileZones ? equipment.onZonesChange(next) : onChange({ ...value, zones: next }))
 
   const setZone = (index: number, next: GaugeZone) => setZones(zones.map((z, i) => (i === index ? next : z)))
 
@@ -222,8 +257,8 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
           <select
             id={`${idPrefix}-suffix`}
             className={SELECT_CLASS}
-            value={value.suffix ?? ''}
-            onChange={(e) => chooseSuffix(e.target.value)}
+            value={readingKeyNow}
+            onChange={(e) => chooseReading(e.target.value)}
           >
             <option value="">Pick a reading…</option>
             {equipment.profileGauges.length > 0 && (
@@ -238,16 +273,19 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
                 {(equipment.reportedSuffixes ?? []).map((suffix) => <option key={suffix} value={suffix}>{suffix}</option>)}
               </optgroup>
             )}
-            {(value.suffix ?? '') !== ''
-              && !equipment.profileGauges.some((g) => g.path_suffix === value.suffix)
-              && !(equipment.reportedSuffixes ?? []).includes(value.suffix ?? '') && (
-              <option value={value.suffix}>{value.suffix} (not reported now)</option>
+            {others.map((o) => o.suffixes.length > 0 && (
+              <optgroup key={o.group} label={o.label}>
+                {o.suffixes.map((suffix) => <option key={suffix} value={readingKey(o.group, suffix)}>{suffix}</option>)}
+              </optgroup>
+            ))}
+            {(value.suffix ?? '') !== '' && !pickedIsListed && (
+              <option value={readingKeyNow}>{value.suffix} (not reported now)</option>
             )}
           </select>
           <FieldDescription>
-            {equipment.profileGauges.length === 0 && (equipment.reportedSuffixes ?? []).length === 0
+            {equipment.profileGauges.length === 0 && (equipment.reportedSuffixes ?? []).length === 0 && !others.some((o) => o.suffixes.length > 0)
               ? "Nothing to pick yet: the equipment has no profile and the boat reports nothing under its source."
-              : "Pick a reading from the equipment's profile, or one the boat reports under its source. A reading from the profile fills in the scale and units."}
+              : "Pick a reading from the equipment's profile, or one the boat reports under any of its sources. A reading from the profile fills in the scale and units."}
           </FieldDescription>
         </Field>
       ) : (
@@ -326,13 +364,13 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
         </div>
       )}
 
-      {equipment && offersZones && equipment.zones === undefined && (
+      {equipment && !slotOwnsZones && offersZones && equipment.zones === undefined && (
         <FieldDescription>
           This reading is not on the equipment's profile, so it has no zones. Add it to the profile to give it some.
         </FieldDescription>
       )}
 
-      {offersZones && (!equipment || equipment.zones !== undefined) && (
+      {offersZones && (!equipment || slotOwnsZones || equipment.zones !== undefined) && (
         <div className="grid gap-2 rounded-md border border-border p-3">
           <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
             Zones
@@ -340,7 +378,7 @@ export function GaugeFields({ value, onChange, paths, idPrefix, equipment, varia
           <FieldDescription>
             A zone colours the gauge, and every severity except Healthy also raises an alarm at its threshold. Thresholds are in {unitLabel || 'the display unit'}, not SignalK's SI unit.
           </FieldDescription>
-          {equipment && (
+          {equipment && !slotOwnsZones && (
             <p data-testid="zone-notice" className="rounded-md border border-amber-500/40 bg-amber-50/60 p-2 text-xs text-foreground dark:bg-amber-950/30">
               {equipment.zoneNotice}
             </p>

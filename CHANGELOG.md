@@ -51,6 +51,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **A gauge or lamp on an item can show any of its sources.** In the **Reading**
+  list of a gauge group, an engine cluster slot or a lamp strip, each other
+  source the item holds has its own heading, such as the generator's **AC
+  meter**. Choose the AC meter's real power and the generator's gauge shows it.
+  Tiles you've already set up read the item's own source as before. If you take
+  the source off the item, the gauge or lamp shows a dash.
 - **A part that runs with its item stays quiet while the item is off.** An
   alternator that's part of an engine no longer raises "Silent" when the engine
   is switched off, and your own alarm rules on its readings read as off too, as

@@ -67,7 +67,7 @@ import { documentIsImage, documentTypeBadge, formatDocumentTime } from '@/lib/do
 import { documentContentUrl, downloadDocument } from '@/lib/document-download'
 import { downscaleAll, downscaleImage } from '@/lib/image-downscale'
 import { fetchNote, saveNote } from '@/lib/note-api'
-import { isExtraGroup, tileSource } from '@/lib/equipment-sources'
+import { isExtraGroup, ownSource } from '@/lib/equipment-sources'
 import { SOURCE_KIND_NOUNS, hourMeterSourceFor, type SourceKind } from '@/lib/vessel-settings'
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
@@ -468,7 +468,7 @@ export function EquipmentEditor(
   // Save bar and confirmed by saving.
   const savedSources = useMemo(() => item?.sources ?? {}, [item])
   // The hour meter is the item's own source's: a generator's runtime, never the AC meter's.
-  const draftSource = tileSource(draft)?.source ?? ''
+  const draftSource = ownSource(draft)?.source ?? ''
   const takePlan = useMemo(
     () => sourceTakePlan(draft.take_source_from, draft.sources, savedSources, discovery),
     [draft.take_source_from, draft.sources, savedSources, discovery],
@@ -566,7 +566,7 @@ export function EquipmentEditor(
   const isVessel = id === ALARM_VESSEL_ITEM_ID
   const kindLabel = (kind: string) => kinds.find((k) => k.kind === kind)?.label ?? kind
   const genericFor = (kind: string) => kinds.find((k) => k.kind === kind)?.generic_profile_id ?? ''
-  const hintKind = draftKind === 'other' ? kindForSourceGroup(item ? tileSource(item)?.group : undefined) : null
+  const hintKind = draftKind === 'other' ? kindForSourceGroup(item ? ownSource(item)?.group : undefined) : null
 
   const handleProfileChange = (profileId: string) => {
     const seq = (profilePreviewSeq.current += 1)
@@ -831,7 +831,7 @@ export function EquipmentEditor(
       if (id !== null && item) {
         for (const [group, savedSource] of Object.entries(item.sources)) {
           // The own source changing kind (a battery to a tank) is a change of source, not a clear.
-          const draftSource = isExtraGroup(group) ? (draft.sources[group] ?? '') : (tileSource(draft)?.source ?? '')
+          const draftSource = isExtraGroup(group) ? (draft.sources[group] ?? '') : (ownSource(draft)?.source ?? '')
           if (savedSource.trim() === '' || draftSource.trim() === savedSource.trim()) continue
           const dependants = await fetchEquipmentDependants(id, group)
           if (hasDependants(dependants)) {

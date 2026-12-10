@@ -169,7 +169,7 @@ func zoneDerivedAlarmRules() []alarmRule {
 	ix := currentEquipmentIndex()
 	seen := map[string]bool{}
 	var rules []alarmRule
-	add := func(id string, gauge dashboardGaugeConfig, itemID string) {
+	add := func(id string, gauge dashboardGaugeConfig, itemID, group string) {
 		for zoneIndex, zone := range gauge.Zones {
 			ruleID := fmt.Sprintf("%s%s:%d", zoneDerivedAlarmRuleIDPrefix, id, zoneIndex)
 			if seen[ruleID] {
@@ -181,11 +181,12 @@ func zoneDerivedAlarmRules() []alarmRule {
 			}
 			seen[ruleID] = true
 			rule.ItemID = itemID
+			rule.SourceGroup = group
 			rules = append(rules, rule)
 		}
 	}
 	collect := func(widgetID string, gaugeIndex int, gauge dashboardGaugeConfig) {
-		add(fmt.Sprintf("%s:%d", widgetID, gaugeIndex), gauge, "")
+		add(fmt.Sprintf("%s:%d", widgetID, gaugeIndex), gauge, "", "")
 	}
 	// A slot's alarm comes from one of two places. When the profile has zones
 	// for the reading they are the alarm: one per item and reading, built from
@@ -203,12 +204,28 @@ func zoneDerivedAlarmRules() []alarmRule {
 		// A slot that names its own item reads that item or nothing: if it is gone
 		// or unmapped there is no reading and no alarm, never the engine's source.
 		if slot.EquipmentID != "" {
-			if own, found := ix.items[slot.EquipmentID]; !found || own.Source == "" {
+			if own, found := ix.items[slot.EquipmentID]; !found || own.sourceFor(slot.SourceGroup) == "" {
 				return
 			}
 		}
 		if slot.ZoneIndex != nil {
 			index = *slot.ZoneIndex
+		}
+		// A slot on one of the item's other sources (an AC meter) is a plain
+		// gauge on that source: the profile gauge is keyed to the own source and
+		// does not apply, so only zones the slot holds raise an alarm, under the
+		// tile's id. The rule names the item and the group for the dependants list.
+		if other, found := ix.items[slotItem(equipmentID, slot)]; other.otherGroup(slot.SourceGroup) != "" {
+			group := other.otherGroup(slot.SourceGroup)
+			source := other.sourceFor(group)
+			if !found || source == "" || len(slot.Zones) == 0 {
+				return
+			}
+			held := slot
+			held.Path = source + "." + suffix
+			held.Label = strings.TrimSpace(other.Name + " " + firstNonEmpty(slot.Label, suffix))
+			add(fmt.Sprintf("%s:%d", widgetID, index), held, other.ID, group)
+			return
 		}
 		item, hasItem := ix.items[equipmentID]
 		if hasItem && item.Source != "" {
@@ -220,7 +237,7 @@ func zoneDerivedAlarmRules() []alarmRule {
 					}
 					seenReading[key] = true
 					if reading, ok := ix.itemReading(item, suffix); ok {
-						add(fmt.Sprintf("item:%s:%s", item.ID, suffix), reading, item.ID)
+						add(fmt.Sprintf("item:%s:%s", item.ID, suffix), reading, item.ID, "")
 					}
 					return
 				}
@@ -242,7 +259,7 @@ func zoneDerivedAlarmRules() []alarmRule {
 		held := slot
 		held.Path = source + "." + suffix
 		held.Label = strings.TrimSpace(owner + " " + firstNonEmpty(slot.Label, suffix))
-		add(fmt.Sprintf("%s:%d", widgetID, index), held, itemIDOf(hasItem, item))
+		add(fmt.Sprintf("%s:%d", widgetID, index), held, itemIDOf(hasItem, item), "")
 	}
 
 	for _, page := range dashboardPagesState {

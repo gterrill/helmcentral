@@ -45,13 +45,13 @@ func TestEveryExtraGroupIsLeftOutOfTheOwnSourceQuery(t *testing.T) {
 func TestTileSourceIgnoresEveryExtraGroup(t *testing.T) {
 	onlyExtras := equipmentItem{Sources: map[string]string{"ac": acMeter0, "temperature": tempSensor24}}
 	for i := 0; i < 50; i++ {
-		if got := tileSource(onlyExtras); got != "" {
+		if got := ownSource(onlyExtras); got != "" {
 			t.Fatalf("an item with only extras has no own source, got %q", got)
 		}
 	}
 	withOwn := equipmentItem{Sources: map[string]string{"ac": acMeter0, "temperature": tempSensor24, "generator": acGen}}
 	for i := 0; i < 50; i++ {
-		if got := tileSource(withOwn); got != acGen {
+		if got := ownSource(withOwn); got != acGen {
 			t.Fatalf("own source = %q", got)
 		}
 	}

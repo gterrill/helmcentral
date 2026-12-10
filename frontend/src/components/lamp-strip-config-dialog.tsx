@@ -24,7 +24,7 @@ import {
   type DashboardLayoutItem,
   type LampStripWidgetConfig,
 } from '@/lib/dashboard-widgets'
-import { tileSource } from '@/lib/equipment-sources'
+import { otherSources, ownSource, readingKey, splitReadingKey } from '@/lib/equipment-sources'
 import { identifierInputProps } from '@/lib/identifier-input'
 import { LAMP_ICON_NAMES } from '@/lib/lamp-icons'
 import { LAMP_READINGS, suggestRibbonLamps } from '@/lib/ribbon-defaults'
@@ -66,17 +66,26 @@ export function LampStripConfigDialog({ widget, onCancel, onSave, onRemove }: La
   const { paths } = useSignalKPaths(widget !== null)
   const { saving, error: saveError, run } = useTileSave(widget?.id)
   const ctx = useEquipmentTileContext(widget !== null)
-  const mappedItems = ctx.items.filter((i) => tileSource(i) !== null)
+  const mappedItems = ctx.items.filter((i) => ownSource(i) !== null)
   // The readings a lamp for an item can watch: the signal a lamp of that kind
   // usually watches, plus whatever the boat reports under the item's source,
   // plus the one already chosen so the field never goes blank.
   const lampReadings = (itemId: string | undefined, current = ''): string[] => {
     const picked = mappedItems.find((i) => i.id === itemId)
     if (!picked) return []
-    const held = tileSource(picked)
+    const held = ownSource(picked)
     const reported = liveReadings(held?.source ?? '', paths.map((p) => p.path))
     const known = held ? (LAMP_READINGS[held.group] ?? []) : []
     return [...new Set([...known, ...reported, ...(current ? [current] : [])])].sort()
+  }
+  // What the boat reports under each of the item's other sources (an AC meter).
+  const otherLampReadings = (itemId: string | undefined, lamp: { sourceGroup?: string; suffix?: string }) => {
+    const picked = mappedItems.find((i) => i.id === itemId)
+    if (!picked) return []
+    return otherSources(picked).map((o) => ({
+      ...o,
+      readings: [...new Set([...liveReadings(o.source, paths.map((p) => p.path)), ...(lamp.sourceGroup === o.group && lamp.suffix ? [lamp.suffix] : [])])].sort(),
+    }))
   }
   const [config, setConfig] = useState<LampStripWidgetConfig>(() => defaultStripConfig(widget?.id ?? ''))
 
@@ -200,11 +209,11 @@ export function LampStripConfigDialog({ widget, onCancel, onSave, onRemove }: La
                         value={lamp.equipmentId}
                         onChange={(e) => {
                           const picked = mappedItems.find((i) => i.id === e.target.value)
-                          const pickedGroup = picked ? tileSource(picked)?.group : undefined
+                          const pickedGroup = picked ? ownSource(picked)?.group : undefined
                           const reading = pickedGroup ? LAMP_READINGS[pickedGroup]?.[0] : undefined
                           setLamp(index, {
                             equipmentId: e.target.value,
-                            ...(lamp.suffix ? {} : { suffix: reading ?? '' }),
+                            ...(lamp.suffix && !lamp.sourceGroup ? {} : { suffix: reading ?? '', sourceGroup: undefined }),
                             label: lamp.label || (picked?.name ?? '').slice(0, LAMP_LABEL_MAX_LENGTH),
                           })
                         }}
@@ -221,11 +230,19 @@ export function LampStripConfigDialog({ widget, onCancel, onSave, onRemove }: La
                     <select
                       id={`lamp-${index}-suffix`}
                       className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                      value={lamp.suffix ?? ''}
-                      onChange={(e) => setLamp(index, { suffix: e.target.value })}
+                      value={readingKey(lamp.sourceGroup, lamp.suffix ?? '')}
+                      onChange={(e) => {
+                        const { sourceGroup, suffix } = splitReadingKey(e.target.value)
+                        setLamp(index, { suffix, sourceGroup })
+                      }}
                     >
                       <option value="">Pick a reading…</option>
-                      {lampReadings(lamp.equipmentId, lamp.suffix ?? '').map((suffix) => <option key={suffix} value={suffix}>{suffix}</option>)}
+                      {lampReadings(lamp.equipmentId, lamp.sourceGroup ? '' : (lamp.suffix ?? '')).map((suffix) => <option key={suffix} value={suffix}>{suffix}</option>)}
+                      {otherLampReadings(lamp.equipmentId, lamp).map((o) => o.readings.length > 0 && (
+                        <optgroup key={o.group} label={o.label}>
+                          {o.readings.map((suffix) => <option key={suffix} value={readingKey(o.group, suffix)}>{suffix}</option>)}
+                        </optgroup>
+                      ))}
                     </select>
                   </Field>
                 )}
