@@ -132,6 +132,13 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   source, and the item's page lists the alarm. Nothing you saved changes. If you
   give the source to another item, the alarm moves with it. A path no item holds
   still gives an alarm with no item named.
+- **A part's gauges show a dash, not STALE, while its item is off.** An
+  alternator that's part of a switched-off engine now shows a dash on its
+  gauges, gauge groups and lamps once its reading is more than two minutes old,
+  as the engine's own gauges already do. A temperature sensor you've given to
+  the alternator follows it. A reading that's still arriving keeps showing, the
+  Alternator tile isn't changed, and nothing changes when the engine runs or
+  Helmcentral can't tell whether it does.
 - **Equipment gets its own "Silent" alarms.** When a source an item holds stops
   sending, you get an alarm on that item, such as "Diesel tank Silent", "Port
   engine Silent" or "Generator AC Meter Silent". It says "Diesel tank has stopped

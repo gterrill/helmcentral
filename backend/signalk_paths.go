@@ -292,6 +292,8 @@ func buildGaugeValuesPayload() map[string]any {
 
 	if len(paths) > 0 {
 		read := alarmReaderFromView(telemetry)
+		var partsOff map[string]bool
+		partsOffDone := false
 		for _, path := range paths {
 			// A derived path is computed rather than looked up, but rides the
 			// same event so every widget binds it the same way.
@@ -316,6 +318,23 @@ func buildGaugeValuesPayload() map[string]any {
 			}
 
 			sample := read(path)
+
+			// A part that runs with its item (an alternator beside its engine)
+			// shows a dash in place of STALE while that item is off, sensors it
+			// holds included. A reading still arriving keeps its value, and a
+			// reading with no age is never called stale, as the gauge does. The
+			// parts are worked out once, on the first path under a source.
+			if source, ok := sourceOfPath(path); ok {
+				if !partsOffDone {
+					partsOff, partsOffDone = partsOffFor(globalSignalKSnapshot, now, engineStateOf), true
+				}
+				if partsOff[source] && sample.Present && pathAge(telemetry, sample, path, now) > derivedInputMaxAge.Seconds() {
+					values[path] = nil
+					ages[path] = -1
+					continue
+				}
+			}
+
 			if !sample.Present {
 				// Absent stays absent: a gauge must render the structural dash
 				// rather than a zero it would be read as a real measurement.

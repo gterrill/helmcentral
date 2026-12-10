@@ -82,10 +82,12 @@ A rule on a reading of a part that runs with its item, such as an alternator
 that's part of an engine, reads as off while that item is off. It doesn't fire on
 a threshold or on stale data, as a rule on a switched-off engine doesn't. The
 moment the item runs, or when Helmcentral can't tell whether it runs, the rule
-reads as usual. Gauges and tiles aren't changed: they still mark the part's
-reading as stale while its item is off. A part whose profile doesn't say it runs
-with its item, such as a starter battery, is never read as off. See
-[Equipment profiles](equipment-profiles.md).
+reads as usual. A gauge, gauge group or lamp on one of the part's readings shows
+a dash in place of STALE while its item is off, as it does for a switched-off
+engine. A reading that's still arriving, such as a sensor cooling after
+shutdown, keeps showing. The Alternator tile isn't changed. A part whose
+profile doesn't say it runs with its item, such as a starter battery, is never
+read as off. See [Equipment profiles](equipment-profiles.md).
 
 ## Heavy-weather rule set
 

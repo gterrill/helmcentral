@@ -1712,10 +1712,10 @@ func TestPartsOffForDoesNotMuteRulesWhenTheFeedDiesOnAStoppedGenerator(t *testin
 	snapshot := newAnomalyTestSnapshot()
 	feedQuietValue(snapshot, "venus.gen", "electrical.generator.1.state", "stopped", anomalyDetectorTestNow)
 	feedQuietValue(snapshot, "venus.ac", "electrical.ac.3.phase.A.realPower", 0.0, anomalyDetectorTestNow)
-	if off := partsOffFor(snapshot, anomalyDetectorTestNow); !off["electrical.alternator.0"] {
+	if off := partsOffFor(snapshot, anomalyDetectorTestNow, memoEngineStates(snapshot, anomalyDetectorTestNow)); !off["electrical.alternator.0"] {
 		t.Fatalf("setup: a live stopped generator mutes its part: %v", off)
 	}
-	if off := partsOffFor(snapshot, anomalyDetectorTestNow.Add(time.Minute)); len(off) != 0 {
+	if off := partsOffFor(snapshot, anomalyDetectorTestNow.Add(time.Minute), memoEngineStates(snapshot, anomalyDetectorTestNow.Add(time.Minute))); len(off) != 0 {
 		t.Fatalf("a dead feed mutes nothing: %v", off)
 	}
 }
