@@ -126,6 +126,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Changed
 
+- **A gauge's alarm names the item that holds its path.** When you pick a path
+  for a gauge yourself, such as a tank's level, and you set a zone that raises an
+  alarm, the alarm card now names the equipment item that holds that path's
+  source, and the item's page lists the alarm. Nothing you saved changes. If you
+  give the source to another item, the alarm moves with it. A path no item holds
+  still gives an alarm with no item named.
 - **Equipment gets its own "Silent" alarms.** When a source an item holds stops
   sending, you get an alarm on that item, such as "Diesel tank Silent", "Port
   engine Silent" or "Generator AC Meter Silent". It says "Diesel tank has stopped

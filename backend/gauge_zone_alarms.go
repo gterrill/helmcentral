@@ -185,8 +185,20 @@ func zoneDerivedAlarmRules() []alarmRule {
 			rules = append(rules, rule)
 		}
 	}
+	// A gauge that names no item is a raw path. Its rule is held by whichever item
+	// holds the path's source now, so a source swap moves the alarm with the
+	// source. The rule id and the stored path stay as they were. The own source
+	// is spelled "" in the group, as for profile and slot rules.
+	holderOf := func(path string) (string, string) {
+		h, ok := ix.holderOfPath(path)
+		if !ok {
+			return "", ""
+		}
+		return h.item.ID, h.item.otherGroup(string(h.group))
+	}
 	collect := func(widgetID string, gaugeIndex int, gauge dashboardGaugeConfig) {
-		add(fmt.Sprintf("%s:%d", widgetID, gaugeIndex), gauge, "", "")
+		itemID, group := holderOf(gauge.Path)
+		add(fmt.Sprintf("%s:%d", widgetID, gaugeIndex), gauge, itemID, group)
 	}
 	// A slot's alarm comes from one of two places. When the profile has zones
 	// for the reading they are the alarm: one per item and reading, built from
@@ -259,7 +271,13 @@ func zoneDerivedAlarmRules() []alarmRule {
 		held := slot
 		held.Path = source + "." + suffix
 		held.Label = strings.TrimSpace(owner + " " + firstNonEmpty(slot.Label, suffix))
-		add(fmt.Sprintf("%s:%d", widgetID, index), held, itemIDOf(hasItem, item), "")
+		// A tile that names an item that is gone keeps no item, rather than
+		// landing on whoever holds the source now.
+		itemID, group := itemIDOf(hasItem, item), ""
+		if !hasItem && equipmentID == "" && slot.EquipmentID == "" {
+			itemID, group = holderOf(held.Path)
+		}
+		add(fmt.Sprintf("%s:%d", widgetID, index), held, itemID, group)
 	}
 
 	for _, page := range dashboardPagesState {

@@ -102,13 +102,23 @@ func (r equipmentRef) heldGroups() []string {
 type equipmentIndex struct {
 	items    map[string]equipmentRef
 	bySource map[string]equipmentRef
+	// holders is every source any item holds, the extra ones too, with the group
+	// it holds it in (ADR 0314, PR 8c).
+	holders  map[string]sourceHolder
 	profiles map[string]engineProfile
+}
+
+// sourceHolder is the item that holds a source and the group it holds it in.
+type sourceHolder struct {
+	item  equipmentRef
+	group sourceGroup
 }
 
 func newEquipmentIndex(refs []equipmentRef, profiles []engineProfile) equipmentIndex {
 	ix := equipmentIndex{
 		items:    make(map[string]equipmentRef, len(refs)),
 		bySource: make(map[string]equipmentRef, len(refs)),
+		holders:  make(map[string]sourceHolder, len(refs)),
 		profiles: make(map[string]engineProfile, len(profiles)),
 	}
 	for _, ref := range refs {
@@ -116,11 +126,29 @@ func newEquipmentIndex(refs []equipmentRef, profiles []engineProfile) equipmentI
 		if ref.Source != "" {
 			ix.bySource[ref.Source] = ref
 		}
+		for _, group := range ref.heldGroups() {
+			ix.holders[ref.sourceIn(group)] = sourceHolder{item: ref, group: sourceGroup(group)}
+		}
 	}
 	for _, p := range profiles {
 		ix.profiles[p.ID] = p
 	}
 	return ix
+}
+
+// holderOfPath is the item that holds the source a path is, or sits under, and
+// the group it holds it in. The longest held source wins, matched on whole
+// segments. ok is false for a path under no item's source.
+func (ix equipmentIndex) holderOfPath(path string) (sourceHolder, bool) {
+	path = strings.TrimSpace(path)
+	var best sourceHolder
+	bestLen, found := 0, false
+	for source, h := range ix.holders {
+		if (path == source || strings.HasPrefix(path, source+".")) && len(source) > bestLen {
+			best, bestLen, found = h, len(source), true
+		}
+	}
+	return best, found
 }
 
 // EquipmentRefs reads every item's id, name, source and profile.

@@ -32,8 +32,10 @@ The operator settled four cases the first design left open:
    move, deletes those rules. The dependants list names them first.
 3. Helmcentral's own per-engine checks are readings of the engine item, so they
    follow it through a swap.
-4. Plain gauge tiles with zones keep their path behaviour and the prefix match
-   until PR 8.
+4. A plain gauge tile with zones keeps its raw path and its rule id. Its rule
+   names the item that holds the path's source, worked out each time the rules
+   are derived, and the dependants list no longer matches by path prefix (PR
+   8c).
 
 ### Built in PR 2
 
@@ -809,4 +811,35 @@ its own source.
   slot's own item, not the tile's. It still offers the tile item's profile
   readings to such a slot, as it did before.
 - **Not built.** One source per group per item and the generator's start relay
-  (8d). Plain gauge zones still match by path prefix (8c).
+  (8d). Plain gauge zones are matched to their item in 8c.
+
+## Built in PR 8c
+
+A plain gauge's zone alarm now names the item that holds its path. The gauge
+keeps storing a raw SignalK path, as decision 4 says; the item is worked out
+when the rules are derived, so nothing stored changes and nothing migrates.
+
+- **One index over every held source.** `equipmentIndex.holders` maps each
+  source any item holds, extra sources included, to the item and the group it
+  holds it in. `bySource` stays as it was, since the tile converters want own
+  sources only. `holderOfPath` takes the longest held source that the path is,
+  or sits under, matched on whole segments, so a switch's `dimmingLevel` and a
+  path that is exactly a source both find their item.
+- **The walker stamps the rule.** When a gauge names no item, `zoneDerivedAlarmRules`
+  asks `holderOfPath` and sets `ItemID` on the rule, and `SourceGroup` only for an extra source: the
+  own source is spelled "" as it is for profile and slot rules. A tile that names
+  an item that has since been deleted keeps no item. The rule
+  id (`zone:<widget>:<i>:<n>`) and the path are unchanged. This covers a
+  standalone gauge, a gauge in a plain gauge group, and a cluster slot that
+  names no item. The alarm card names the item through the 6b where line.
+- **Dependants match by item.** The prefix match in `collectDependantRules` is
+  gone. A zone rule is listed when it carries the item and the group asked for,
+  with an empty group meaning the item's own, so `?group=` filters plain gauges
+  as it does slot gauges.
+- **A swap moves the alarm.** Because the item is looked up each time, a gauge on
+  a source follows the source to its new holder after a swap or a take. The rule
+  id stays, so an alarm already raised carries on under the same id.
+- **Unreadable equipment.** If the equipment items can't be read, the index is
+  empty and the rules derive with no item. `currentEquipmentIndex` logs the
+  failure once, so nothing is hidden and the alarms still work.
+- **Lamps.** A lamp has no zones, so there is nothing to derive for it.
