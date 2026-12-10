@@ -505,6 +505,14 @@ func updateEquipmentHandler(c echo.Context) error {
 		return c.JSON(refusal.Status, map[string]string{"field": "sources", "message": refusal.Message})
 	}
 
+	newKind, err := itemKind(globalDocumentStore.db, item.ProfileID)
+	if err != nil {
+		return writeDocumentError(c, err)
+	}
+	if refusal := heaterGeneratorSaveCheck(settingsPath, existing.ID, item, newKind); refusal != nil {
+		return c.JSON(refusal.Status, map[string]string{"field": "sources", "message": refusal.Message})
+	}
+
 	var updated equipmentItem
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
 		updated, err = globalDocumentStore.UpdateEquipmentTakingSource(c.Param("id"), item, from, strings.TrimSpace(req.TakeSourceMode))

@@ -3,9 +3,12 @@ package main
 import (
 	"errors"
 	"log"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // An item holds one source per group (ADR 0314, PR 8d). The boat's MultiPlus
@@ -526,5 +529,87 @@ func TestASecondUnparseableSourceIsLoggedNotDropped(t *testing.T) {
 	}
 	if !strings.Contains(logged.String(), "junk.one") || !strings.Contains(logged.String(), "junk.two") {
 		t.Fatalf("the source that was overwritten is named in the log: %q", logged.String())
+	}
+}
+
+func heaterRoleSettings(t *testing.T, heaterID string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "settings.yaml")
+	if err := os.WriteFile(path, []byte("roles:\n    hot_water_heater: "+heaterID+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestASaveNeverMakesTheHeaterItemAGeneratorItem(t *testing.T) {
+	store := storeWithKinds(t)
+	heater := mustCreate(t, store, equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
+	plain := mustCreate(t, store, equipmentItem{Name: "Other relay", Sources: oneSource("electrical.switches.other")})
+	settings := heaterRoleSettings(t, heater.ID)
+	kindOf := func(profileID string) string {
+		kind, err := itemKind(store.db, profileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kind
+	}
+
+	// Adding a generator source to the heater item.
+	withGen := heater
+	withGen.Sources = sourcesMap(hwSwitchSource, acGen)
+	if r := heaterGeneratorSaveCheck(settings, heater.ID, withGen, kindOf(withGen.ProfileID)); r == nil || r.Status != http.StatusBadRequest || !strings.Contains(r.Message, "generator") {
+		t.Fatalf("a generator source on the heater is refused: %+v", r)
+	}
+	// Changing its profile to the generator kind.
+	asGenProfile := heater
+	asGenProfile.ProfileID = genericProfileID(profileKindGenerator)
+	if r := heaterGeneratorSaveCheck(settings, heater.ID, asGenProfile, kindOf(asGenProfile.ProfileID)); r == nil || r.Status != http.StatusBadRequest {
+		t.Fatalf("the generator profile on the heater is refused: %+v", r)
+	}
+	// The same saves on an item that is not the heater are accepted.
+	otherGen := plain
+	otherGen.Sources = sourcesMap("electrical.switches.other", acGen)
+	if r := heaterGeneratorSaveCheck(settings, plain.ID, otherGen, kindOf(otherGen.ProfileID)); r != nil {
+		t.Fatalf("not the heater: %+v", r)
+	}
+	otherProfile := plain
+	otherProfile.ProfileID = genericProfileID(profileKindGenerator)
+	if r := heaterGeneratorSaveCheck(settings, plain.ID, otherProfile, kindOf(otherProfile.ProfileID)); r != nil {
+		t.Fatalf("not the heater: %+v", r)
+	}
+	// An ordinary save of the heater is untouched.
+	if r := heaterGeneratorSaveCheck(settings, heater.ID, heater, kindOf(heater.ProfileID)); r != nil {
+		t.Fatalf("an ordinary heater save: %+v", r)
+	}
+}
+
+func TestMateCannotMakeTheHeaterItemAGeneratorByItsProfile(t *testing.T) {
+	holdersTest(t)
+	store := globalDocumentStore
+	newTestProfileStore(t)
+	loadEngineProfiles()
+	heater := mustCreate(t, store, equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
+	plain := mustCreate(t, store, equipmentItem{Name: "Other relay", Sources: oneSource("electrical.switches.other")})
+	t.Setenv("SETTINGS_FILE", heaterRoleSettings(t, heater.ID))
+
+	setProfile := func(id string) error {
+		tx, err := store.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		before, err := getEquipmentRecord(tx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return updateEquipmentRecord(changeEnv{tx: tx, now: time.Now()}, before, fieldSet{"profile_id": genericProfileID(profileKindGenerator)})
+	}
+	err := setProfile(heater.ID)
+	var fe *fieldedError
+	if !errors.As(err, &fe) || fe.Field != "profile_id" || !strings.Contains(fe.Message, "generator") {
+		t.Fatalf("the heater item's profile can't become the generator's: %v", err)
+	}
+	if err := setProfile(plain.ID); err != nil {
+		t.Fatalf("the same update on another item is accepted: %v", err)
 	}
 }
