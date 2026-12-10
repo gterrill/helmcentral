@@ -6,7 +6,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { sourceOwner } from '@/lib/equipment-source-take'
-import { EXTRA_GROUPS, addableGroups, isExtraGroup, itemSource, tileSource, withGroupSource } from '@/lib/equipment-sources'
+import { EXTRA_GROUPS, addableGroups, isExtraGroup, itemSource, ownSource, withGroupSource } from '@/lib/equipment-sources'
 import type { EquipmentInput } from '@/hooks/use-inventory'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
@@ -75,7 +75,7 @@ const EXTRA_DESCRIPTIONS: Partial<Record<SourceKind, string>> = {
  * voltage overrides, which no instrument reports reliably.
  */
 export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft, discovery, canWrite }: EquipmentSourceSectionProps) {
-  const draftSource = tileSource(draft)?.source ?? ''
+  const draftSource = ownSource(draft)?.source ?? ''
   const kind = sourceKindOf(draftSource)
   const timeZone = useVesselStateSelector(selectTimeZone)
   const noData = !discovery.connected && discovery.groups.length === 0

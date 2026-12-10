@@ -2,7 +2,7 @@ import type { EngineStatus } from '@/hooks/use-gauge-values'
 import type { EquipmentItem } from '@/hooks/use-inventory'
 import type { TankLevel } from '@/hooks/use-tanks-state'
 import type { EngineProfile, EngineProfileGauge, EngineProfileZone } from '@/lib/engine-profiles'
-import { tileSource } from '@/lib/equipment-sources'
+import { isOtherSource, ownSource, sourceFor } from '@/lib/equipment-sources'
 import { convertBetweenUnits } from '@/lib/quantities'
 import { fuelBarZones } from '@/lib/tank-levels'
 import {
@@ -74,7 +74,7 @@ function engineInstance(source: string): string {
  * An engine whose state the server knows is not silent while it is off.
  */
 export function engineIdOf(item: TileItem | undefined): string | null {
-  const held = item ? tileSource(item) : null
+  const held = item ? ownSource(item) : null
   return held && held.group === 'engine' ? engineInstance(held.source) : null
 }
 
@@ -86,7 +86,7 @@ export function propulsionId(path: string): string | null {
 
 /** The problem with an item, or null when its readings can be shown. */
 function itemProblem(ctx: EquipmentTileContext, item: TileItem, itemEngine: EngineStatus | undefined): TileProblem | null {
-  const source = tileSource(item)?.source ?? ''
+  const source = ownSource(item)?.source ?? ''
   if (source === '') return { kind: 'not-mapped', item }
   if (ctx.reporting !== null && !ctx.reporting.has(source)) {
     // Known only by a status for this item's own engine.
@@ -145,11 +145,14 @@ export function effectiveScale(
 export function resolveSlot(item: TileItem, profile: EngineProfile | undefined, slot: GaugeWidgetConfig): GaugeWidgetConfig {
   const suffix = (slot.suffix ?? '').trim()
   const { suffix: _suffix, zones: _zones, ...rest } = slot
-  const source = tileSource(item)?.source ?? ''
+  // A slot on another of the item's sources reads that one, or nothing when the
+  // item holds none there. Profile gauges are keyed to the own source, so such a
+  // slot never takes one.
+  const source = sourceFor(item, slot.sourceGroup)
   void _suffix
   void _zones
-  if (suffix === '') return { ...rest, path: '' }
-  const gauge = profileGaugeFor(profile, suffix)
+  if (suffix === '' || source === '') return { ...rest, path: '' }
+  const gauge = isOtherSource(item, slot.sourceGroup) ? undefined : profileGaugeFor(profile, suffix)
   // The profile's zones win whenever it has any. A slot that still holds zones
   // of its own, with none on the profile to hold them, keeps them and its own
   // unit and scale.
@@ -192,7 +195,7 @@ export function resolveCluster(
   // no data; it does not fall back to the tile's engine.
   const ownedSlot = (s: GaugeWidgetConfig, ownId: string): GaugeWidgetConfig => {
     const own = findItem(ctx, ownId)
-    if (!own || tileSource(own) === null) return { ...s, path: '', zones: undefined }
+    if (!own || sourceFor(own, s.sourceGroup) === '') return { ...s, path: '', zones: undefined }
     // Its scale is its own item's profile gauge's, the one the alarm raised from
     // the same zones uses, so a scale the slot once carried cannot bend a band.
     return resolveSlot(own, profileOf(ctx, own), { ...s, min: undefined, max: undefined })
@@ -216,7 +219,7 @@ export function resolveCluster(
     side: config.fuel.side,
     bars: config.fuel.bars.map((bar) => {
       const tank = findItem(ctx, bar.tankId)
-      const held = tank ? tileSource(tank) : null
+      const held = tank ? ownSource(tank) : null
       const source = held && held.group === 'tank' ? held.source : ''
       const label = bar.label ?? ''
       // The bar's colours are the tank's own levels (ADR 0214), the numbers its
@@ -278,7 +281,7 @@ export function resolveLamps(config: LampStripWidgetConfig, ctx: EquipmentTileCo
       if (!lamp.equipmentId) return lamp
       const item = findItem(ctx, lamp.equipmentId)
       const suffix = (lamp.suffix ?? '').trim()
-      const source = item ? tileSource(item)?.source ?? '' : ''
+      const source = item ? sourceFor(item, lamp.sourceGroup) : ''
       return { ...lamp, path: source !== '' && suffix !== '' ? `${source}.${suffix}` : '' }
     }),
   }
@@ -394,14 +397,16 @@ function bandText(bands: readonly GaugeZone[], min: number, unit: string): strin
  * the profile has none for the reading, offered as a choice when it has its
  * own, left in place when there is no profile or it lacks the gauge.
  */
-export function planTileZones(profile: EngineProfile | undefined, slots: readonly GaugeWidgetConfig[]): TileZonePlan {
+export function planTileZones(profile: EngineProfile | undefined, slots: readonly GaugeWidgetConfig[], item?: TileItem): TileZonePlan {
   const plan: TileZonePlan = { moves: [], conflicts: [], stays: [] }
   slots.forEach((slot, index) => {
     const zones = slot.zones ?? []
     const suffix = (slot.suffix ?? '').trim()
     if (zones.length === 0 || suffix === '') return
     const label = slot.label.trim() || suffix
-    const gauge = profileGaugeFor(profile, suffix)
+    // A profile gauge is keyed to the own source: a slot on another source keeps its zones.
+    const other = item ? isOtherSource(item, slot.sourceGroup) : Boolean(slot.sourceGroup)
+    const gauge = other ? undefined : profileGaugeFor(profile, suffix)
     if (!profile || !gauge || gauge.quantity !== slot.quantity) {
       plan.stays.push({ index, label })
       return

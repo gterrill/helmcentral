@@ -178,7 +178,7 @@ func saveVesselFixture(t *testing.T, settingsPath string, v vesselView) error {
 		if err != nil {
 			return err
 		}
-		item.Sources = sourcesMap(tileSource(item), sourcePath(sourceAC, ac))
+		item.Sources = sourcesMap(ownSource(item), sourcePath(sourceAC, ac))
 		if _, err := store.UpdateEquipment(item.ID, item); err != nil {
 			return err
 		}

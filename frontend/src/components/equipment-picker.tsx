@@ -8,7 +8,7 @@ import { selectTimeZone } from '@/lib/vessel-time'
 import { fetchEquipment, toEquipmentInput, updateEquipment } from '@/hooks/use-inventory'
 import { formatAppLocation } from '@/lib/app-location'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
-import { itemSource, sourcesOf, tileSource } from '@/lib/equipment-sources'
+import { itemSource, sourcesOf, ownSource } from '@/lib/equipment-sources'
 import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 import { SOURCE_KIND_NOUNS, discoveryRows, notReportingText, type SourceKind } from '@/lib/vessel-settings'
 
@@ -43,7 +43,7 @@ export function EquipmentPicker({ idPrefix, label, kind, value, onChange, ctx, p
   // equipment (an engine for an engine tile), never the whole inventory. The one
   // already chosen stays listed so the field never goes blank under the operator.
   const unmapped = candidateItems(kind, ctx.items, ctx.profiles)
-  if (chosen && tileSource(chosen) === null && !unmapped.some((i) => i.id === chosen.id)) unmapped.unshift(chosen)
+  if (chosen && ownSource(chosen) === null && !unmapped.some((i) => i.id === chosen.id)) unmapped.unshift(chosen)
   const labels = candidateLabels(unmapped)
   const noun = SOURCE_KIND_NOUNS[kind]
 
@@ -58,7 +58,7 @@ export function EquipmentPicker({ idPrefix, label, kind, value, onChange, ctx, p
           onChange={(e) => onChange(e.target.value)}
         >
           <option value="">{placeholder ?? `Pick ${noun}…`}</option>
-          {chosen && tileSource(chosen) !== null && itemSource(chosen, kind) === '' && (
+          {chosen && ownSource(chosen) !== null && itemSource(chosen, kind) === '' && (
             <option value={chosen.id}>{chosen.name} (not {noun})</option>
           )}
           {mapped.length > 0 && (
@@ -81,7 +81,7 @@ export function EquipmentPicker({ idPrefix, label, kind, value, onChange, ctx, p
           </FieldDescription>
         )}
       </Field>
-      {chosen && tileSource(chosen) === null && <MapHere itemId={chosen.id} itemName={chosen.name} kind={kind} idPrefix={idPrefix} />}
+      {chosen && ownSource(chosen) === null && <MapHere itemId={chosen.id} itemName={chosen.name} kind={kind} idPrefix={idPrefix} />}
     </div>
   )
 }

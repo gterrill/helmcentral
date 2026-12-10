@@ -50,6 +50,28 @@ func (r equipmentRef) sourceIn(group string) string {
 	return ""
 }
 
+// sourceFor is the source a tile or lamp reads: the item's own source when it
+// names no group, else the source the item holds in that group. A group the item
+// does not hold gives "", never the own source.
+func (r equipmentRef) sourceFor(group string) string {
+	group = strings.TrimSpace(group)
+	if group == "" {
+		return r.Source
+	}
+	return r.sourceIn(group)
+}
+
+// otherGroup is the source group a tile or lamp reads when it is not the item's
+// own source: "" for no group or for the item's own group, so the two spellings
+// of the own source are one rule everywhere.
+func (r equipmentRef) otherGroup(group string) string {
+	group = strings.TrimSpace(group)
+	if r.Source != "" && group == string(r.Group) {
+		return ""
+	}
+	return group
+}
+
 // onlyGroup is the one source group the item holds, "" when it holds none or
 // more than one: the group a rule that names none means.
 func (r equipmentRef) onlyGroup() string {
@@ -308,14 +330,18 @@ func (ix equipmentIndex) resolveSlot(equipmentID string, slot dashboardGaugeConf
 		equipmentID = slot.EquipmentID
 	}
 	item, found := ix.items[equipmentID]
-	if !found || item.Source == "" || strings.TrimSpace(slot.Suffix) == "" {
+	group := item.otherGroup(slot.SourceGroup)
+	source := item.sourceFor(group)
+	if !found || source == "" || strings.TrimSpace(slot.Suffix) == "" {
 		return dashboardGaugeConfig{}, item, false
 	}
 	suffix := strings.TrimSpace(slot.Suffix)
 	out := slot
-	out.Path = item.Source + "." + suffix
+	out.Path = source + "." + suffix
 	// Zones the slot still holds stay unless the profile's replace them below.
-	if profile, ok := ix.profiles[item.ProfileID]; ok {
+	// A profile gauge is keyed to the item's own source, so a slot on another
+	// source group never takes it.
+	if profile, ok := ix.profiles[item.ProfileID]; ok && group == "" {
 		if gauge, ok := profileGaugeFor(profile, suffix); ok && (len(slot.Zones) == 0 || gaugeHasZones(gauge)) {
 			min, max := gaugeScale(slot.Min, slot.Max, &gauge)
 			out.Quantity, out.Unit = gauge.Quantity, gauge.Unit
@@ -369,8 +395,9 @@ func (ix equipmentIndex) resolveLamp(l dashboardLamp) (string, bool) {
 		return path, path != ""
 	}
 	item, found := ix.items[l.EquipmentID]
-	if !found || item.Source == "" || strings.TrimSpace(l.Suffix) == "" {
+	source := item.sourceFor(item.otherGroup(l.SourceGroup))
+	if !found || source == "" || strings.TrimSpace(l.Suffix) == "" {
 		return "", false
 	}
-	return item.Source + "." + strings.TrimSpace(l.Suffix), true
+	return source + "." + strings.TrimSpace(l.Suffix), true
 }

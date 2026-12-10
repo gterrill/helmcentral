@@ -64,7 +64,7 @@ func TestAWriteUserCannotChangeTheHeatersSwitchThroughItsItem(t *testing.T) {
 	if code, body = deleteItemAs(t, roleReadwrite, heater.ID); code != http.StatusForbidden {
 		t.Fatalf("delete: %d %s", code, body)
 	}
-	if got, err := globalDocumentStore.GetEquipment(heater.ID); err != nil || tileSource(got) != hwSwitchSource {
+	if got, err := globalDocumentStore.GetEquipment(heater.ID); err != nil || ownSource(got) != hwSwitchSource {
 		t.Fatalf("a refused change touched the heater item: %+v %v", got, err)
 	}
 	if s.roles().HotWaterHeater != heater.ID {

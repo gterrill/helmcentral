@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import { EquipmentPicker } from '@/components/equipment-picker'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { GaugeFields, defaultGaugeConfig, slotFromProfileGauge } from '@/components/gauge-fields'
+import { GaugeFields, clearedReading, defaultGaugeConfig, slotFromProfileGauge } from '@/components/gauge-fields'
 import { Input } from '@/components/ui/input'
 import { useEquipmentTileContext } from '@/hooks/use-equipment-tile-context'
 import { useTileSave } from '@/hooks/use-tile-save'
@@ -221,7 +221,13 @@ export function GaugeGroupConfigDialog({ widget, onCancel, onSave, onDuplicate }
                 kind={kind}
                 value={config.equipmentId ?? ''}
                 // Choosing equipment ends the source the tile remembered.
-                onChange={(id) => setConfig((current) => ({ ...current, equipmentId: id, source: id === '' ? current.source : undefined }))}
+                onChange={(id) => setConfig((current) => ({
+                  ...current,
+                  equipmentId: id,
+                  source: id === '' ? current.source : undefined,
+                  // A reading on another of the old item's sources means nothing on this one.
+                  gauges: id === current.equipmentId ? current.gauges : current.gauges.map((g) => (g.sourceGroup ? clearedReading(g) : g)),
+                }))}
                 ctx={ctx}
               />
             )}

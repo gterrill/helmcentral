@@ -56,7 +56,7 @@ func testEngine(t *testing.T, instance, name string) vesselEngineSetting {
 		t.Fatal(err)
 	}
 	for _, it := range items {
-		if tileSource(it) == source {
+		if ownSource(it) == source {
 			return vesselEngineSetting{Instance: instance, Name: name, EquipmentID: it.ID}
 		}
 	}

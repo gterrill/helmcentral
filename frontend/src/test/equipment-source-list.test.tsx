@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { BLANK_DRAFT, type EquipmentInput } from '@/hooks/use-inventory'
-import { addableGroups, tileSource, withGroupSource } from '@/lib/equipment-sources'
+import { addableGroups, ownSource, withGroupSource } from '@/lib/equipment-sources'
 import { sourceTakeLabel, sourceTakeMessage, sourceTakePlan } from '@/lib/equipment-source-take'
 import { noTracking, type DiscoveryRow, type VesselDiscoveryResponse } from '@/lib/vessel-settings'
 
@@ -201,9 +201,9 @@ describe('equipment-sources helpers', () => {
     expect(addableGroups({ generator: 'g', ac: 'a', temperature: 't' })).toEqual([])
   })
 
-  it('tileSource is the item\'s own source, never the AC meter', () => {
-    expect(tileSource({ sources: { ac: 'electrical.ac.0', generator: 'electrical.generator.0' } })).toEqual({ group: 'generator', source: 'electrical.generator.0' })
-    expect(tileSource({ sources: { ac: 'electrical.ac.0' } })).toBeNull()
+  it('ownSource is the item\'s own source, never the AC meter', () => {
+    expect(ownSource({ sources: { ac: 'electrical.ac.0', generator: 'electrical.generator.0' } })).toEqual({ group: 'generator', source: 'electrical.generator.0' })
+    expect(ownSource({ sources: { ac: 'electrical.ac.0' } })).toBeNull()
   })
 
   it('withGroupSource replaces an own source, keeps the meter, and removes with an empty source', () => {

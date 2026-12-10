@@ -98,11 +98,11 @@ func sourceOf(item equipmentItem, group sourceGroup) string {
 	return item.Sources[string(group)]
 }
 
-// tileSource is the item's own source: the one outside every extra group, for
-// the readers that have no group to ask for (tiles, lamps and the like). PR 8
-// (ADR 0314) replaces it: a tile then names the reading it shows, and the
-// reading names its source.
-func tileSource(item equipmentItem) string {
+// ownSource is the item's own source: the one outside every extra group, for
+// the readers that have no group to ask for (category, battery figures, take
+// detection and the editor). A tile or lamp asks for the group it reads with
+// equipmentRef.sourceFor.
+func ownSource(item equipmentItem) string {
 	for group, source := range item.Sources {
 		if !isExtraGroup(sourceGroup(group)) {
 			return source
@@ -209,7 +209,7 @@ func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) e
 	if item.CapacityAh < 0 || item.Cells < 0 || item.WarnVoltage < 0 || item.HighVoltage < 0 {
 		return fmt.Errorf("%w: capacity, cell count and voltages cannot be negative", errEquipmentSourceInvalid)
 	}
-	own := tileSource(*item)
+	own := ownSource(*item)
 	group, _, _ := parseSource(own)
 	if group != sourceBattery && (item.CapacityAh != 0 || item.Cells != 0 || item.WarnVoltage != 0 || item.HighVoltage != 0) {
 		return fmt.Errorf("%w: capacity, cell count and voltages belong to a battery item, and this one is not mapped to a battery", errEquipmentSourceInvalid)

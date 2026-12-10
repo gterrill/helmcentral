@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { GaugeGroupConfigDialog } from '@/components/gauge-group-config-dialog'
-import type { DashboardLayoutItem, GaugeGroupWidgetConfig } from '@/lib/dashboard-widgets'
+import type { DashboardLayoutItem, GaugeGroupWidgetConfig, GaugeWidgetConfig as GaugeWidgetConfigLike } from '@/lib/dashboard-widgets'
 import type { EngineProfile } from '@/lib/engine-profiles'
 import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 
@@ -263,6 +263,96 @@ describe('GaugeGroupConfigDialog', () => {
       equipmentKind: 'engine', equipmentId: 'eng-port', title: '',
       gauges: [{ path: '', suffix: 'oilPressure', label: 'Oil Press', display: 'radial', quantity: 'pressure', unit: 'psi', min: 0, max: 100 }],
     }
+
+    describe('a generator that holds an AC meter', () => {
+      const genGroup: GaugeGroupWidgetConfig = {
+        equipmentKind: 'generator', equipmentId: 'gen', title: '',
+        gauges: [{ path: '', suffix: 'state', label: 'State', display: 'numeric', quantity: 'raw', unit: 'raw' }],
+      }
+      beforeEach(() => {
+        ctx = {
+          items: [{ id: 'gen', name: 'Genset', sources: { generator: 'electrical.generator.0', ac: 'electrical.ac.0' }, profile_id: '' }],
+          profiles: [], reporting: null,
+        }
+        vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => Promise.resolve({
+          ok: true,
+          json: async () => (String(url).includes('signalk') || String(url).includes('paths')
+            ? { paths: [{ path: 'electrical.generator.0.state' }, { path: 'electrical.ac.0.phase.A.realPower' }, { path: 'electrical.ac.1.phase.A.realPower' }] }
+            : {}),
+        })))
+      })
+
+      test('the Reading offers the AC meter\'s readings under its noun, and saving one stores its source group', async () => {
+        const onSave = vi.fn()
+        render(<GaugeGroupConfigDialog widget={widget(genGroup)} onCancel={vi.fn()} onSave={onSave} />)
+        const reading = screen.getByLabelText('Reading') as HTMLSelectElement
+        await vi.waitFor(() => {
+          expect(Array.from(reading.querySelectorAll('optgroup')).map((g) => g.label)).toContain('AC meter')
+        })
+        const acOptions = Array.from(reading.querySelectorAll('optgroup[label="AC meter"] option')).map((o) => (o as HTMLOptionElement).value)
+        expect(acOptions).toEqual(['ac|phase.A.realPower'])
+        fireEvent.change(reading, { target: { value: 'ac|phase.A.realPower' } })
+        expect(reading.value).toBe('ac|phase.A.realPower')
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+        const saved = onSave.mock.calls[0][0] as GaugeGroupWidgetConfig
+        expect(saved.gauges[0]).toMatchObject({ suffix: 'phase.A.realPower', sourceGroup: 'ac' })
+      })
+
+      const heldOnAc: GaugeWidgetConfigLike = {
+        path: '', suffix: 'phase.A.realPower', sourceGroup: 'ac', label: 'AC', display: 'radial', quantity: 'power', unit: 'W',
+        min: 0, max: 10000, decimals: 1, zones: [{ from: 9000, to: 10000, state: 'alarm' }],
+      }
+
+      test('moving a reading to another source drops the zones and scale it owned', async () => {
+        const onSave = vi.fn()
+        render(<GaugeGroupConfigDialog widget={widget({ ...genGroup, gauges: [heldOnAc] })} onCancel={vi.fn()} onSave={onSave} />)
+        const reading = screen.getByLabelText('Reading') as HTMLSelectElement
+        await vi.waitFor(() => expect(reading.querySelector('option[value="state"]')).not.toBeNull())
+        fireEvent.change(reading, { target: { value: 'state' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+        const saved = (onSave.mock.calls[0][0] as GaugeGroupWidgetConfig).gauges[0]
+        expect(saved).toMatchObject({ suffix: 'state', quantity: 'raw', unit: 'raw' })
+        expect(saved.sourceGroup).toBeUndefined()
+        expect(saved.zones).toBeUndefined()
+        expect(saved.min).toBeUndefined()
+        expect(saved.max).toBeUndefined()
+        expect(saved.decimals).toBeUndefined()
+      })
+
+      test('moving an own-source reading onto the AC meter does the same', async () => {
+        const onSave = vi.fn()
+        const own = { ...heldOnAc, sourceGroup: undefined, suffix: 'state' }
+        render(<GaugeGroupConfigDialog widget={widget({ ...genGroup, gauges: [own] })} onCancel={vi.fn()} onSave={onSave} />)
+        const reading = screen.getByLabelText('Reading') as HTMLSelectElement
+        await vi.waitFor(() => expect(reading.querySelector('option[value="ac|phase.A.realPower"]')).not.toBeNull())
+        fireEvent.change(reading, { target: { value: 'ac|phase.A.realPower' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+        const saved = (onSave.mock.calls[0][0] as GaugeGroupWidgetConfig).gauges[0]
+        expect(saved).toMatchObject({ sourceGroup: 'ac', quantity: 'raw', unit: 'raw' })
+        expect(saved.zones).toBeUndefined()
+        expect(saved.min).toBeUndefined()
+      })
+
+      test('choosing another item clears a reading that was on another source', async () => {
+        ctx = { ...ctx, items: [...ctx.items, { id: 'gen2', name: 'Genset 2', sources: { generator: 'electrical.generator.1', ac: 'electrical.ac.1' }, profile_id: '' }] }
+        render(<GaugeGroupConfigDialog widget={widget({ ...genGroup, gauges: [heldOnAc] })} onCancel={vi.fn()} onSave={vi.fn()} />)
+        fireEvent.change(screen.getByLabelText('Equipment'), { target: { value: 'gen2' } })
+        expect((screen.getByLabelText('Reading') as HTMLSelectElement).value).toBe('')
+      })
+
+      test('picking an own-source reading again clears the source group', async () => {
+        const onSave = vi.fn()
+        const onAc: GaugeGroupWidgetConfig = { ...genGroup, gauges: [{ ...genGroup.gauges[0], suffix: 'phase.A.realPower', sourceGroup: 'ac' }] }
+        render(<GaugeGroupConfigDialog widget={widget(onAc)} onCancel={vi.fn()} onSave={onSave} />)
+        const reading = screen.getByLabelText('Reading') as HTMLSelectElement
+        await vi.waitFor(() => expect(reading.querySelector('option[value="state"]')).not.toBeNull())
+        fireEvent.change(reading, { target: { value: 'state' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+        const saved = onSave.mock.calls[0][0] as GaugeGroupWidgetConfig
+        expect(saved.gauges[0].suffix).toBe('state')
+        expect(saved.gauges[0].sourceGroup).toBeUndefined()
+      })
+    })
 
     test('fills the gauges and the hero from the item profile', () => {
       const onSave = vi.fn()

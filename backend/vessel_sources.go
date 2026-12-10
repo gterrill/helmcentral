@@ -254,7 +254,7 @@ type sourceItem struct {
 }
 
 func newSourceItem(it equipmentItem) (sourceItem, bool) {
-	return newSourceItemFor(it, tileSource(it))
+	return newSourceItemFor(it, ownSource(it))
 }
 
 // newSourceItemFor is the sourceItem of one source an item holds. An item that

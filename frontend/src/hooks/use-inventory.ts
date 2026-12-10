@@ -148,7 +148,7 @@ export interface EquipmentItem {
   bin_code: string
   location_detail: string
   install_date: string
-  /** The SignalK nodes this item owns, keyed by source group: { engine: 'propulsion.port' }; {} when it owns none. Read it with itemSource and tileSource (lib/equipment-sources.ts). */
+  /** The SignalK nodes this item owns, keyed by source group: { engine: 'propulsion.port' }; {} when it owns none. Read it with itemSource and ownSource (lib/equipment-sources.ts). */
   sources: Record<string, string>
   /** A battery item's bank figures; 0 means not entered (warn/high: use the profile's thresholds). */
   capacity_ah: number
