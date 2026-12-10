@@ -119,9 +119,9 @@ const (
 //
 // A part that runs with its item (ADR 0314, PR 7b: an alternator beside its
 // engine) reads the same way while that item is off, so the operator's own
-// threshold and stale rules on its readings do not fire. Only the rules agree:
-// gauge values know propulsion.<id> alone, so a tile still marks the part's
-// reading stale while its item is off (PR 8 moves gauges to item + reading). Worked out once, on
+// threshold and stale rules on its readings do not fire. Gauge
+// values show a dash in place of STALE for such a part (buildGaugeValuesPayload).
+// Worked out once, on
 // the first path outside propulsion; not when the item runs or its running
 // can't be read.
 func engineAwareAlarmReader(snapshot *signalKSnapshot, published alarmReader, now time.Time) alarmReader {
@@ -137,7 +137,7 @@ func engineAwareAlarmReader(snapshot *signalKSnapshot, published alarmReader, no
 		}
 		if source, ok := sourceOfPath(path); ok {
 			if !partsOffDone {
-				partsOff, partsOffDone = partsOffFor(snapshot, now), true
+				partsOff, partsOffDone = partsOffFor(snapshot, now, engineStateOf), true
 			}
 			if partsOff[source] {
 				return alarmSample{EngineOff: true}

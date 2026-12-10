@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -348,5 +349,127 @@ func TestGaugeValuesPayloadDerivedFuelEconomyAgeIsOldestInput(t *testing.T) {
 	age := ages[vesselFuelEconomyPath]
 	if math.Abs(age-20*3600) > 5 {
 		t.Fatalf("expected the fuel-rate input's ~20h age from its own timestamp, got %v", age)
+	}
+}
+
+// --- ADR 0314, PR 8a: a part that runs with an item that is off shows a dash ---
+
+const (
+	partsOffAltPath  = "electrical.alternator.0.current"
+	partsOffTempPath = "environment.venus.24.temperature"
+	partsOffBatPath  = "electrical.batteries.5.voltage"
+)
+
+// partsOffGaugePayload builds the gauge values with the port engine last
+// reporting engineEnd ago (witnessed by a live fuel tank unless witness is
+// false), the alternator and its temperature sensor last reporting partEnd ago,
+// and a battery and a path under no item reporting now.
+func partsOffGaugePayload(t *testing.T, engineEnd, partEnd time.Duration, witness bool, refs []equipmentRef, refsErr error) (map[string]any, map[string]float64) {
+	t.Helper()
+	withRunsWithProfiles(t, "generic.alternator")
+	withQuietRefs(t, refs, refsErr)
+	now := time.Now().UTC()
+	snapshot := newAnomalyTestSnapshot()
+	feedQuietSource(snapshot, "can0.eng", "propulsion.0.revolutions", now.Add(-engineEnd))
+	// Without a witness every other source went quiet with the engine, so its
+	// silence cannot be told from a dead gateway.
+	others := now
+	if !witness {
+		others = now.Add(-engineEnd)
+	}
+	feedQuietSource(snapshot, "can0.alt", partsOffAltPath, now.Add(-partEnd))
+	feedQuietSource(snapshot, "venus.t", partsOffTempPath, now.Add(-partEnd))
+	feedQuietSource(snapshot, "can0.bat", partsOffBatPath, others)
+	feedQuietSource(snapshot, "can0.misc", "environment.outside.temperature", others)
+	if witness {
+		feedQuietSource(snapshot, "can0.tank", "tanks.fuel.0.currentLevel", now)
+	}
+	// The stream itself is live, so a part's item is judged and not left unknown.
+	// Without a witness the engine's silence must stay unexplained, so the live
+	// message is the alternator's own.
+	if witness {
+		applyNumeric(snapshot, "vessels.self", "navigation.speedOverGround", 5, now)
+	} else {
+		applyNumeric(snapshot, "vessels.self", partsOffBatPath, 12.5, now)
+	}
+	withGlobalSnapshot(t, snapshot)
+	setPagesWithGaugePaths(t, partsOffAltPath, partsOffTempPath, partsOffBatPath, "environment.outside.temperature")
+	payload := buildGaugeValuesPayload()
+	return payload["values"].(map[string]any), payload["ages"].(map[string]float64)
+}
+
+func partsOffRefs() []equipmentRef {
+	alt := rwAnomalyAlt
+	alt.Extras = map[string]string{string(sourceTemperature): "environment.venus.24"}
+	bat := equipmentRef{ID: "bat", Name: "Starter battery", Source: "electrical.batteries.5", Group: sourceBattery, ProfileID: "generic.battery", PartOf: "eng"}
+	return []equipmentRef{rwAnomalyEngine, alt, bat}
+}
+
+// A part's reading that has gone stale while its item is off shows a dash, not
+// STALE: the same 120 s the gauge marks a reading stale at.
+func TestGaugeValuesPayloadBlanksAStalePartReadingWhoseItemIsOffWithoutAge(t *testing.T) {
+	values, ages := partsOffGaugePayload(t, 10*time.Minute, 3*time.Minute, true, partsOffRefs(), nil)
+	for _, path := range []string{partsOffAltPath, partsOffTempPath} {
+		if values[path] != nil || ages[path] != -1 {
+			t.Errorf("%s: value %v age %v, want nil and -1 (the temperature extra is blanked with its part)", path, values[path], ages[path])
+		}
+	}
+	// A battery whose profile does not run with its item, and a path under no
+	// item, are untouched.
+	for _, path := range []string{partsOffBatPath, "environment.outside.temperature"} {
+		if values[path] == nil || ages[path] < 0 {
+			t.Errorf("%s: value %v age %v, want a reading", path, values[path], ages[path])
+		}
+	}
+}
+
+func TestGaugeValuesPayloadKeepsAPartWhoseItemRunsOrIsLost(t *testing.T) {
+	cases := []struct {
+		name      string
+		engineEnd time.Duration
+		witness   bool
+	}{
+		{"engine running", time.Second, true},
+		{"engine lost behind a dead gateway", 3 * time.Hour, false},
+	}
+	for _, c := range cases {
+		// The part's readings are stale in both cases, so only the item's state
+		// keeps them.
+		values, ages := partsOffGaugePayload(t, c.engineEnd, 3*time.Minute, c.witness, partsOffRefs(), nil)
+		for _, path := range []string{partsOffAltPath, partsOffTempPath} {
+			if values[path] == nil || ages[path] < 0 {
+				t.Errorf("%s, %s: value %v age %v, want a reading", c.name, path, values[path], ages[path])
+			}
+		}
+	}
+}
+
+func TestGaugeValuesPayloadIsUnchangedWhenEquipmentCannotBeRead(t *testing.T) {
+	values, ages := partsOffGaugePayload(t, 10*time.Minute, 3*time.Minute, true, nil, errors.New("database closed"))
+	for _, path := range []string{partsOffAltPath, partsOffTempPath} {
+		if values[path] == nil || ages[path] < 0 {
+			t.Errorf("%s: value %v age %v, want a reading", path, values[path], ages[path])
+		}
+	}
+}
+
+func TestGaugeValuesPayloadLeavesAPartWithoutRunsWithItemAlone(t *testing.T) {
+	refs := partsOffRefs()
+	refs[1].ProfileID = "generic.battery" // the alternator's profile no longer runs with its item
+	values, ages := partsOffGaugePayload(t, 10*time.Minute, 3*time.Minute, true, refs, nil)
+	if values[partsOffAltPath] == nil || ages[partsOffAltPath] < 0 {
+		t.Errorf("value %v age %v, want a reading", values[partsOffAltPath], ages[partsOffAltPath])
+	}
+}
+
+// A part still reporting while its item is off (a sensor cooling after
+// shutdown, a regulator that stays powered, a switch state) keeps its reading
+// and its age: only a reading that would show STALE gives way to a dash.
+func TestGaugeValuesPayloadKeepsALivePartReadingWhoseItemIsOff(t *testing.T) {
+	values, ages := partsOffGaugePayload(t, 10*time.Minute, time.Minute, true, partsOffRefs(), nil)
+	for _, path := range []string{partsOffAltPath, partsOffTempPath} {
+		if values[path] == nil || ages[path] < 0 || ages[path] > 120 {
+			t.Errorf("%s: value %v age %v, want the live reading", path, values[path], ages[path])
+		}
 	}
 }

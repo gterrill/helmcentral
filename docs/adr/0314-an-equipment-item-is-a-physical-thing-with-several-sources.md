@@ -734,14 +734,43 @@ running state instead of the 60-second key-off window.
   verdict is 1 briefly. The quiet rule's 60 s dwell never raises it.
 - **Rules on the part's readings.** `engineAwareAlarmReader` reads a path under
   a runs-with part's source as `EngineOff` while the parent is off, so threshold
-  and stale rules do not fire. Gauge values are unchanged and still mark the
-  reading stale; PR 8 moves them to item and reading. A running or unknown
+  and stale rules do not fire. Gauge values follow in PR 8a. A running or unknown
   parent changes nothing. If
   the equipment can't be read, the failure is logged once and rules read as
   before.
 - **Not built.** A per-kind running reading beyond engine and generator. A
   watermaker needs its own Other profile with `runs_with_item: true`; the
   generator is the only other parent whose running can be read.
+
+## Built in PR 8a
+
+A gauge bound to a part's stale reading shows a dash instead of STALE while the
+item the part runs with is off, as a gauge on an off engine's own readings
+already did.
+
+- **The rule.** `buildGaugeValuesPayload` gives no value and age -1 to a path
+  when its source (`sourceOfPath`) is in `partsOffFor`, the same set
+  `engineAwareAlarmReader` uses for alarm rules, and the reading is stale. The
+  parent-is-off judgement stays in `runsWithPartsOff`; the payload only asks it.
+  It asks once per build, on the first path under a source, and passes in the
+  engine states the build already holds.
+- **Only a stale reading.** Stale means older than 120 seconds
+  (`derivedInputMaxAge`), the frontend's `STALE_AFTER_SECONDS`, and the two
+  agree. A part still reporting while its item is off, such as a sensor cooling
+  after shutdown or a regulator that stays powered, keeps its value and age. A
+  reading with no age is not stale, as the gauge reads it. The change takes away
+  a STALE badge and nothing else.
+- **What it covers.** Every source the part holds, so an alternator's
+  temperature sensor follows it. A path under no item, a Vessel path and a part
+  whose profile lacks `runs_with_item` are untouched. A running or unknown
+  parent changes nothing.
+- **Who reads it.** Anything bound through the gauge-values event: gauges,
+  gauge groups, lamps and the Engine Cluster and equipment tiles. The
+  Alternator tile reads the electrical stream instead and is unchanged.
+- **A failed read.** If the equipment can't be read, the failure is logged once
+  for alarm rules and gauge values together, and gauge values are what they
+  were. Nothing is blanked on a guess.
+- **Not built.** An OFF pill on the tile.
 
 ## Built in PR 8b
 
