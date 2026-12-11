@@ -264,6 +264,16 @@ If Mate can't do something, the Inbox says so and doesn't quietly do something e
   lasts, look in the Helmcentral log. A photo with no small preview isn't sent
   full size. While photos wait for a try, the Inbox looks again about once a
   minute, and just after a try is due.
+- A model OpenRouter can't run: When OpenRouter says it no longer
+  serves your document model, or that no provider for it takes images, trying
+  again can't help. The photo waits in **Unsorted** with the line "OpenRouter
+  can't run google/gemini-2.5-flash. See Settings → Mate", naming the model
+  you've chosen, and Mate doesn't try it again by the clock. Choose another model
+  in Settings → Mate → Document indexing. Saving it sorts the waiting photos
+  straight away, as does **Sort again**. Every time Helmcentral starts, parked
+  photos also get one more try. If Mate is off, the line says so instead.
+  A title for **Add to passage** gets the same message, with the model's name and
+  where to change it.
 - Sort again: When some photos have failed, a **Sort again** button appears above
   the pictures. It clears every failure and wait, and has Mate look at those
   photos again straight away. Changing the assistant switch, the document model or

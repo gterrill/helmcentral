@@ -22,7 +22,7 @@ import (
 // a cheap tool-free model is enough. It is a setting, not a constant, because
 // models and their prices change faster than releases.
 // Keep in step with defaultWebSearchModel in
-// frontend/src/components/settings/sections/assistant-section.tsx.
+// frontend/src/components/settings/settings-draft.ts.
 const defaultWebSearchModel = "google/gemini-2.5-flash-lite"
 
 // assistantWebSearchEngine pins the plugin's engine so every call returns

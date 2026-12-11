@@ -120,7 +120,7 @@ influxdb:
 #   # uploaded or reindexed. Separate from the chat model above - this one
 #   # runs unattended on every upload, so it needs to be vision-capable
 #   # (for the image OCR branch) and cheap. Blank falls back to this default.
-#   document_model: google/gemini-2.5-flash
+#   document_model: google/gemini-3.1-flash-lite
 #   # The model the document library's semantic-search indexer uses to
 #   # vectorise each chunk of a consented document, once Mate is on. A third
 #   # setting, separate from both models above - this one runs over every

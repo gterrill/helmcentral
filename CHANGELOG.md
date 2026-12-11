@@ -13,6 +13,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Breaking
 
+- **Choose another document model if OpenRouter has retired yours.** If you've
+  ever saved anything in Settings, your box keeps its old model, google/gemini-2.5-flash,
+  which OpenRouter no longer serves. Open Settings → Mate → Document indexing and
+  choose another, then reindex any documents that failed. The default is now
+  google/gemini-3.1-flash-lite, and Mate says on the photo when OpenRouter can't
+  run the model instead of trying again.
 - **Assign the generator's AC meter to the generator item.** The **Generator AC
   input** choice under Settings > SignalK > Roles is gone, because an AC meter
   now belongs to an item. Your old choice is ignored, and Helmcentral says so in

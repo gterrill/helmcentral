@@ -416,6 +416,13 @@ func main() {
 	}
 	inboxSorter := newInboxClassifier(globalInboxStore)
 	inboxClassifierWake = inboxSorter.Wake
+	// Every start gives photos parked on a model OpenRouter could not run one more
+	// try, in case the model, the key or the provider has changed since.
+	if n, err := globalInboxStore.RequeueWaitingOnSettings(); err != nil {
+		log.Printf("inbox: %v", err)
+	} else if n > 0 {
+		log.Printf("inbox: %d photos waiting on Mate's settings will be sorted again", n)
+	}
 	go inboxSorter.Run(context.Background())
 	// documentIndexerBackfillStatus (documents_handlers.go, E1c) connects
 	// GET /api/documents/embeddings to this same indexer's backfill state -

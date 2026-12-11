@@ -88,6 +88,8 @@ type inboxMateSession struct {
 	model  string
 	apiKey string
 	doer   openRouterDoer
+	// gen is the settings generation the reading was taken under.
+	gen int
 }
 
 // session says whether Mate is set up and, if so, what to call. An assistant
@@ -114,7 +116,7 @@ func (m *inboxMate) session() (inboxMateSession, bool, error) {
 	}
 	sess, ok := inboxMateSession{}, false
 	if documentEnrichReadinessProblem(readiness) == "" {
-		sess, ok = inboxMateSession{model: strings.TrimSpace(readiness.DocumentModel), apiKey: key, doer: m.doer}, true
+		sess, ok = inboxMateSession{model: strings.TrimSpace(readiness.DocumentModel), apiKey: key, doer: m.doer, gen: gen}, true
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -140,6 +142,17 @@ func (m *inboxMate) forget() {
 	defer m.mu.Unlock()
 	m.cachedAt = time.Time{}
 	m.gen++
+}
+
+// generation counts the settings saves seen so far; a session whose gen differs
+// was read before a save.
+func (m *inboxMate) generation() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.gen
 }
 
 // inboxMateSettingsChanged is called when a save changed something Mate depends
@@ -207,7 +220,8 @@ var inboxClassifierWake = func() {}
 // inboxSortFailedMessage is what a failed sort records on the item: one plain
 // line, never the provider's words (the cause goes to the log). It is also the
 // stored mark that the item failed, so it is never empty. The list adds when
-// Mate will try again.
+// Mate will try again. A parked item records inboxModelUnavailableLine instead,
+// which names the model from Settings, still not the provider's words.
 const inboxSortFailedMessage = "Mate couldn't sort this yet"
 
 // inboxSortFailedLine is the line the tile shows. While a try is still ahead and
@@ -223,7 +237,7 @@ func inboxSortFailedLine(it inboxItem, boat boatTime, mateOn bool, now time.Time
 	if !mateOn {
 		return "Mate couldn't sort this. Mate is off"
 	}
-	if it.NextTryMs <= 0 {
+	if it.parked() {
 		return it.ClassifyError
 	}
 	at := time.UnixMilli(it.NextTryMs)
@@ -407,9 +421,19 @@ loop:
 	return off.Load(), first
 }
 
+// inboxModelUnavailableLine is what a parked item records: OpenRouter cannot run
+// the document model, and where to choose another. The model id is the operator's
+// own setting, not the provider's words.
+func inboxModelUnavailableLine(model string) string {
+	return "OpenRouter can't run " + model + ". See Settings → Mate"
+}
+
 // classify sorts one item and records the answer, or the failure so the Inbox
-// shows it. Every failure is tried again after a back-off, whatever its cause:
-// the cause goes to the log and the tile gets one plain line. An item that was
+// shows it. A failure is tried again after a back-off, whatever its cause: the
+// cause goes to the log and the tile gets one plain line. The exception is
+// OpenRouter saying it cannot run the document model (ADR 0283, amended
+// 2026-12-11): retrying cannot help, so the item is parked with a line naming the
+// model, and waits for a change in Settings or Sort again. An item that was
 // shut down on stays waiting for the next start. It returns an error only when
 // the outcome could not be recorded.
 func (c *inboxClassifier) classify(ctx context.Context, sess inboxMateSession, it inboxItem) error {
@@ -423,7 +447,26 @@ func (c *inboxClassifier) classify(ctx context.Context, sess inboxMateSession, i
 		}
 		log.Printf("inbox: Mate could not sort %s: %v", it.ID, err)
 		attempts := it.ClassifyAttempts + 1
-		err = c.store.SetClassifyRetry(it.ID, inboxSortFailedMessage, attempts, c.now().Add(c.backoff(attempts)).UnixMilli())
+		msg, next := inboxSortFailedMessage, c.now().Add(c.backoff(attempts)).UnixMilli()
+		unavailable := openRouterModelUnavailable(err)
+		if unavailable {
+			msg, next = inboxModelUnavailableLine(sess.model), 0
+		}
+		err = c.store.SetClassifyRetry(it.ID, msg, attempts, next)
+		if err == nil && unavailable && globalInboxMate.generation() != sess.gen {
+			// A save in Settings came while the call was out, so the answer
+			// says nothing about what is chosen now. The park is written
+			// before this check: forget() bumps the generation before the
+			// save's requeue starts. Every order ends with the photo sorted on
+			// the new settings: the requeue clears the parked row, or this
+			// un-park does. The conditional update leaves alone a row the
+			// requeue already cleared, or one since sorted.
+			if _, err := c.store.Unpark(it.ID); err != nil {
+				log.Printf("inbox: un-park %s after a settings save: %v", it.ID, err)
+				return err
+			}
+			c.Wake()
+		}
 		if err != nil {
 			log.Printf("inbox: record Mate's answer for %s: %v", it.ID, err)
 		}
@@ -452,14 +495,22 @@ func (c *inboxClassifier) sort(ctx context.Context, sess inboxMateSession, it in
 		return "", err
 	}
 	kind, err := askKind(ctx, sess, mime, image)
-	var unusable *inboxMateReplyError
-	if err == nil || ctx.Err() != nil || errors.As(err, &unusable) || errors.Is(err, errInboxMateTimedOut) {
-		return kind, err // an unusable answer or a call that ran its full time would cost the same again; the back-off asks later
+	if err == nil || inboxNoQuickRetry(ctx, err) {
+		return kind, err
 	}
 	if !sleepCtx(ctx, c.retryDelay) {
 		return "", ctx.Err()
 	}
 	return askKind(ctx, sess, mime, image)
+}
+
+// inboxNoQuickRetry says a failed ask is not worth repeating at once: the request
+// was cancelled, the answer was unusable, the call ran its full time (all would
+// cost the same again), or OpenRouter cannot run the model, which will not answer.
+// The back-off asks later, or a change in Settings does.
+func inboxNoQuickRetry(ctx context.Context, err error) bool {
+	var unusable *inboxMateReplyError
+	return ctx.Err() != nil || errors.As(err, &unusable) || errors.Is(err, errInboxMateTimedOut) || openRouterModelUnavailable(err)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) bool {
@@ -578,6 +629,8 @@ func mateTitle(ctx context.Context, sess inboxMateSession, it inboxItem, in inbo
 			return "", &inboxTitleError{msg: errInboxMateTimedOut.Error(), cause: err}
 		case errors.As(err, &badReply):
 			return "", &inboxTitleError{msg: "Mate's answer couldn't be used, so no title was suggested.", cause: err}
+		case openRouterModelUnavailable(err):
+			return "", &inboxTitleError{msg: "OpenRouter can't run " + sess.model + ", so no title was suggested. Choose another model in Settings → Mate → Document indexing.", cause: err}
 		case ctx.Err() != nil:
 			return "", err // the request's own deadline or cancellation, told by the caller
 		}
