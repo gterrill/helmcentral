@@ -59,7 +59,21 @@ if git -C "$wt" diff --quiet "$base"...HEAD; then
   exit 1
 fi
 
-command -v claude >/dev/null || { echo "security-review: the claude CLI is required" >&2; exit 1; }
+# A session started from the VS Code extension has no claude on PATH: the CLI
+# ships inside the extension. Use the newest copy that can run, and say so.
+if ! command -v claude >/dev/null; then
+  bundled=
+  for c in $(ls -d "$HOME"/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude 2>/dev/null | sort -V); do
+    [ -x "$c" ] && bundled=$c
+  done
+  if [ -z "$bundled" ]; then
+    echo "security-review: the claude CLI is required (not on PATH, and no runnable copy under ~/.vscode/extensions)" >&2
+    exit 1
+  fi
+  echo "security-review: claude is not on PATH; using $bundled" >&2
+  PATH="$(dirname "$bundled"):$PATH"
+  export PATH
+fi
 
 echo "security-review: reviewing $branch ($ahead commit(s) ahead of $base) in $wt"
 cd "$wt"
