@@ -190,6 +190,20 @@ func (e *inboxMateReplyError) Error() string { return e.msg }
 // the call's own timeout starts only once it holds one, so a long queue does not
 // use up the time the call is allowed.
 func (s inboxMateSession) askJSON(ctx context.Context, timeout time.Duration, prompt, mime string, image []byte, into any) error {
+	return s.askSlotted(ctx, timeout, func(callCtx context.Context) (string, error) {
+		return openRouterImageText(callCtx, s.doer, s.apiKey, s.model, prompt, mime, image)
+	}, into)
+}
+
+// askTextJSON is askJSON for a prompt that carries its own text and no image.
+func (s inboxMateSession) askTextJSON(ctx context.Context, timeout time.Duration, prompt string, into any) error {
+	return s.askSlotted(ctx, timeout, func(callCtx context.Context) (string, error) {
+		return openRouterText(callCtx, s.doer, s.apiKey, s.model, prompt)
+	}, into)
+}
+
+// askSlotted holds a slot, runs call within the timeout and decodes its reply.
+func (s inboxMateSession) askSlotted(ctx context.Context, timeout time.Duration, call func(context.Context) (string, error), into any) error {
 	select {
 	case inboxMateSlots <- struct{}{}:
 		defer func() { <-inboxMateSlots }()
@@ -198,7 +212,7 @@ func (s inboxMateSession) askJSON(ctx context.Context, timeout time.Duration, pr
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	raw, err := openRouterImageText(callCtx, s.doer, s.apiKey, s.model, prompt, mime, image)
+	raw, err := call(callCtx)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(callCtx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("%w (%v)", errInboxMateTimedOut, err)

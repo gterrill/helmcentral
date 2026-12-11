@@ -15,9 +15,10 @@ entry, or into Documents.
   it was taken on, using the time it was taken and the boat's own track.
 - Not part of Documents yet: A photo you're about to delete is never read,
   searched or counted. It becomes a document only when you send it there.
-- Mate can sort and title them: If Mate is set up, it looks at each photo as it
-  arrives and suggests where it belongs, and it can write the title for a photo
-  going on a passage. If Mate isn't set up, none of that happens and the Inbox
+- Mate can sort, title and read them: If Mate is set up, it looks at each photo as it
+  arrives and suggests where it belongs, it can write the title for a photo
+  going on a passage, and it can read a PDF invoice to fill in a service log
+  entry. If Mate isn't set up, none of that happens and the Inbox
   works as described everywhere else on this page. See
   [Mate in the Inbox](#mate-in-the-inbox).
 
@@ -206,7 +207,7 @@ sign editor uses, and the photo leaves the Inbox. Signs are described under
 
 ## Mate in the Inbox
 
-Mate helps in two places, and only when it's set up under Settings, Assistant,
+Mate helps in three places, and only when it's set up under Settings, Assistant,
 with an OpenRouter key and a document model. If it isn't set up, the Inbox makes
 no calls at all and the groups are the ones described above.
 
@@ -238,6 +239,32 @@ no calls at all and the groups are the ones described above.
   time, which is the way it was moving and not necessarily the way the bow
   pointed. When the boat was barely moving, a course means nothing, so Mate is
   told the course isn't known and gets true bearings instead.
+- Reading an invoice: When you tap **Log a service** on a PDF that has text, Mate
+  reads it and suggests the date, who did the work, the cost, the currency and a
+  short description for the log entry. It also reads the name, make or model of
+  the equipment as the invoice prints it. See
+  [Logging a service from an invoice](#logging-a-service-from-an-invoice).
+
+What leaves the boat for an invoice is different from a photo, so it's worth
+saying plainly:
+
+- Only the text of a PDF: Helmcentral takes the words out of the PDF on the boat
+  and sends those, never the PDF itself. A photo of an invoice and a scanned PDF
+  with no text in it are never sent, because there's no way to read them without
+  sending the picture.
+- Payment details are removed first: Before anything is sent, Helmcentral takes out
+  a BSB or account number written after "BSB", "Account", "Acc" or "A/C", an IBAN,
+  a SWIFT or BIC code written after its label, and card numbers. Each is replaced
+  with "[removed]". Invoice numbers, part numbers, totals, dates, ABN and GST
+  figures and phone numbers are left as they are, because Mate needs the first
+  four to read the invoice, and a phone number on an invoice is the business's
+  own line.
+- This is best effort: Payment details written some other way, such as an account
+  number with no label beside it or a PayID, aren't recognised and would be sent.
+  Look at an invoice with unusual payment details before you use this.
+- Your equipment list stays on the boat: Mate gets the invoice text and nothing
+  about what's on your boat. It names the equipment as the invoice prints it,
+  Helmcentral puts that in the search box, and you pick the item.
 
 Mate sends each photo to the document model you chose, so every photo costs a
 little. The preview goes when it's sorted, and a picture goes again if you ask
@@ -303,6 +330,18 @@ If Mate can't do something, the Inbox says so and doesn't quietly do something e
   direction then shows "too many named places nearby to pick one reliably" and is
   left empty, because picking from a cut-short list could name the wrong place.
   With Mate, it's told the list may be incomplete.
+- An invoice Mate couldn't read: The form and the equipment list say why in one
+  line, and the form stays empty and works as it always did. Each line starts the
+  same way, with the cause first and ending "so the invoice wasn't read":
+  "Mate is off", "Mate's settings couldn't be read", "Mate didn't answer in
+  time" (the read gets about 45 seconds once it has its turn, and 60 seconds in
+  all), "Mate couldn't reach the model", "Mate's answer couldn't be used", or
+  "OpenRouter can't run" the model you chose, with where to choose another. A PDF
+  that can't be opened, or a file that has gone from the Inbox, is named. If Mate
+  read it and found nothing to fill in, the form says "Mate found nothing to fill in."
+  Nothing is retried by itself, and nothing is saved: you can type the entry
+  yourself, or cancel and tap **Log a service** again, which asks again and costs
+  another call.
 
 Mate sees only the nearest named islands and bays. A headland or a point shows up
 only where it's mapped as one of those.
@@ -357,6 +396,40 @@ who did it, the cost and any parts, as you would for any log entry.
 Under the form it says what will go on the entry, such as "Invoice: yard-invoice.pdf, added when you save". Nothing leaves the Inbox until you tap
 **Save**. If you tap **Cancel**, nothing is sent and the invoice stays marked.
 
+If Mate is set up and a marked file is a PDF with text, Mate reads it as soon as
+you tap **Log a service**, before you've picked the item. Here's what you see:
+
+- In the list: It says "Mate is reading the invoice…". When Mate answers, the
+  equipment name as the invoice prints it, such as "Yanmar 4JH57", goes into the
+  search box and is marked as Mate's. It only goes in if you haven't typed there.
+  Mate doesn't choose the item for you. You still pick it, and what you type
+  replaces Mate's words.
+- In the form: It opens straight away and says Mate is still reading. You can start
+  typing at once and **Save** works the whole time. When Mate answers, it fills in
+  the date, who, the cost, the currency and the description, but only the fields
+  that are empty and that you haven't typed in. Each one it fills says "From the
+  invoice", and the date also says how the invoice printed it, such as "Printed
+  03/04/26". Edit a field and the note goes away. The line under the form says
+  what it filled and what it didn't find.
+- What it won't guess: A bare "$" with no sign of which dollar leaves the currency
+  empty. It never fills **Hours** or **Parts**, and **Kind** stays Maintenance. If
+  the invoice has no date for the work, it uses the invoice's own date and says
+  so. A date in the future is left out.
+- Several jobs on one invoice: You get one entry with the whole cost. The
+  description lists the jobs, and the line under the form says the cost is for the
+  whole invoice.
+- Photos and scans: A photo of the paper, or a PDF with no text in it, isn't sent
+  to Mate at all. The form says which file wasn't read and why, such as "invoice.jpg
+  is a photo. Mate reads only invoices saved as a PDF with text, so it wasn't sent."
+  Type the entry yourself.
+- Reopening a saved entry: Picking the same item again after a failed attach
+  reopens the entry you saved and doesn't ask Mate again.
+
+Tapping **Cancel**, or **Save**, stops the read and ignores any answer. If the
+request was already with the provider, it may still cost a call. Mate's
+values are suggestions in the form like any you typed. Nothing is saved until you
+tap **Save**. For what leaves the boat, see [Mate in the Inbox](#mate-in-the-inbox).
+
 - Several files: A paper invoice with three pages can be three photos. Mark them
   all and they go on the one entry, one after another.
 - Photos and PDFs: A JPEG, a PNG or a PDF can go on a log entry. If you marked
@@ -392,9 +465,10 @@ is being filed".
   other way has none.
 - Anyone who can make changes can share, and an item doesn't say who sent it.
 - Helmcentral doesn't guess which equipment item or job a photo is of. You pick it.
-  It doesn't read an invoice for you either. You type in the date, who and the
-  cost yourself.
-  Mate says only that a photo looks like equipment.
+  Mate says only that a photo looks like equipment. For an invoice it reads the
+  name printed on it and puts it in the search box, and you still pick.
+- Mate reads only a PDF that has text. It doesn't read a photo of an invoice or a
+  scan, because that would mean sending the picture. You type those in yourself.
 - Mate can be wrong about what a photo is, or what it shows. It's a suggestion and
   you read every title before you confirm.
 - Sharing from the share sheet is for Android with the installed app only. An
