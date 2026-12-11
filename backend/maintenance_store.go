@@ -1059,6 +1059,10 @@ func completeMaintenanceRuleTx(tx *sql.Tx, now time.Time, ruleID string, in main
 
 var errMaintenanceLogPhotoNotFound = errors.New("photo not found on this log entry")
 
+// errLogAttachmentType: the document is in Documents as a type a log entry
+// cannot hold.
+var errLogAttachmentType = errors.New("the same file is already in Documents as a type a log entry can't hold; only " + logAttachmentsAccepted + " can be attached")
+
 // AddMaintenanceLogPhoto links documentID to logEntryID, at the end of the
 // entry's current photo order.
 func (s *documentStore) AddMaintenanceLogPhoto(logEntryID, documentID string) error {
@@ -1069,6 +1073,19 @@ func (s *documentStore) AddMaintenanceLogPhoto(logEntryID, documentID string) er
 		}
 		if !ok {
 			return errMaintenanceLogEntryNotFound
+		}
+
+		// An entry holds photos and PDFs only; reading it fails fast on
+		// anything else, so refuse the link rather than break the entry.
+		var mime string
+		switch err := tx.QueryRow(`SELECT mime FROM documents WHERE id = ?`, documentID).Scan(&mime); {
+		case errors.Is(err, sql.ErrNoRows):
+			return errDocumentNotFound
+		case err != nil:
+			return fmt.Errorf("add log photo: check document: %w", err)
+		}
+		if !isLogAttachmentMIME(mime) {
+			return errLogAttachmentType
 		}
 
 		already, err := rowExists(tx, `SELECT 1 FROM maintenance_log_photos WHERE log_entry_id = ? AND document_id = ?`, logEntryID, documentID)

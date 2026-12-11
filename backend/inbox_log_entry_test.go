@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -433,6 +435,29 @@ func TestUploadMaintenanceLogPhotoHandlerAcceptsAPDFAndRefusesTheRest(t *testing
 	code, body = uploadToLogEntry(t, entry.ID, "x.gif", g.Bytes())
 	if code != http.StatusBadRequest || !strings.Contains(body, "only JPEG or PNG photos or a PDF are accepted") {
 		t.Errorf("gif: %d %s", code, body)
+	}
+}
+
+func TestUploadMaintenanceLogPhotoRefusesAnExistingDocumentOfAnotherType(t *testing.T) {
+	w := newInboxWorld(t)
+	_, entry := mustLogEntryOn(t, w)
+
+	pdf, _ := os.ReadFile(testdataPath("two_page.pdf"))
+	sum := sha256.Sum256(pdf)
+	if _, err := w.docs.Insert(document{SHA256: hex.EncodeToString(sum[:]), Filename: "notes.txt", MIME: "text/plain"}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := uploadToLogEntry(t, entry.ID, "invoice.pdf", pdf)
+	if code != http.StatusBadRequest || !strings.Contains(body, "already in Documents") {
+		t.Fatalf("want 400 naming Documents, got %d %s", code, body)
+	}
+	got, err := w.docs.GetMaintenanceLogEntry(entry.ID)
+	if err != nil {
+		t.Fatalf("the entry must still read: %v", err)
+	}
+	if len(got.PhotoIDs) != 0 || len(got.PDFs) != 0 {
+		t.Errorf("linked anyway: photos %v pdfs %v", got.PhotoIDs, got.PDFs)
 	}
 }
 

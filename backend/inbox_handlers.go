@@ -1272,6 +1272,9 @@ func logEntryRefusal(err error) (string, bool) {
 	if errors.Is(err, errMaintenanceLogEntryNotFound) {
 		return "that log entry no longer exists", true
 	}
+	if errors.Is(err, errLogAttachmentType) {
+		return errLogAttachmentType.Error(), true
+	}
 	return "", false
 }
 
