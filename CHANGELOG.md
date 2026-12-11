@@ -146,6 +146,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Changed
 
+- **The rain nowcast sits at the bottom of Current Conditions.** On a tall
+  tile, the next hour's rain no longer floats under the readings with empty
+  space below it.
 - **A gauge's alarm names the item that holds its path.** When you pick a path
   for a gauge yourself, such as a tank's level, and you set a zone that raises an
   alarm, the alarm card now names the equipment item that holds that path's
