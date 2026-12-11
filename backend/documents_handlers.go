@@ -357,6 +357,8 @@ func documentErrorStatus(err error) (int, string) {
 	// the same reasoning the inventory comment above already gives.
 	case errors.Is(err, errMaintenanceRuleNotFound):
 		return http.StatusNotFound, errMaintenanceRuleNotFound.Error()
+	case errors.Is(err, errLogAttachmentType):
+		return http.StatusBadRequest, errLogAttachmentType.Error()
 	case errors.Is(err, errMaintenanceLogEntryNotFound):
 		return http.StatusNotFound, errMaintenanceLogEntryNotFound.Error()
 	case errors.Is(err, errMaintenanceLogPhotoNotFound):

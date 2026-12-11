@@ -205,6 +205,7 @@ var (
 	lockDocumentsListMaintenanceRepairs          = newLockOp("documents.ListMaintenanceRepairs")
 	lockDocumentsListMaintenanceLogEntries       = newLockOp("documents.ListMaintenanceLogEntries")
 	lockDocumentsRemoveMaintenanceLogPhoto       = newLockOp("documents.RemoveMaintenanceLogPhoto")
+	lockDocumentsMaintenanceLogPhotoIDBySHA      = newLockOp("documents.MaintenanceLogPhotoIDBySHA")
 	lockDocumentsMaintenanceLogPhotoDeletable    = newLockOp("documents.MaintenanceLogPhotoDeletableAsOrphan")
 	lockDocumentsListHourMeterResets             = newLockOp("documents.ListHourMeterResets")
 	lockDocumentsMaintenanceSchedule             = newLockOp("documents.MaintenanceSchedule")

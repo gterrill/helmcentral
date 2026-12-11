@@ -146,8 +146,10 @@ the new due date, since there's nothing to calculate it from. One that renews
 every so many months works the date out for you. Saving writes one line to the
 service log, and the next one falls due counted from the date you entered, and
 the hours if you gave them. A date older than the last completion only adds to
-the history. Afterward you can add photos to the entry: a data plate, a worn
-part, the finished job.
+the history. Afterward you can add photos or a PDF to the entry: a data plate, a
+worn part, the finished job, the invoice. An invoice that's waiting in the Inbox
+can start an entry itself: see [Logging a service from an
+invoice](inbox.md#logging-a-service-from-an-invoice).
 
 You can log repairs and improvements that aren't tied to a scheduled rule the
 same way, from an item's own page, at any time. A repair can also say when the

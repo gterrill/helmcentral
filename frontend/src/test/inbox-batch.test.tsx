@@ -160,6 +160,18 @@ describe('inboxApi', () => {
     expect(net.invalidateQueries).toHaveBeenCalledWith(['inbox'])
   })
 
+  it('files to a log entry by its id and refreshes the service log and Documents', async () => {
+    net.apiRequest.mockImplementation(async (_p: string, init: { json: { items: { id: string }[] } }) => ({ results: init.json.items.map((i) => ({ id: i.id, ok: true })) }))
+    expect(await inboxApi.fileToLogEntry('log 1', [{ id: 'a' }])).toHaveLength(1)
+    expect(net.apiRequest).toHaveBeenCalledWith('/api/inbox/file-to-log-entry', { method: 'POST', json: { log_entry_id: 'log 1', items: [{ id: 'a' }] } })
+    expect(net.invalidateQueries).toHaveBeenCalledWith(['/api/inventory/maintenance/log'])
+    expect(net.invalidateQueries).toHaveBeenCalledWith(['inbox'])
+    net.invalidateQueries.mockClear()
+    net.apiRequest.mockImplementation(async (_p: string, init: { json: { items: { id: string }[] } }) => ({ results: init.json.items.map((i) => ({ id: i.id, ok: false, error: 'no' })) }))
+    await inboxApi.fileToLogEntry('log 1', [{ id: 'a' }])
+    expect(net.invalidateQueries.mock.calls.map(([k]) => (k as string[])[0])).not.toContain('/api/inventory/maintenance/log')
+  })
+
   it('refreshes the Inbox but not equipment, jobs or documents when every item stayed', async () => {
     net.apiRequest.mockImplementation(async (_p: string, init: { json: { items: { id: string }[] } }) => ({ results: init.json.items.map((i) => ({ id: i.id, ok: false, error: 'no' })) }))
     await inboxApi.fileToEquipment('e1', [{ id: 'a' }])

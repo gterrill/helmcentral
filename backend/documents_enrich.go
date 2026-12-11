@@ -65,6 +65,17 @@ var photoMIMEs = []string{"image/jpeg", "image/png"}
 // isPhotoMIME says whether a file of this MIME type can be a photo.
 func isPhotoMIME(mime string) bool { return slices.Contains(photoMIMEs, mime) }
 
+// isPDFMIME says whether a file of this MIME type is a PDF.
+func isPDFMIME(mime string) bool { return mime == "application/pdf" }
+
+// isLogAttachmentMIME says whether a file can go on a service log entry: a
+// photo or a PDF such as an invoice.
+func isLogAttachmentMIME(mime string) bool { return isPhotoMIME(mime) || isPDFMIME(mime) }
+
+// logAttachmentsAccepted names what a log entry takes, for the words that refuse
+// anything else. The Inbox screen's ONLY_ON_LOG_ENTRY (inbox-view.tsx) says the same.
+const logAttachmentsAccepted = "JPEG or PNG photos or a PDF"
+
 // documentSuggestedTagsCap bounds how many of Mate's suggested tags
 // SetSuggested records. Real captures (backend/testdata/openrouter_document_*.json)
 // show a model asked for "up to 5 tags" returning 10 anyway; 8 is a

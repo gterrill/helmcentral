@@ -70,16 +70,18 @@ const TARGETS = {
 
 export interface InboxTargetDialogProps {
   kind: InboxTargetKind
-  /** How many photos are being added. */
-  count: number
+  /** How many photos are being added; not used by 'choose'. */
+  count?: number
   /** The item used last time on this device, only a starting highlight. */
   lastId: string | null
   onPick: (id: string, name: string) => void
   onClose: () => void
+  /** 'add' files photos here; 'choose' only picks an equipment item to log a service on. */
+  mode?: 'add' | 'choose'
 }
 
 // A dialog is mounted for one kind at a time, so the hook it calls never changes.
-export function InboxTargetDialog({ kind, count, lastId, onPick, onClose }: InboxTargetDialogProps) {
+export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add' }: InboxTargetDialogProps) {
   const target = TARGETS[kind]
   const [query, setQuery] = useState('')
   const [pickedId, setPickedId] = useState<string | null>(null)
@@ -93,7 +95,7 @@ export function InboxTargetDialog({ kind, count, lastId, onPick, onClose }: Inbo
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{`Add ${plural(count, 'photo')} to ${target.to}`}</DialogTitle>
+          <DialogTitle>{mode === 'choose' ? 'Log a service on equipment' : `Add ${plural(count, 'photo')} to ${target.to}`}</DialogTitle>
           <DialogDescription>Search, then pick the {target.noun}.</DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 flex-col gap-2">
@@ -118,7 +120,7 @@ export function InboxTargetDialog({ kind, count, lastId, onPick, onClose }: Inbo
               }
             />
           </ScrollArea>
-          <Button type="button" disabled={!chosen} onClick={() => { if (chosen) onPick(chosen.id, chosen.name) }}>Add here</Button>
+          <Button type="button" disabled={!chosen} onClick={() => { if (chosen) onPick(chosen.id, chosen.name) }}>{mode === 'choose' ? 'Choose' : 'Add here'}</Button>
         </div>
       </DialogContent>
     </Dialog>

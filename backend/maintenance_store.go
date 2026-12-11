@@ -107,6 +107,16 @@ type maintenanceLogEntry struct {
 	UpdatedAt   time.Time            `json:"updated_at"`
 	Parts       []maintenanceLogPart `json:"parts"`
 	PhotoIDs    []string             `json:"photo_ids"`
+	// PDFs are the entry's linked PDFs (an invoice), in strip order. Photo ids
+	// hold only JPEG and PNG.
+	PDFs []maintenanceLogPDF `json:"pdfs"`
+}
+
+// maintenanceLogPDF is a PDF linked to a log entry: its document id and the
+// name it was filed under.
+type maintenanceLogPDF struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 var validMaintenanceLogKinds = map[string]bool{"maintenance": true, "repair": true, "improvement": true}
@@ -570,12 +580,21 @@ func maintenancePartsForLogEntries(q sqlQueryer, ids []string) (map[string][]mai
 	return out, nil
 }
 
-// maintenancePhotoIDsForLogEntries mirrors photoIDsForEquipmentIDs
-// (inventory_store.go) exactly, over maintenance_log_photos instead.
-func maintenancePhotoIDsForLogEntries(q sqlQueryer, ids []string) (map[string][]string, error) {
-	out := map[string][]string{}
+// maintenanceFilesForLogEntries mirrors photoIDsForEquipmentIDs
+// (inventory_store.go) over maintenance_log_photos instead, and also reads the
+// entries' PDFs: photos holds only JPEG and PNG document ids, pdfs the PDFs with
+// their filenames, each in strip order. Every id gets both lists, empty when it
+// has none. A linked file that is neither a photo nor a PDF is an error naming
+// the entry and the type: nothing can link one, so it is a data fault to show.
+func maintenanceFilesForLogEntries(q sqlQueryer, ids []string) (photos map[string][]string, pdfs map[string][]maintenanceLogPDF, err error) {
+	photos = map[string][]string{}
+	pdfs = map[string][]maintenanceLogPDF{}
+	for _, id := range ids {
+		photos[id] = []string{}
+		pdfs[id] = []maintenanceLogPDF{}
+	}
 	if len(ids) == 0 {
-		return out, nil
+		return photos, pdfs, nil
 	}
 	placeholders := make([]string, len(ids))
 	args := make([]any, len(ids))
@@ -584,24 +603,33 @@ func maintenancePhotoIDsForLogEntries(q sqlQueryer, ids []string) (map[string][]
 		args[i] = id
 	}
 	rows, err := q.Query(`
-		SELECT log_entry_id, document_id FROM maintenance_log_photos
-		WHERE log_entry_id IN (`+strings.Join(placeholders, ",")+`)
-		ORDER BY log_entry_id, sort_index, document_id`, args...)
+		SELECT mlp.log_entry_id, mlp.document_id, d.mime, d.filename
+		FROM maintenance_log_photos mlp
+		JOIN documents d ON d.id = mlp.document_id
+		WHERE mlp.log_entry_id IN (`+strings.Join(placeholders, ",")+`)
+		ORDER BY mlp.log_entry_id, mlp.sort_index, mlp.document_id`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("photo ids for log entries: %w", err)
+		return nil, nil, fmt.Errorf("files for log entries: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var logEntryID, documentID string
-		if err := rows.Scan(&logEntryID, &documentID); err != nil {
-			return nil, fmt.Errorf("photo ids for log entries: scan: %w", err)
+		var logEntryID, documentID, mime, filename string
+		if err := rows.Scan(&logEntryID, &documentID, &mime, &filename); err != nil {
+			return nil, nil, fmt.Errorf("files for log entries: scan: %w", err)
 		}
-		out[logEntryID] = append(out[logEntryID], documentID)
+		switch {
+		case isPhotoMIME(mime):
+			photos[logEntryID] = append(photos[logEntryID], documentID)
+		case isPDFMIME(mime):
+			pdfs[logEntryID] = append(pdfs[logEntryID], maintenanceLogPDF{ID: documentID, Name: filename})
+		default:
+			return nil, nil, fmt.Errorf("files for log entry %s: document %s is %q, neither a photo nor a PDF", logEntryID, documentID, mime)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("photo ids for log entries: %w", err)
+		return nil, nil, fmt.Errorf("files for log entries: %w", err)
 	}
-	return out, nil
+	return photos, pdfs, nil
 }
 
 func maintenanceLogEntryByID(q sqlQueryer, id string) (maintenanceLogEntry, error) {
@@ -621,14 +649,12 @@ func maintenanceLogEntryByID(q sqlQueryer, id string) (maintenanceLogEntry, erro
 	if e.Parts == nil {
 		e.Parts = []maintenanceLogPart{}
 	}
-	photos, err := maintenancePhotoIDsForLogEntries(q, []string{id})
+	photos, pdfs, err := maintenanceFilesForLogEntries(q, []string{id})
 	if err != nil {
 		return maintenanceLogEntry{}, err
 	}
 	e.PhotoIDs = photos[id]
-	if e.PhotoIDs == nil {
-		e.PhotoIDs = []string{}
-	}
+	e.PDFs = pdfs[id]
 	return e, nil
 }
 
@@ -903,7 +929,7 @@ func (s *documentStore) ListMaintenanceLogEntries(filter maintenanceLogFilter) (
 	if err != nil {
 		return nil, err
 	}
-	photos, err := maintenancePhotoIDsForLogEntries(s.db, ids)
+	photos, pdfs, err := maintenanceFilesForLogEntries(s.db, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -914,9 +940,7 @@ func (s *documentStore) ListMaintenanceLogEntries(filter maintenanceLogFilter) (
 			e.Parts = []maintenanceLogPart{}
 		}
 		e.PhotoIDs = photos[e.ID]
-		if e.PhotoIDs == nil {
-			e.PhotoIDs = []string{}
-		}
+		e.PDFs = pdfs[e.ID]
 		out[i] = e
 	}
 	return out, nil
@@ -1035,6 +1059,10 @@ func completeMaintenanceRuleTx(tx *sql.Tx, now time.Time, ruleID string, in main
 
 var errMaintenanceLogPhotoNotFound = errors.New("photo not found on this log entry")
 
+// errLogAttachmentType: the document is in Documents as a type a log entry
+// cannot hold.
+var errLogAttachmentType = errors.New("the same file is already in Documents as a type a log entry can't hold; only " + logAttachmentsAccepted + " can be attached")
+
 // AddMaintenanceLogPhoto links documentID to logEntryID, at the end of the
 // entry's current photo order.
 func (s *documentStore) AddMaintenanceLogPhoto(logEntryID, documentID string) error {
@@ -1045,6 +1073,19 @@ func (s *documentStore) AddMaintenanceLogPhoto(logEntryID, documentID string) er
 		}
 		if !ok {
 			return errMaintenanceLogEntryNotFound
+		}
+
+		// An entry holds photos and PDFs only; reading it fails fast on
+		// anything else, so refuse the link rather than break the entry.
+		var mime string
+		switch err := tx.QueryRow(`SELECT mime FROM documents WHERE id = ?`, documentID).Scan(&mime); {
+		case errors.Is(err, sql.ErrNoRows):
+			return errDocumentNotFound
+		case err != nil:
+			return fmt.Errorf("add log photo: check document: %w", err)
+		}
+		if !isLogAttachmentMIME(mime) {
+			return errLogAttachmentType
 		}
 
 		already, err := rowExists(tx, `SELECT 1 FROM maintenance_log_photos WHERE log_entry_id = ? AND document_id = ?`, logEntryID, documentID)
@@ -1072,6 +1113,24 @@ func (s *documentStore) AddMaintenanceLogPhoto(logEntryID, documentID string) er
 	})
 }
 
+// MaintenanceLogPhotoIDBySHA returns the id of the entry's linked document with
+// these bytes, photo or PDF, or "" if the entry has none.
+func (s *documentStore) MaintenanceLogPhotoIDBySHA(logEntryID, sha string) (string, error) {
+	defer lockDocumentsMaintenanceLogPhotoIDBySHA.held(&s.mu).release()
+	var id string
+	err := s.db.QueryRow(`
+		SELECT d.id FROM maintenance_log_photos mlp
+		JOIN documents d ON d.id = mlp.document_id
+		WHERE mlp.log_entry_id = ? AND d.sha256 = ?`, logEntryID, sha).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("log entry photo by sha256: %w", err)
+	}
+	return id, nil
+}
+
 // RemoveMaintenanceLogPhoto unlinks documentID from logEntryID - unlink
 // only, never deletes the document itself (the handler decides that
 // separately, exactly like deleteEquipmentPhotoHandler does).
@@ -1096,6 +1155,7 @@ func (s *documentStore) MaintenanceLogPhotoDeletableAsOrphan(documentID string) 
 	return rowExists(s.db, `
 		SELECT 1 FROM documents d
 		WHERE d.id = ?
+		AND `+photoMIMEsClause+`
 		AND `+documentDeletableAsOrphanPhotoClause+`
 		AND `+documentHasNoEquipmentPhotoLinkClause+`
 		AND `+documentHasNoMaintenanceLogPhotoLinkClause, documentID)
