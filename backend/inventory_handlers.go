@@ -491,28 +491,25 @@ func updateEquipmentHandler(c echo.Context) error {
 	}
 
 	// The item that is the hot water heater's switch keeps a switch that takes
-	// commands, whichever way its source changes (ADR 0311). Only a take in the
-	// item's own source group moves a switch; an extra source (an AC meter, a
-	// temperature sensor) never does.
-	existingSource, newSource := ownSource(existing), ownSource(item)
-	changes := []itemSourceChange{{ID: existing.ID, OldSource: existingSource, NewSource: newSource}}
+	// commands, whichever way its source changes (ADR 0311). Only the switch
+	// group matters here, whatever else the item holds.
+	var owner *equipmentItem
 	if from := strings.TrimSpace(req.TakeSourceFrom); from != "" {
-		if owner, err := globalDocumentStore.GetEquipment(from); err == nil {
-			ownerSource, handedOver := ownSource(owner), ownSource(owner)
-			if takenOwn := newSource != "" && newSource == ownerSource; takenOwn {
-				// A swap hands the owner this item's old source; a move leaves it none.
-				handedOver = ""
-				oldGroup, _, _ := parseSource(existingSource)
-				newGroup, _, _ := parseSource(newSource)
-				if existingSource != "" && oldGroup == newGroup {
-					handedOver = existingSource
-				}
-			}
-			changes = append(changes, itemSourceChange{ID: owner.ID, OldSource: ownerSource, NewSource: handedOver})
+		if o, err := globalDocumentStore.GetEquipment(from); err == nil {
+			owner = &o
 		}
 	}
+	changes := heaterSwitchChanges(existing, item, owner)
 	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
 	if refusal := heaterItemSaveCheck(settingsPath, callerIsAdmin(c, settingsPath), changes); refusal != nil {
+		return c.JSON(refusal.Status, map[string]string{"field": "sources", "message": refusal.Message})
+	}
+
+	newKind, err := itemKind(globalDocumentStore.db, item.ProfileID)
+	if err != nil {
+		return writeDocumentError(c, err)
+	}
+	if refusal := heaterGeneratorSaveCheck(settingsPath, existing.ID, item, newKind); refusal != nil {
 		return c.JSON(refusal.Status, map[string]string{"field": "sources", "message": refusal.Message})
 	}
 
@@ -1019,4 +1016,24 @@ func writeEquipmentSavedNotReloaded(c echo.Context, err error, body map[string]a
 	log.Printf("inventory: %v", err)
 	body["error"] = err.Error()
 	return c.JSON(http.StatusInternalServerError, body)
+}
+
+// heaterSwitchChanges is how a save changes the switch of each item it touches:
+// the item saved, and the owner it takes a source from. The hot water heater is
+// a switch item, so only the switch group counts; a take of another group moves
+// no switch. A swap hands the owner the saved item's old switch, a move leaves
+// it none.
+func heaterSwitchChanges(existing, item equipmentItem, owner *equipmentItem) []itemSourceChange {
+	oldSwitch, newSwitch := sourceOf(existing, sourceSwitch), sourceOf(item, sourceSwitch)
+	changes := []itemSourceChange{{ID: existing.ID, OldSource: oldSwitch, NewSource: newSwitch}}
+	if owner == nil {
+		return changes
+	}
+	ownerSwitch := sourceOf(*owner, sourceSwitch)
+	handedOver := ownerSwitch
+	if newSwitch != "" && newSwitch == ownerSwitch {
+		// A swap hands the owner this item's old switch; a move leaves it none.
+		handedOver = oldSwitch
+	}
+	return append(changes, itemSourceChange{ID: owner.ID, OldSource: ownerSwitch, NewSource: handedOver})
 }

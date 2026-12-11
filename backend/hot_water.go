@@ -249,7 +249,7 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		w.ShorePath = "electrical.chargers." + id + ".chargingMode"
 		w.ShoreLabel = "The shore charger"
 	}
-	byID := ownSourceItemsByID(items)
+	byID := solarItemsByID(items)
 	for _, id := range roles.SolarItemsToWatch {
 		src, err := solarWiringSource(id, byID)
 		if err != nil {
@@ -266,6 +266,22 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		}
 	}
 	return w, nil
+}
+
+// solarItemsByID is what the heater's solar list looks items up in: each item
+// by id, by its solar row when it holds one, else by its first row, so an item
+// that holds no solar source is told apart from one that doesn't exist.
+func solarItemsByID(items []sourceItem) map[string]sourceItem {
+	holdings := holdingsByID(items)
+	out := make(map[string]sourceItem, len(holdings))
+	for id := range holdings {
+		if it, ok := holdings.in(id, sourceSolar); ok {
+			out[id] = it
+		} else if it, ok := holdings.first(id); ok {
+			out[id] = it
+		}
+	}
+	return out
 }
 
 // solarWiringSource is what the heater reads for one watched solar item. An
@@ -301,6 +317,11 @@ func solarWiringSource(id string, items map[string]sourceItem) (hwWiringSource, 
 func heaterSwitchItem(vessel vesselView, items []sourceItem) (sourceItem, bool) {
 	id := vessel.RoleItems["hot_water_heater"]
 	if id == "" {
+		return sourceItem{}, false
+	}
+	// A switch held by a generator item is the GX generator service's relay, never
+	// the heater's: Helmcentral does not write it (ADR 0314).
+	if holdsGenerator(holdingsByID(items), id) {
 		return sourceItem{}, false
 	}
 	for _, it := range items {
@@ -412,10 +433,52 @@ func heaterSwitchProblem(source string) (int, string) {
 	return 0, ""
 }
 
+// errSwitchHolderUnread is the refusal when the equipment items cannot be read
+// to find who holds a switch.
+var errSwitchHolderUnread = errors.New("could not read the equipment items")
+
+// unreadOffLog makes the one log line for an OFF write that went ahead because
+// the items could not be read.
+var unreadOffLog sync.Once
+
+// refuseGeneratorSwitchWrite refuses a write to a switch that a generator item
+// holds. The GX generator service drives the generator's start relay from
+// manualStart, so a write from here would fight it. A start from the panel or
+// the generator's own button is seen through the AC meter, not by writing the
+// relay. This is the one place every switch write passes (ADR 0314, PR 8d).
+func refuseGeneratorSwitchWrite(statePath string) error {
+	refs, err := listEquipmentRefs()
+	if err != nil {
+		return fmt.Errorf("%w to check who holds %s: %v", errSwitchHolderUnread, statePath, err)
+	}
+	ix := newEquipmentIndex(refs, nil)
+	holder, found := ix.holderOfPath(statePath)
+	if !found || holder.group != sourceSwitch {
+		return nil
+	}
+	item := holder.item
+	if item.isGenerator() {
+		return fmt.Errorf("%s is the start relay of %q, a generator. The GX generator service drives it, so Helmcentral never writes it", statePath, item.Name)
+	}
+	return nil
+}
+
 // hotWaterPutRelay writes the relay with the login Helmcentral holds.
 func hotWaterPutRelay(path string, want bool) error {
 	if !hotWaterRelayRe.MatchString(path) || !plainPathSegments(path) {
 		return fmt.Errorf("%q is not a switch state path", path)
+	}
+	if err := refuseGeneratorSwitchWrite(path); err != nil {
+		// Switching the heater OFF is never blocked by a failed read: a heater
+		// left on is worse than an unchecked off. Who may hold the relay is
+		// checked when the role is saved. A relay known to be a generator's is
+		// refused either way.
+		if want || !errors.Is(err, errSwitchHolderUnread) {
+			return err
+		}
+		unreadOffLog.Do(func() {
+			log.Printf("hot water: switching off %s without checking who holds it: %v", path, err)
+		})
 	}
 	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
 	address, port, err := loadSignalKSettings(settingsPath)

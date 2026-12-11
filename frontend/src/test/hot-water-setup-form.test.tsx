@@ -173,6 +173,29 @@ describe('Hot water setup form: circuits and the sensor', () => {
     expect(within(select).queryByRole('option', { name: /Galley circuit/ })).toBeNull()
   })
 
+  it('never offers a switch a generator item holds, as an item or as a switch from the boat', () => {
+    equipment = [
+      switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2'),
+      { id: 'gen', name: 'Generator', kind: 'generator', sources: { generator: 'electrical.generator.0', switch: 'electrical.switches.gx.gxInternalRelay1' } } as unknown as ReturnType<typeof switchItem>,
+    ]
+    render(<Harness />)
+    const select = screen.getByLabelText('Hot water heater switch')
+    expect(within(select).getByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
+    expect(within(select).queryByRole('option', { name: /Generator/ })).toBeNull()
+    expect(within(select).queryByRole('option', { name: /gxInternalRelay1/ })).toBeNull()
+  })
+
+  it('leaves out a generator-profile item that holds only a switch', () => {
+    equipment = [
+      switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2'),
+      { id: 'gen', name: 'Genset', kind: 'generator', sources: { switch: 'electrical.switches.gx.gxInternalRelay1' } } as unknown as ReturnType<typeof switchItem>,
+    ]
+    render(<Harness />)
+    const select = screen.getByLabelText('Hot water heater switch')
+    expect(within(select).queryByRole('option', { name: /Genset/ })).toBeNull()
+    expect(within(select).queryByRole('option', { name: /gxInternalRelay1/ })).toBeNull()
+  })
+
   it('says so when the saved heater\'s item has become a circuit, and does not call it missing', () => {
     equipment = [{ ...switchItem('item-c', 'Galley circuit', 'electrical.switches.gx.gxInternalRelay1'), kind: 'circuit' } as ReturnType<typeof switchItem>]
     savedView = { ...base, hot_water_heater: 'item-c', heater_name: 'Galley circuit', heater_source: 'electrical.switches.gx.gxInternalRelay1' }

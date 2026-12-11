@@ -19,7 +19,7 @@ import { markChargerInput, useVesselDiscovery } from '@/hooks/use-vessel-discove
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { candidateItems, candidateLabels } from '@/lib/equipment-candidates'
-import { isExtraGroup, itemSource, sourcesOf, withGroupSource } from '@/lib/equipment-sources'
+import { isAssignOnly, itemSource, sourcesOf, withGroupSource } from '@/lib/equipment-sources'
 import { genericProfileForSourceGroup } from '@/lib/equipment-kinds'
 import {
   DISCOVERY_KINDS,
@@ -187,8 +187,8 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
 
   const assign = () => run(async () => {
     const item = await fetchEquipment(pickedId)
-    // An item may hold an AC meter beside its own source, so the row is added to
-    // what the item holds, never in place of it.
+    // An item holds one source per group, so the row is added to what the item
+    // holds, never in place of it.
     await updateEquipment(item.id, { ...toEquipmentInput(item), sources: withGroupSource(item.sources, kind, row.source) })
   })
 
@@ -217,7 +217,7 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
           {row.reporting ? (reading === '' ? 'Reporting, no figures yet' : reading) : sentenceCase(notReportingText(row, timeZone))}
         </p>
         {warning !== '' && <p role="alert" className="text-xs text-destructive">{warning}</p>}
-        {isExtraGroup(kind) && !row.item && unassigned.length === 0 && (
+        {isAssignOnly(kind) && !row.item && unassigned.length === 0 && (
           <p className="text-xs text-muted-foreground">{noItemCanTake(kind)}</p>
         )}
         {kind === 'battery' && row.charger_input && (
@@ -246,7 +246,7 @@ function DiscoveryRowView({ row, kind, signatureLabel, items, profiles }: Discov
               Assign to item
             </Button>
             {/* An AC meter or a temperature sensor is assigned to an item that exists: it is never a thing of its own. */}
-            {!isExtraGroup(kind) && (
+            {!isAssignOnly(kind) && (
               <Button type="button" variant="outline" size="sm" onClick={() => setMode('create')}>
                 Create item
               </Button>

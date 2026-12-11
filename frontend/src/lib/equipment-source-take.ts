@@ -1,4 +1,4 @@
-import { isExtraGroup } from '@/lib/equipment-sources'
+import { isBesideGroup } from '@/lib/equipment-sources'
 import { SOURCE_KIND_NOUNS, sourceKindOf, type DiscoveryItemRef, type SourceKind, type VesselDiscoveryResponse } from '@/lib/vessel-settings'
 
 /** "AC meters", "temperature sensors": the plural of an extra group's noun. */
@@ -67,16 +67,16 @@ export function sourceTakePlan(
   return null
 }
 
-/** What the owner is left without after a move: "no AC meter" for an extra group, else "no source of its own", since the owner may still hold an extra source. */
+/** What the owner is left without after a move: "no AC meter" for a group an item holds beside another source, else "no source of its own", since the owner may still hold one of those. */
 function withoutWords(group: SourceKind): string {
-  return isExtraGroup(group) ? `no ${SOURCE_KIND_NOUNS[group]}` : 'no source of its own'
+  return isBesideGroup(group) ? `no ${SOURCE_KIND_NOUNS[group]}` : 'no source of its own'
 }
 
 /** The sentence the Save bar shows while the swap or move is staged. */
 export function sourceTakeMessage(plan: SourceTakePlan, itemName: string): string {
   const name = itemName.trim() === '' ? 'This item' : itemName.trim()
   if (plan.mode === 'swap') {
-    const what = isExtraGroup(plan.group) ? extraPlural(plan.group) : 'sources'
+    const what = isBesideGroup(plan.group) ? extraPlural(plan.group) : 'sources'
     return `Swap ${what} with ${plan.ownerName}. ${name} gets ${plan.newSource}, ${plan.ownerName} gets ${plan.oldSource}.`
   }
   const loses = plan.ownerFigures ? ` and loses its ${plan.ownerFigures} figures` : ''
@@ -84,11 +84,11 @@ export function sourceTakeMessage(plan: SourceTakePlan, itemName: string): strin
 }
 
 export function sourceTakeLabel(plan: SourceTakePlan): string {
-  if (isExtraGroup(plan.group)) return plan.mode === 'swap' ? `Swap ${extraPlural(plan.group)}` : `Move ${SOURCE_KIND_NOUNS[plan.group]}`
+  if (isBesideGroup(plan.group)) return plan.mode === 'swap' ? `Swap ${extraPlural(plan.group)}` : `Move ${SOURCE_KIND_NOUNS[plan.group]}`
   return plan.mode === 'swap' ? 'Swap sources' : 'Move source'
 }
 
 export function sourceTakeToast(plan: SourceTakePlan): string {
-  if (isExtraGroup(plan.group)) return plan.mode === 'swap' ? `${capitalised(extraPlural(plan.group))} swapped` : `${capitalised(SOURCE_KIND_NOUNS[plan.group])} moved`
+  if (isBesideGroup(plan.group)) return plan.mode === 'swap' ? `${capitalised(extraPlural(plan.group))} swapped` : `${capitalised(SOURCE_KIND_NOUNS[plan.group])} moved`
   return plan.mode === 'swap' ? 'Sources swapped' : 'Source moved'
 }

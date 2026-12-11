@@ -296,20 +296,11 @@ func loadVesselView(settingsPath string) (vesselView, error) {
 // resolveVesselView is the whole of how items and roles become a vesselView.
 func resolveVesselView(roles vesselRoles, items []sourceItem) vesselView {
 	var v vesselView
-	// byID holds each item's own source and acByID its AC meter, so an item
-	// that holds both is found by either. A temperature sensor is neither: it
-	// reads no role.
-	byID := map[string]sourceItem{}
-	acByID := map[string]sourceItem{}
+	// An item may hold a source in several groups, so each source counts in its
+	// own group wherever the item holds it, and a role asks for the item's source
+	// in the group of its spec. A temperature sensor reads no role.
+	holdings := holdingsByID(items)
 	for _, it := range items {
-		if it.Group == sourceAC {
-			acByID[it.ID] = it
-			continue
-		}
-		if isExtraGroup(it.Group) {
-			continue
-		}
-		byID[it.ID] = it
 		switch it.Group {
 		case sourceEngine:
 			v.Engines = append(v.Engines, vesselEngineSetting{Instance: it.Instance, Name: it.Name, EquipmentID: it.ID})
@@ -332,8 +323,8 @@ func resolveVesselView(roles vesselRoles, items []sourceItem) vesselView {
 			noteVesselRead("role:"+spec.field, nil, "")
 			return sourceItem{}, false
 		}
-		it, ok := byID[id]
-		if ok && it.Group == spec.group {
+		it, ok := holdings.in(id, spec.group)
+		if ok {
 			noteVesselRead("role:"+spec.field, nil, "")
 			return it, true
 		}
@@ -372,7 +363,7 @@ func resolveVesselView(roles vesselRoles, items []sourceItem) vesselView {
 			v.Electrical.GeneratorInstance = it.Instance
 			// The generator's real power is read from the AC meter its item
 			// holds. With none there is no real power, and the tile says why.
-			if ac, ok := acByID[it.ID]; ok {
+			if ac, ok := holdings.in(it.ID, sourceAC); ok {
 				v.Electrical.GeneratorACInstance = ac.Instance
 			} else {
 				v.Electrical.GeneratorACMissing = it.Name

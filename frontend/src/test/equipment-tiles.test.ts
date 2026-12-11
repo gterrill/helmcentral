@@ -483,3 +483,24 @@ describe('resolveCluster: the arcs and footer of Engine Cluster v2', () => {
     })
   })
 })
+
+describe('a MultiPlus of kind inverter holding a charger and an inverter', () => {
+  const multiProfile: EngineProfile = {
+    id: 'multi', name: 'MultiPlus', kind: 'inverter',
+    gauges: [{ path_suffix: 'current', label: 'Current', display: 'radial', quantity: 'current', unit: 'A', min: 0, max: 100, zones: [{ direction: 'above', threshold: 80, state: 'warn' }] }],
+  }
+  const multi = item({ id: 'multi', name: 'MultiPlus', kind: 'inverter', sources: { charger: 'electrical.chargers.276', inverter: 'electrical.inverters.276' }, profile_id: 'multi' })
+
+  it('reads the inverter for a slot with no group, with the profile zones on its path', () => {
+    const r = resolveGaugeGroup({ equipmentKind: 'inverter', equipmentId: 'multi', title: '', gauges: [slot('current', { min: 0, max: 100 })] }, ctx([multi], { profiles: [multiProfile] }))
+    if (!r.ok) throw new Error('expected resolved')
+    expect(r.config.gauges[0].path).toBe('electrical.inverters.276.current')
+    expect(r.config.gauges[0].zones).toBeDefined()
+  })
+
+  it('reads the charger when the slot names that group, and adding a charger leaves the inverter own', () => {
+    const r = resolveGaugeGroup({ equipmentKind: 'inverter', equipmentId: 'multi', title: '', gauges: [slot('current', { sourceGroup: 'charger' })] }, ctx([multi], { profiles: [multiProfile] }))
+    if (!r.ok) throw new Error('expected resolved')
+    expect(r.config.gauges[0].path).toBe('electrical.chargers.276.current')
+  })
+})

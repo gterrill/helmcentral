@@ -25,10 +25,16 @@ import { isExtraGroup, itemSource, ownSource } from '@/lib/equipment-sources'
  * numbers, and anything Stored is in a locker rather than installed. An item
  * that already owns a source is not a candidate.
  *
- * An AC meter and a temperature sensor are the exception: each is assigned to
- * an item that holds its own source or none, so the rule is the item's kind (a
- * generator or Other for a meter, a heater or Other for a sensor) and that it
- * has none of that group yet. Other kinds are never offered one.
+ * An item holds one source per group, so it may take a source of a group it
+ * holds nothing in. An item that already holds a source of another group is
+ * judged by its kind alone: an inverter takes a charger beside its inverter (a
+ * MultiPlus is one item of kind inverter), and a generator takes the switch that
+ * is its start relay. A kind Other with a source is not offered more.
+ *
+ * An AC meter and a temperature sensor are held beside an item's own source, so
+ * the rule is the item's kind (a generator or Other for a meter, a heater or
+ * Other for a sensor) and that it has none of that group yet. Other kinds are
+ * never offered one.
  */
 const SYSTEMS: Record<SourceKind, readonly string[]> = {
   engine: ['propulsion'],
@@ -59,6 +65,17 @@ function isInstalledEquipment(item: TileItem): boolean {
   return (item.quantity ?? 1) <= 1
 }
 
+/**
+ * The groups an item of a kind may hold beside the one its kind is: a MultiPlus
+ * is an inverter that also holds its charger, and the generator holds the relay
+ * the GX starts it with. Mirrors the kinds in backend/equipment_kinds.go.
+ */
+const ALSO_HOLDS: Record<string, readonly SourceKind[]> = {
+  inverter: ['charger'],
+  charger: ['inverter'],
+  generator: ['switch'],
+}
+
 /** The kinds of item that may hold a source of an extra group, besides Other. */
 const EXTRA_HOLDER_KINDS: Record<string, string> = { ac: 'generator', temperature: 'heater' }
 
@@ -72,10 +89,13 @@ export function candidateItems(kind: SourceKind, items: readonly TileItem[], pro
   const profileKind = PROFILE_KINDS[kind]
   return items.filter((item) => {
     if (isExtraGroup(kind)) return isInstalledEquipment(item) && isExtraHolder(item, kind)
-    if (ownSource(item) !== null || !isInstalledEquipment(item)) return false
+    if (itemSource(item, kind) !== '' || !isInstalledEquipment(item)) return false
     if (item.kind === 'vessel') return false
     const rowKind = kindForSourceGroup(kind)
-    if (item.kind !== undefined && item.kind !== '' && item.kind !== 'other') return rowKind !== null && item.kind === rowKind
+    const kindTakes = item.kind !== undefined && (item.kind === rowKind || (ALSO_HOLDS[item.kind] ?? []).includes(kind))
+    // An item that holds a source of its own is offered another group only by its kind.
+    if (ownSource(item) !== null) return kindTakes
+    if (item.kind !== undefined && item.kind !== '' && item.kind !== 'other') return kindTakes
     if (SYSTEMS[kind].includes(item.system ?? '')) return true
     const profile = item.profile_id ? profiles.find((p) => p.id === item.profile_id) : undefined
     return profileKind !== undefined && profile?.kind === profileKind

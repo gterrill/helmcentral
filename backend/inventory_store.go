@@ -815,7 +815,7 @@ var equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.mo
 	e.zone_id, e.bin_id, e.location_detail, e.install_date, e.profile_id, e.aliases_json,
 	e.part_of,
 	e.verified_aboard, e.notes, e.created_at, e.updated_at,
-	` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
+	` + equipmentSourcesExpr + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
 	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
 	z.name, b.code,
 	(SELECT COUNT(*) FROM equipment_documents ed WHERE ed.equipment_id = e.id)`
@@ -832,8 +832,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	var it equipmentItem
 	var zoneID, binID, zoneName, binCode, partOf sql.NullString
 	var required sql.NullInt64
-	var aliasesJSON, source string
-	extras := make([]string, len(extraSourceGroups))
+	var aliasesJSON, sources string
 	var verified, tankAlarmsOff int
 	var createdAt, updatedAt int64
 
@@ -842,10 +841,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		&zoneID, &binID, &it.LocationDetail, &it.InstallDate, &it.ProfileID, &aliasesJSON,
 		&partOf,
 		&verified, &it.Notes, &createdAt, &updatedAt,
-		&source,
-	}
-	for i := range extras {
-		dest = append(dest, &extras[i])
+		&sources,
 	}
 	dest = append(dest,
 		&it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
@@ -887,8 +883,8 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 		aliases = []string{}
 	}
 	it.Aliases = aliases
-	it.Sources = sourcesMap(source, extras...)
-	it.HourMeterSource = sourceHourMeterPath(source)
+	it.Sources = sourcesFromList(sources)
+	it.HourMeterSource = sourceHourMeterPath(hourMeterSourceOf(it))
 
 	return it, nil
 }
@@ -1145,7 +1141,7 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 	if err != nil {
 		return equipmentItem{}, err
 	}
-	item.Category = deriveEquipmentCategory(ownSource(item))
+	item.Category = deriveEquipmentCategory(hourMeterSourceOf(item))
 
 	resolvedZoneID, err := validateEquipmentLocation(tx, item.ZoneID, item.BinID)
 	if err != nil {
@@ -1256,7 +1252,7 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 	if err != nil {
 		return equipmentItem{}, err
 	}
-	item.Category = deriveEquipmentCategory(ownSource(item))
+	item.Category = deriveEquipmentCategory(hourMeterSourceOf(item))
 	oldSources, err := equipmentSourcesTx(tx, id)
 	if err != nil {
 		return equipmentItem{}, err

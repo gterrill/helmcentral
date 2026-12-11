@@ -51,11 +51,17 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // nothing behind. Whether the switch takes commands is not in the live paths,
   // so SignalK is asked when the choice is saved, and its refusal shows here.
   const { items, loading: itemsLoading } = useEquipment({})
+  // A generator item's switch is the relay the GX starts the generator with: the
+  // GX owns it and Helmcentral never writes it, so it is no heater switch.
+  const isGeneratorItem = (item: (typeof items)[number]) => item.kind === 'generator' || itemSource(item, 'generator') !== ''
   const switchItems = items
     // A circuit's switch carries everything on the circuit, so it can't be the heater.
-    .filter((item) => itemSource(item, 'switch') !== '' && item.kind !== 'circuit')
+    .filter((item) => itemSource(item, 'switch') !== '' && item.kind !== 'circuit' && !isGeneratorItem(item))
     .sort((a, b) => a.name.localeCompare(b.name))
-  const owned = new Set(switchItems.map((item) => itemSource(item, 'switch')))
+  const owned = new Set([
+    ...switchItems.map((item) => itemSource(item, 'switch')),
+    ...items.filter(isGeneratorItem).map((item) => itemSource(item, 'switch')),
+  ])
   // Called empty only once the list has been read.
   const relayListRead = !pathsLoading && !pathsError
   const boatSwitches = livePaths

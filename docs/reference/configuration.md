@@ -298,7 +298,9 @@ logs the count, so pushes don't fail silently. Back up
 Which equipment item plays each single-choice part is chosen under **Settings →
 SignalK → Roles** and kept in the `roles:` block of `settings.yaml`. Each value
 is an equipment item's id, except the solar charger items to watch, which are a
-list of item ids. The generator's AC meter isn't a role: it's a source of the
+list of item ids. A role finds its item through the source of its own kind. The
+Shore charger role looks for a charger source and the Inverter role looks for an
+inverter source, so one MultiPlus item can fill both. The generator's AC meter isn't a role: it's a source of the
 generator item, assigned under **Settings → SignalK → Discovery**. The two hot water roles, the heater's switch item and the solar
 charger items, are kept here but chosen under **Settings → Hot water**, or with
 **Set up** on the Hot Water tile, and saving the Roles page leaves them as they

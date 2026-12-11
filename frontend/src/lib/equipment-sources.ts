@@ -1,14 +1,32 @@
 import { DISCOVERY_KINDS, SOURCE_KINDS, SOURCE_KIND_NOUNS, sourceKindOf, type SourceKind } from '@/lib/vessel-settings'
 
 /**
- * The groups an item holds beside its own source: an AC meter and a temperature
- * sensor. Mirrors extraSourceGroups in backend/vessel_sources.go. An item's own
- * source is the one in none of them, so nothing here may spell it "not the AC
- * meter".
+ * The groups that are never an item's own source: an AC meter and a temperature
+ * sensor. Mirrors extraSourceGroups in backend/vessel_sources.go. The own source
+ * of any other item is the group its kind stands for (KIND_OWN_GROUPS), else the
+ * first group it holds in SOURCE_KINDS order, so a MultiPlus (kind inverter)
+ * that holds a charger and an inverter has its inverter as its own.
  */
 export const EXTRA_GROUPS: readonly SourceKind[] = ['ac', 'temperature']
 
-/** Whether a source group is held beside an item's own source. */
+/**
+ * The groups worded by their noun ("AC meter", "inverter") in what a take or a
+ * clear tells the operator, because an item may hold them beside another
+ * source and so is not left without a source of its own when one goes.
+ */
+export const BESIDE_GROUPS: readonly SourceKind[] = ['ac', 'temperature', 'charger', 'inverter', 'switch']
+
+/** Whether an item may hold a source of this group beside a source of another. */
+export function isBesideGroup(group: string): boolean {
+  return (BESIDE_GROUPS as readonly string[]).includes(group)
+}
+
+/** Whether a source is only ever assigned to an item that exists: an AC meter, a temperature sensor or a switch has no Create item. */
+export function isAssignOnly(group: string): boolean {
+  return isExtraGroup(group) || group === 'switch'
+}
+
+/** Whether a source group can never be an item's own source. */
 export function isExtraGroup(group: string): boolean {
   return (EXTRA_GROUPS as readonly string[]).includes(group)
 }
@@ -21,6 +39,20 @@ export function isExtraGroup(group: string): boolean {
 /** Anything that carries `sources`: a saved item, a draft, a tile's view of an item. */
 export interface HasSources {
   sources: Record<string, string>
+  /** The item's kind, from its profile. Left out, or a kind with no group, the group order decides the own source. */
+  kind?: string
+}
+
+/** The source group each item kind stands for (mirrors kindOwnGroups in backend/vessel_sources.go). */
+export const KIND_OWN_GROUPS: Readonly<Record<string, SourceKind>> = {
+  engine: 'engine',
+  alternator: 'alternator',
+  generator: 'generator',
+  battery: 'battery',
+  tank: 'tank',
+  solar_charger: 'solar',
+  charger: 'charger',
+  inverter: 'inverter',
 }
 
 /** The item's source in group, or '' when it holds none there. */
@@ -29,15 +61,20 @@ export function itemSource(item: HasSources, group: SourceKind): string {
 }
 
 /**
- * The item's own source and its group, or null when it holds none: the one
- * outside every extra group. For the readers that have no group to ask for
- * (category, setup, the editor). A tile or lamp asks sourceFor, which takes
- * the group it reads.
+ * The item's own source and its group, or null when it holds none: the group its
+ * kind stands for when it holds a source there, else the first group it holds in
+ * SOURCE_KINDS order outside the extra groups (mirrors ownGroupOf in
+ * backend/vessel_sources.go). For the readers that have no group to ask for
+ * (category, a tile with no source group). A reader that means a group asks
+ * itemSource for it; a tile or lamp asks sourceFor. Pass `kind` to read the
+ * draft's kind before it is saved.
  */
-export function ownSource(item: HasSources): { group: SourceKind; source: string } | null {
-  const entry = Object.entries(item.sources).find(([group]) => !isExtraGroup(group))
-  if (entry === undefined) return null
-  return { group: entry[0] as SourceKind, source: entry[1] }
+export function ownSource(item: HasSources, kind: string | undefined = item.kind): { group: SourceKind; source: string } | null {
+  const own = kind === undefined ? undefined : KIND_OWN_GROUPS[kind]
+  if (own !== undefined && (item.sources[own] ?? '') !== '') return { group: own, source: item.sources[own] }
+  const group = SOURCE_KINDS.find((g) => !isExtraGroup(g) && (item.sources[g] ?? '') !== '')
+  if (group === undefined) return null
+  return { group, source: item.sources[group] }
 }
 
 /**
@@ -95,26 +132,26 @@ export function splitReadingKey(key: string): { sourceGroup?: string; suffix: st
 }
 
 /**
- * The groups the editor's Add a source can offer an item holding `sources`: what
- * the server would still accept. One source outside the extra groups, and one
- * source in each extra group (mirrors checkSources in backend/equipment_source.go). A switch is
- * left out: Discovery never lists one, so there would be nothing to pick.
+ * The groups the editor's Add a source can offer an item holding `sources`: the
+ * ones it holds nothing in, since an item holds one source per group (mirrors
+ * checkSources in backend/equipment_source.go). A switch is left out: Discovery
+ * never lists one, so there is nothing to pick. The exception is a generator
+ * (pass its kind): it takes the switch that is its start relay, which the GX
+ * drives and Helmcentral never writes.
  */
-export function addableGroups(sources: Record<string, string>): SourceKind[] {
-  const own = Object.keys(sources).some((g) => !isExtraGroup(g))
-  return DISCOVERY_KINDS.filter((group) => (isExtraGroup(group) ? sources[group] === undefined : !own))
+export function addableGroups(sources: Record<string, string>, itemKind?: string): SourceKind[] {
+  const groups = DISCOVERY_KINDS.filter((group) => sources[group] === undefined)
+  return itemKind === 'generator' && sources.switch === undefined ? [...groups, 'switch'] : groups
 }
 
 /**
- * `sources` with the one in `group` set to `source`, or removed when ''. A
- * source outside the extra groups replaces the item's other own source, since
- * an item holds only one.
+ * `sources` with the one in `group` set to `source`, or removed when ''. The
+ * other groups are left as they are: an item holds one source per group.
  */
 export function withGroupSource(sources: Record<string, string>, group: SourceKind, source: string): Record<string, string> {
   const next: Record<string, string> = {}
   for (const [g, value] of Object.entries(sources)) {
-    if (g === group || (!isExtraGroup(group) && !isExtraGroup(g))) continue
-    next[g] = value
+    if (g !== group) next[g] = value
   }
   if (source !== '') next[group] = source
   return next

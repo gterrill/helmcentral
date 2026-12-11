@@ -117,6 +117,13 @@ can offer it. Choose **Ignore** for that one.
    sensor to it. An item keeps its own source when you assign it a sensor, so
    the heater keeps its switch. A GX input that reports only humidity or
    pressure isn't listed.
+6. A MultiPlus reports a charger and an inverter, which are two rows. Assign
+   both to one item. Choose **Create item** on either row and name it, for
+   example "MultiPlus". Then, on the other row, choose **Assign to item** and
+   pick that same item. A row offers an item of kind Inverter or Charger that
+   holds the other one, as well as items that hold nothing yet. An item can hold
+   only one source of each kind, so a row never offers an item that already has
+   one of its kind.
 
 You don't have to visit Discovery first for the Roles. Each dropdown under
 **Roles** lists your items for that kind. After them comes a **From the boat**
@@ -133,10 +140,23 @@ stopped reporting stays in the list and says **Not reporting now**.
 
 You can also set a source from the item itself: open the item in Inventory and
 use **Source** under **SignalK sources**. The list is the same one Discovery and
-Roles use, so there is nothing to type. An item holds one source of its own plus
-one AC meter and one temperature sensor. **Add a source** puts either one on an
-item, and it only offers what the item can still hold. Choose **None** on the
-meter's or the sensor's row to take it off.
+Roles use, so there is nothing to type. An item holds at most one source of each
+kind: a MultiPlus has its charger and its inverter, a generator has its AC meter,
+and a heater has its temperature sensor. The source of the item's own kind is shown
+under **Source**, such as the inverter on an item of kind Inverter, and every other one has its own row under it, such as
+**Inverter** or **AC meter**. **Add a source** lists each kind the item doesn't
+hold yet. Choose **None** on a row to take that source off, and the item keeps
+the rest. If you choose a source of a kind the item already holds, the editor
+says so and changes nothing. Tiles and alarms that name no kind read the
+**Source** row, which for a MultiPlus of kind Inverter is the inverter. Choose the
+kind on the tile or alarm to read the charger. An item of kind Other that holds
+several kinds shows the first in the Add a source order.
+
+If you made a charger item and an inverter item for the same MultiPlus before,
+you don't have to join them. They carry on as they are. To join them, open the
+inverter item, choose **Add a source** then **Charger**, and pick the charger
+source. Because the other item has it, Helmcentral offers to move it, then you can
+delete the empty charger item.
 
 ## Swap two items' sources, or move one
 
@@ -160,7 +180,10 @@ shows its live reading and the item that has it, for example
 4. Choose the button. A message at the bottom of the screen says "Sources
    swapped" or "Source moved". Choosing **Discard** puts everything back.
 
-An AC meter works the same way, one meter at a time. If the item already has an
+An AC meter, a MultiPlus's charger or inverter, and a generator's start relay work
+the same way, one source at a time, and the owner keeps whatever else it holds. Moving the
+inverter off a MultiPlus leaves the MultiPlus with its charger and its rules on it. For an AC meter, the
+message reads like this. If the item already has an
 AC meter, it says "Swap AC meters with Shore meter." and the button reads **Swap
 AC meters**. If it has none, it says "Move electrical.ac.1 from Shore meter.
 Shore meter will have no AC meter." and the button reads **Move AC meter**.
@@ -349,13 +372,24 @@ the inverters in their own order. That order can change when equipment is
 reinstalled, so Helmcentral doesn't assume which number is which.
 
 1. Map the generator, the shore charger and the inverter to items, and any
-   battery you want as the voltage readout.
+   battery you want as the voltage readout. A MultiPlus is one item that holds
+   both its charger and its inverter, so you can choose it for both **Shore
+   charger** and **Inverter**.
 2. Under **Roles**, set **Generator**, **Shore charger**, **Inverter** and
    **Voltage readout battery** to those items.
 3. Under **Discovery**, assign the AC meter the generator feeds to the generator
    item. **AC meters** lists each circuit the boat reports with its live power.
    Start the generator and pick the one that reads load. You can also open the
    generator item and use **Add a source**.
+   On the generator item, **Add a source** also offers **Switch**, for the relay
+   the GX uses to start the generator, such as `electrical.switches.venus-0`.
+   Discovery doesn't list switches, because a boat with a CZone bus has dozens, so
+   you pick the relay from the item. Holding it records which relay belongs to the generator, so that
+   nothing else uses it. Helmcentral never switches that relay: the GX generator service owns it. The
+   Start and Stop buttons on the Generator tile ask the GX to start or stop the
+   generator, and the GX moves the relay. If you start the generator from the
+   panel by the distribution cabinet or from its own button, Helmcentral sees it
+   run through the AC meter.
 4. Choose **This boat has none** for any the boat lacks. That is an answer, and
    it finishes the setup step. **Not set** means you haven't answered yet. Both
    show no figures. Choose **Save** in the bar across the top of the screen.

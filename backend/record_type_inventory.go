@@ -286,6 +286,15 @@ func updateEquipmentRecord(env changeEnv, before recordSnapshot, given fieldSet)
 	if verr != nil {
 		return verr
 	}
+	// The item the hot water role points at never becomes a generator item, by
+	// the profile Mate sets or otherwise (see the REST update handler).
+	kind, err := itemKind(env.tx, item.ProfileID)
+	if err != nil {
+		return err
+	}
+	if refusal := heaterGeneratorSaveCheck(getEnv("SETTINGS_FILE", "../settings.yaml"), before.ID, item, kind); refusal != nil {
+		return fieldErr("profile_id", "%s", refusal.Message)
+	}
 	if _, err := updateEquipmentTx(env.tx, env.now, before.ID, item); err != nil {
 		return mapInventoryError(err)
 	}

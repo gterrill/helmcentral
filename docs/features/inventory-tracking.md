@@ -46,10 +46,11 @@ the data plate:
   reports for it, picked from the live instrument data your boat actually
   publishes. The item's name is then the name that tiles, alarms and Mate use.
   A battery item also holds its bank's cell count and capacity. Leave the field
-  empty for gear the boat doesn't report on. An item can also hold an AC meter
-  and a temperature sensor beside its own source. The AC meter is how the
-  generator gets its power reading, and a temperature sensor is a GX input such
-  as the one in the hot water tank. A
+  empty for gear the boat doesn't report on. An item can hold one source of each
+  kind, so a MultiPlus is one item with its charger and its inverter. A generator
+  can hold its AC meter, which is how it gets its power reading, and the relay the
+  GX starts it with, which Helmcentral reads and never switches. A heater can hold
+  a temperature sensor, a GX input such as the one in the hot water tank. A
   source belongs to one item, but you can swap two items' sources or move one in
   a single save. See
   [Set up your vessel](../how-to/set-up-your-vessel.md).

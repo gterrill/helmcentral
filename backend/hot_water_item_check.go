@@ -124,3 +124,24 @@ func heaterItemSaveCheck(settingsPath string, admin bool, changes []itemSourceCh
 	}
 	return nil
 }
+
+// heaterGeneratorSaveCheck refuses a save, from anyone, that would make the
+// item the hot water role points at a generator item: it adds a generator
+// source, or its profile becomes the generator kind. The GX generator service
+// drives a generator's relay and Helmcentral never writes it, so a heater left
+// on could then never be switched off. kind is the kind of the profile the
+// saved item will have. An item that is not the heater is never judged.
+func heaterGeneratorSaveCheck(settingsPath, id string, item equipmentItem, kind string) *heaterSaveRefusal {
+	if !isGeneratorItem(kind, strings.TrimSpace(sourceOf(item, sourceGenerator)) != "") {
+		return nil
+	}
+	settings, err := readSettings(settingsPath)
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		return &heaterSaveRefusal{http.StatusInternalServerError, "The settings can't be read, so Helmcentral can't tell whether this item is the hot water heater's switch. See Settings > Logs."}
+	}
+	if heaterRolesFromRaw(settings).HotWaterHeater != id {
+		return nil
+	}
+	return &heaterSaveRefusal{http.StatusBadRequest, "This item is the hot water heater's switch, so it can't become a generator: the GX generator service drives a generator's relay and Helmcentral never switches it. Choose another item for the heater under Settings > Hot water first."}
+}

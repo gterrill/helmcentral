@@ -60,22 +60,18 @@ func capturedLog(t *testing.T) *bytes.Buffer {
 
 // ── the limit ────────────────────────────────────────────────────────────
 
-func TestAnItemHoldsOneSourcePlusOneACMeter(t *testing.T) {
+func TestAnItemHoldsAGeneratorAndItsACMeterAndAnyOtherGroup(t *testing.T) {
 	store := newTestDocumentStore(t)
 	gen := mustCreate(t, store, equipmentItem{Name: "Genset", Sources: sourcesMap(acGen, acMeter0)})
 	if got := mustGet(t, store, gen.ID); got.Sources["generator"] != acGen || got.Sources["ac"] != acMeter0 {
 		t.Fatalf("both sources should be kept: %v", got.Sources)
 	}
 
-	// A second source outside ac is refused, and the message says why.
+	// A source in another group is held beside them: one source per group is the
+	// only limit.
 	gen.Sources = map[string]string{"generator": acGen, "battery": "electrical.batteries.1", "ac": acMeter0}
-	_, err := store.UpdateEquipment(gen.ID, gen)
-	if !errors.Is(err, errEquipmentSourceInvalid) || !strings.Contains(err.Error(), "one source plus an AC meter") {
-		t.Fatalf("want the limit message, got %v", err)
-	}
-	gen.Sources = map[string]string{"generator": acGen, "battery": "electrical.batteries.1"}
-	if _, err := store.UpdateEquipment(gen.ID, gen); !errors.Is(err, errEquipmentSourceInvalid) {
-		t.Fatalf("two own sources are refused with no AC meter too: %v", err)
+	if _, err := store.UpdateEquipment(gen.ID, gen); err != nil {
+		t.Fatalf("a second group is accepted: %v", err)
 	}
 }
 

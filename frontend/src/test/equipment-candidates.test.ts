@@ -133,6 +133,49 @@ describe('candidateItems for a temperature sensor', () => {
   })
 })
 
+describe('candidateItems for a source beside an item\'s own', () => {
+  const inventory: TileItem[] = [
+    item({ id: 'multi', name: 'MultiPlus', system: 'electrical', kind: 'inverter', sources: { charger: 'electrical.chargers.276' } }),
+    item({ id: 'multi-both', name: 'Old Multi', system: 'electrical', kind: 'inverter', sources: { charger: 'electrical.chargers.1', inverter: 'electrical.inverters.1' } }),
+    item({ id: 'inverter-only', name: 'Inverter', system: 'electrical', kind: 'inverter' }),
+    item({ id: 'charger', name: 'Shore charger', system: 'electrical', kind: 'charger', sources: { charger: 'electrical.chargers.9' } }),
+    item({ id: 'bank', name: 'House bank', system: 'electrical', kind: 'battery', sources: { battery: 'electrical.batteries.1' } }),
+    item({ id: 'other-held', name: 'Spare gear', system: 'other', kind: 'other', sources: { switch: 'electrical.switches.bilge' } }),
+    item({ id: 'gen', name: 'Genset', system: 'electrical', kind: 'generator', sources: { generator: 'electrical.generator.0' } }),
+    item({ id: 'gen-relay', name: 'Genset with relay', system: 'electrical', kind: 'generator', sources: { generator: 'electrical.generator.1', switch: 'electrical.switches.venus-0' } }),
+    item({ id: 'heater', name: 'Hot water heater', system: 'electrical', kind: 'heater' }),
+    item({ id: 'vessel', name: 'Vessel', system: 'other', kind: 'vessel' }),
+  ]
+  const ids = (kind: Parameters<typeof candidateItems>[0]) => candidateItems(kind, inventory, []).map((i) => i.id)
+
+  it('offers the Multi on the inverter row because it holds a charger, and not once it holds an inverter', () => {
+    expect(ids('inverter')).toContain('multi')
+    expect(ids('inverter')).toContain('inverter-only')
+    expect(ids('inverter')).not.toContain('multi-both')
+  })
+
+  it('offers an inverter-kind item that holds nothing yet to a charger row, and a charger item the inverter', () => {
+    expect(ids('charger')).toContain('inverter-only')
+    expect(ids('inverter')).toContain('charger')
+  })
+
+  it('keeps the kind gates for an item that holds a source of its own', () => {
+    for (const row of ['engine', 'battery', 'alternator', 'solar', 'tank', 'generator'] as const) {
+      expect(ids(row)).not.toContain('multi')
+      expect(ids(row)).not.toContain('other-held')
+    }
+    expect(ids('inverter')).not.toContain('bank')
+    expect(ids('inverter')).not.toContain('other-held')
+  })
+
+  it('offers a switch row a generator item without the relay, and only a generator item', () => {
+    const switchIds = ids('switch')
+    expect(switchIds).toContain('gen')
+    expect(switchIds).not.toContain('gen-relay')
+    for (const excluded of ['multi', 'bank', 'charger', 'heater', 'vessel']) expect(switchIds).not.toContain(excluded)
+  })
+})
+
 describe('candidateLabels', () => {
   it('tells two items with one name apart by location, then serial', () => {
     const a = item({ id: 'a', name: 'Cummins QSB 6.7', serial: '1001', zone_name: 'Engine room' })

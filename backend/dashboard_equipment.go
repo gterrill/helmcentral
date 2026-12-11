@@ -24,30 +24,55 @@ var dashboardSuffixPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]
 
 const dashboardSuffixMaxLen = 96
 
-// equipmentRef is an equipment item as a tile sees it: its name, the source it
-// owns (if any) and the profile it follows.
+// equipmentRef is an equipment item as a tile sees it: its name, the sources it
+// holds (if any) and the profile it follows.
 type equipmentRef struct {
-	ID        string
-	Name      string
+	ID   string
+	Name string
+	// Source and Group are the item's own source: the group its kind stands for,
+	// else the first it holds in sourceGroupOrder, never an extra group (ownGroupOf). Empty for an item
+	// that holds none, or only an AC meter or a temperature sensor.
 	Source    string
 	Group     sourceGroup
 	ProfileID string
+	// Kind is the item's profile kind, "" when unknown.
+	Kind string
 	// PartOf is the id of the one larger item this sits inside, "" for none.
 	PartOf string
-	// Extras are the sources the item holds beside its own, by group (an AC meter,
-	// a temperature sensor): see extraSourceGroups (ADR 0314).
+	// Extras are every other source the item holds, by group: its AC meter, its
+	// temperature sensor and any second group such as a MultiPlus's inverter
+	// beside its charger (ADR 0314).
 	Extras map[string]string
+}
+
+// newEquipmentRef is the ref of an item that holds sources, by group.
+func newEquipmentRef(id, name, profileID, partOf, kind string, sources map[string]string) equipmentRef {
+	ref := equipmentRef{ID: id, Name: strings.TrimSpace(name), ProfileID: profileID, Kind: kind, PartOf: strings.TrimSpace(partOf)}
+	own, source, ok := ownGroupOf(sources, kind)
+	if ok {
+		ref.Source, ref.Group = source, own
+	}
+	for group, source := range sources {
+		if source = strings.TrimSpace(source); source == "" || (ok && sourceGroup(group) == own) {
+			continue
+		}
+		if _, _, valid := parseSource(source); !valid {
+			continue
+		}
+		if ref.Extras == nil {
+			ref.Extras = map[string]string{}
+		}
+		ref.Extras[group] = source
+	}
+	return ref
 }
 
 // sourceIn is the item's source in group, "" when it holds none there.
 func (r equipmentRef) sourceIn(group string) string {
-	switch {
-	case isExtraGroup(sourceGroup(group)):
-		return r.Extras[group]
-	case r.Source != "" && group == string(r.Group):
+	if r.Source != "" && group == string(r.Group) {
 		return r.Source
 	}
-	return ""
+	return r.Extras[group]
 }
 
 // sourceFor is the source a tile or lamp reads: the item's own source when it
@@ -83,13 +108,13 @@ func (r equipmentRef) onlyGroup() string {
 }
 
 // heldGroups lists the source groups the item holds, its own first and then the
-// extra groups in the order of extraSourceGroups.
+// rest in the order of sourceGroupOrder.
 func (r equipmentRef) heldGroups() []string {
 	var groups []string
 	if r.Source != "" {
 		groups = append(groups, string(r.Group))
 	}
-	for _, g := range extraSourceGroups {
+	for _, g := range sourceGroupOrder {
 		if r.Extras[string(g)] != "" {
 			groups = append(groups, string(g))
 		}
@@ -160,41 +185,20 @@ func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 // equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
 // store lock for, such as a transaction.
 func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
-	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourceExpr + `, ` + equipmentExtraSourceExprs + `, e.profile_id, e.part_of FROM equipment e`)
+	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourcesExpr + `, e.profile_id, e.part_of, (SELECT p.kind FROM equipment_profiles p WHERE p.id = e.profile_id) FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}
 	defer rows.Close()
 	var refs []equipmentRef
 	for rows.Next() {
-		var ref equipmentRef
-		extras := make([]string, len(extraSourceGroups))
-		dest := []any{&ref.ID, &ref.Name, &ref.Source}
-		for i := range extras {
-			dest = append(dest, &extras[i])
-		}
+		var id, name, sources, profileID string
+		var kind sql.NullString
 		var partOf sql.NullString
-		dest = append(dest, &ref.ProfileID, &partOf)
-		if err := rows.Scan(dest...); err != nil {
+		if err := rows.Scan(&id, &name, &sources, &profileID, &partOf, &kind); err != nil {
 			return nil, fmt.Errorf("list equipment refs: %w", err)
 		}
-		ref.Name = strings.TrimSpace(ref.Name)
-		ref.PartOf = strings.TrimSpace(partOf.String)
-		ref.Source = strings.TrimSpace(ref.Source)
-		if group, _, ok := parseSource(ref.Source); ok {
-			ref.Group = group
-		} else {
-			ref.Source = ""
-		}
-		for i, g := range extraSourceGroups {
-			if source := strings.TrimSpace(extras[i]); source != "" {
-				if ref.Extras == nil {
-					ref.Extras = map[string]string{}
-				}
-				ref.Extras[string(g)] = source
-			}
-		}
-		refs = append(refs, ref)
+		refs = append(refs, newEquipmentRef(id, name, profileID, partOf.String, kind.String, sourcesFromList(sources)))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
@@ -409,10 +413,11 @@ func (ix equipmentIndex) itemReading(item equipmentRef, suffix string) (dashboar
 // resolveTank gives the level and capacity readings of the tank item tankID.
 func (ix equipmentIndex) resolveTank(tankID string) (level, capacity string, ok bool) {
 	item, found := ix.items[tankID]
-	if !found || item.Source == "" || item.Group != sourceTank {
+	source := item.sourceIn(string(sourceTank))
+	if !found || source == "" {
 		return "", "", false
 	}
-	return item.Source + ".currentLevel", item.Source + ".capacity", true
+	return source + ".currentLevel", source + ".capacity", true
 }
 
 // resolveLamp gives the path a lamp reads: its own, or its item's source plus

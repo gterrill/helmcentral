@@ -148,14 +148,33 @@ func heaterNoSwitchRefusal(name string) string {
 	return name + " has no switch of its own. A heater on a shared circuit can't be controlled: give it a switch of its own."
 }
 
-// firstSourceItem is the first row of items for id, whatever its group.
-func firstSourceItem(items []sourceItem, id string) (sourceItem, bool) {
-	for _, it := range items {
-		if it.ID == id {
-			return it, true
+// heaterGeneratorRefusal is why a generator item can't be the hot water heater:
+// the GX generator service owns the relay that starts the generator, so
+// Helmcentral never writes it (ADR 0314).
+func heaterGeneratorRefusal(name string) string {
+	return name + " is a generator. The GX generator service drives its start relay, so Helmcentral never switches it. The heater needs a switch of its own."
+}
+
+// isGeneratorItem is the one test for a generator item, whose start relay the GX
+// drives: it holds a generator source, or its profile kind is generator. The
+// heater role, the wiring, the write guard and the setup form all ask it.
+func isGeneratorItem(kind string, holdsGeneratorSource bool) bool {
+	return holdsGeneratorSource || kind == profileKindGenerator
+}
+
+// holdsGenerator applies isGeneratorItem to the item id in holdings.
+func holdsGenerator(holdings itemHoldings, id string) bool {
+	for group, it := range holdings[id] {
+		if isGeneratorItem(it.Kind, group == sourceGenerator) {
+			return true
 		}
 	}
-	return sourceItem{}, false
+	return false
+}
+
+// isGenerator applies isGeneratorItem to a ref.
+func (r equipmentRef) isGenerator() bool {
+	return isGeneratorItem(r.Kind, r.sourceIn(string(sourceGenerator)) != "")
 }
 
 // roleGroup is the kind of item each role accepts.
@@ -215,9 +234,10 @@ func normalizeVesselRoles(r vesselRoles) vesselRoles {
 // the operator saving an unrelated setting. Only a role being changed has to
 // name a fitting item.
 func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles) *settingsValidationError {
-	// An item that holds an AC meter or a temperature sensor beside its own
-	// source is listed again for each; a role names the item by its own source.
-	byID := ownSourceItemsByID(items)
+	// An item may hold several sources, so each role asks for the item's source
+	// in the group of its own spec: the inverter role finds a MultiPlus through
+	// its inverter and the shore charger role through its charger.
+	holdings := holdingsByID(items)
 	for _, spec := range roleSpecs {
 		id := *spec.get(&r)
 		if id == "" {
@@ -232,24 +252,23 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 			}
 			continue
 		}
-		it, ok := byID[id]
+		it, ok := holdings.in(id, spec.group)
 		if spec.field == "hot_water_heater" {
 			// An item that holds sources but no switch (a battery, or only a
 			// sensor) gets the same answer, because the fix is the same.
 			if !ok {
-				it, ok = firstSourceItem(items, id)
-				if ok {
-					return &settingsValidationError{Field: "roles." + spec.field, Message: heaterNoSwitchRefusal(it.Name)}
+				if first, held := holdings.first(id); held {
+					return &settingsValidationError{Field: "roles." + spec.field, Message: heaterNoSwitchRefusal(first.Name)}
 				}
-			} else if it.Group != sourceSwitch {
-				return &settingsValidationError{Field: "roles." + spec.field, Message: heaterNoSwitchRefusal(it.Name)}
+			} else if holdsGenerator(holdings, id) {
+				return &settingsValidationError{Field: "roles." + spec.field, Message: heaterGeneratorRefusal(it.Name)}
 			}
 		}
 		if !ok {
+			if first, held := holdings.first(id); held {
+				return &settingsValidationError{Field: "roles." + spec.field, Message: fmt.Sprintf("%s must be a %s item, and %q is assigned to %s", spec.label, spec.group, first.Name, first.Source)}
+			}
 			return &settingsValidationError{Field: "roles." + spec.field, Message: spec.label + " must be an equipment item that is assigned a SignalK source"}
-		}
-		if it.Group != spec.group {
-			return &settingsValidationError{Field: "roles." + spec.field, Message: fmt.Sprintf("%s must be a %s item, and %q is assigned to %s", spec.label, spec.group, it.Name, it.Source)}
 		}
 		if spec.field == "hot_water_heater" && it.Kind == profileKindCircuit {
 			return &settingsValidationError{Field: "roles." + spec.field, Message: heaterCircuitRefusal(it.Name)}
@@ -265,7 +284,10 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 		if current != nil && slices.Contains(current.SolarItemsToWatch, id) {
 			continue
 		}
-		it, ok := byID[id]
+		it, ok := holdings.first(id)
+		if solar, held := holdings.in(id, sourceSolar); held {
+			it, ok = solar, true
+		}
 		if !ok {
 			return &settingsValidationError{Field: "roles.solar_items_to_watch", Message: fmt.Sprintf("%q must be a solar charger item, and no equipment item with a SignalK source has that id", id)}
 		}

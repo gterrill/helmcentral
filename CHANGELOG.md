@@ -51,6 +51,20 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **An item can hold one source of each kind, so a MultiPlus is one item with
+  its charger and its inverter.** Open the item in Inventory and use **Add a
+  source** under **SignalK sources**. It offers every kind the item doesn't hold
+  yet, and each source has its own row. Choose the same MultiPlus item for both
+  **Shore charger** and **Inverter** under Roles. An item reads the source of
+  its own kind: a MultiPlus set to the Inverter kind reads its inverter, and you
+  can choose the charger on a tile or alarm. An item of kind Other that holds
+  two kinds reads them in the order the Add a source list gives. Your two existing items keep working as they are. To join
+  them, add the charger source to the inverter item and delete the empty item.
+- **A generator can hold the relay the GX starts it with.** On the generator
+  item, **Add a source** offers **Switch**. Helmcentral reads that relay and never
+  switches it, because the GX generator service owns it, and the hot water
+  heater can't use it. A start from the panel or the generator's own button shows
+  through the AC meter, as before.
 - **A gauge or lamp on an item can show any of its sources.** In the **Reading**
   list of a gauge group, an engine cluster slot or a lamp strip, each other
   source the item holds has its own heading, such as the generator's **AC
