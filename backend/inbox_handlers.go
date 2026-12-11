@@ -1129,23 +1129,24 @@ type inboxPhotoRequest struct {
 	ID string `json:"id"`
 }
 
-// inboxPhotoRefusal is the refusal for an item that cannot go on where ("equipment"
-// or "a job"), or nil when it can: JPEG and PNG, as the photo endpoints take.
-// The Inbox never holds HEIC (inboxUploadMIME), so GIF and WebP are the photos
-// this refuses.
-func inboxPhotoRefusal(it inboxItem, where string) error {
-	if isPhotoMIME(it.MIME) {
+// inboxFileRefusal is the refusal for an item that cannot go on where
+// ("equipment", "a job" or "a log entry"), or nil when ok takes its type.
+// accepts says what the destination takes, in the words of the refusal. The
+// Inbox never holds HEIC (inboxUploadMIME), so GIF and WebP are the images this
+// refuses; a PDF is refused only where ok does not take it.
+func inboxFileRefusal(it inboxItem, ok func(mime string) bool, accepts, where string) error {
+	if ok(it.MIME) {
 		return nil
 	}
 	switch it.MIME {
 	case "application/pdf":
 		return refusedf("only photos can go on %s; this is a PDF", where)
 	case "image/gif":
-		return refusedf("only JPEG or PNG photos can go on %s; this one is a GIF", where)
+		return refusedf("only %s can go on %s; this one is a GIF", accepts, where)
 	case "image/webp":
-		return refusedf("only JPEG or PNG photos can go on %s; this one is a WebP", where)
+		return refusedf("only %s can go on %s; this one is a WebP", accepts, where)
 	}
-	return refusedf("only JPEG or PNG photos can go on %s; this file isn't one", where)
+	return refusedf("only %s can go on %s; this file isn't one", accepts, where)
 }
 
 // photoDestination is where Inbox photos can be filed: an equipment item or an
@@ -1156,7 +1157,11 @@ func inboxPhotoRefusal(it inboxItem, where string) error {
 type photoDestination struct {
 	field string
 	where string
+	// noun is what a filed item is called in messages; empty means "photo".
+	noun string
 	// refuse says why this item cannot go on the destination, or nil when it can.
+	// Nil means the destination takes only JPEG and PNG photos, as the photo
+	// endpoints do.
 	refuse func(it inboxItem) error
 	check  func(id string) error
 	link   func(id, documentID string) error
@@ -1165,12 +1170,28 @@ type photoDestination struct {
 	refusal func(err error) (string, bool)
 }
 
+// itemNoun is what the destination's messages call a filed item: a photo, unless
+// the destination also takes PDFs.
+func (d photoDestination) itemNoun() string {
+	if d.noun != "" {
+		return d.noun
+	}
+	return "photo"
+}
+
+// refuseItem says why this item cannot go on the destination, or nil when it can.
+func (d photoDestination) refuseItem(it inboxItem) error {
+	if d.refuse != nil {
+		return d.refuse(it)
+	}
+	return inboxFileRefusal(it, isPhotoMIME, "JPEG or PNG photos", d.where)
+}
+
 // equipmentDestination is the destination for photos on an equipment item.
 func equipmentDestination(docs *documentStore) photoDestination {
 	return photoDestination{
-		field:  "equipment_id",
-		where:  "equipment",
-		refuse: func(it inboxItem) error { return inboxPhotoRefusal(it, "equipment") },
+		field: "equipment_id",
+		where: "equipment",
 		check: func(id string) error {
 			ok, err := docs.EquipmentExists(id)
 			if err != nil {
@@ -1198,9 +1219,8 @@ func equipmentRefusal(err error) (string, bool) {
 // openJobDestination is the destination for photos on a job still open.
 func openJobDestination(docs *documentStore) photoDestination {
 	return photoDestination{
-		field:  "job_id",
-		where:  "a job",
-		refuse: func(it inboxItem) error { return inboxPhotoRefusal(it, "a job") },
+		field: "job_id",
+		where: "a job",
 		check: func(id string) error {
 			status, err := docs.OpenJobStatus(id)
 			if err != nil {
@@ -1226,30 +1246,17 @@ func jobRefusal(err error) (string, bool) {
 	return "", false
 }
 
-// inboxLogEntryRefusal is the refusal for an item that cannot go on a service
-// log entry, or nil when it can: JPEG and PNG photos and PDFs. The Inbox never
-// holds HEIC, so GIF and WebP are what this refuses.
-func inboxLogEntryRefusal(it inboxItem) error {
-	if isPhotoMIME(it.MIME) || it.MIME == "application/pdf" {
-		return nil
-	}
-	switch it.MIME {
-	case "image/gif":
-		return refusedf("only JPEG or PNG photos or a PDF can go on a log entry; this one is a GIF")
-	case "image/webp":
-		return refusedf("only JPEG or PNG photos or a PDF can go on a log entry; this one is a WebP")
-	}
-	return refusedf("only JPEG or PNG photos or a PDF can go on a log entry; this file isn't one")
-}
-
 // logEntryDestination is the destination for photos and PDFs on a service log
 // entry. A PDF is linked as an entry's photo is; the entry's strip tells them
 // apart by type.
 func logEntryDestination(docs *documentStore) photoDestination {
 	return photoDestination{
-		field:  "log_entry_id",
-		where:  "a log entry",
-		refuse: inboxLogEntryRefusal,
+		field: "log_entry_id",
+		where: "a log entry",
+		noun:  "file",
+		refuse: func(it inboxItem) error {
+			return inboxFileRefusal(it, isLogAttachmentMIME, logAttachmentsAccepted, "a log entry")
+		},
 		check: func(id string) error {
 			_, err := docs.GetMaintenanceLogEntry(id)
 			return err
@@ -1278,7 +1285,7 @@ func clearIfAlreadyOnTarget(store *inboxStore, it inboxItem, targetID string, de
 	if err != nil || documentID == "" {
 		return inboxResult{}, false, err
 	}
-	if err := finishFiled(store, it, "the photo is already on "+dest.where+", but the item could not be cleared from the Inbox; delete it there"); err != nil {
+	if err := finishFiled(store, it, "the "+dest.itemNoun()+" is already on "+dest.where+", but the item could not be cleared from the Inbox; delete it there"); err != nil {
 		return inboxResult{}, false, err
 	}
 	// Cleared, which is what the operator asked for.
@@ -1291,7 +1298,7 @@ func clearIfAlreadyOnTarget(store *inboxStore, it inboxItem, targetID string, de
 // no new document behind (see inboxLibrary.copy).
 func fileInboxItemAsPhoto(store *inboxStore, lib *inboxLibrary, id, targetID string, dest photoDestination) (inboxResult, error) {
 	return withClaimedInboxItem(store, id, func(it inboxItem) (inboxResult, error) {
-		if err := dest.refuse(it); err != nil {
+		if err := dest.refuseItem(it); err != nil {
 			return inboxResult{}, err
 		}
 		if res, done, err := clearIfAlreadyOnTarget(store, it, targetID, dest); done || err != nil {
@@ -1304,7 +1311,7 @@ func fileInboxItemAsPhoto(store *inboxStore, lib *inboxLibrary, id, targetID str
 			}
 			return inboxResult{}, err
 		}
-		if err := finishFiled(store, it, "the photo was added, but the item could not be cleared from the Inbox; delete it there"); err != nil {
+		if err := finishFiled(store, it, "the "+dest.itemNoun()+" was added, but the item could not be cleared from the Inbox; delete it there"); err != nil {
 			return inboxResult{}, err
 		}
 		return inboxResult{ID: it.ID, OK: true, DocumentID: doc.ID}, nil
@@ -1362,7 +1369,7 @@ func fileInboxPhotosHandler[B any](newDestination func(*documentStore) photoDest
 					return func(req inboxPhotoRequest) (inboxResult, error) {
 						return withClaimedInboxItem(store, req.ID, func(it inboxItem) (inboxResult, error) {
 							// Only a file it takes can be on it; the same bytes as one it refuses are a plain document.
-							if dest.refuse(it) == nil {
+							if dest.refuseItem(it) == nil {
 								if res, done, err := clearIfAlreadyOnTarget(store, it, targetID, dest); done || err != nil {
 									return res, err
 								}

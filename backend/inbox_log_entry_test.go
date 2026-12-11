@@ -161,12 +161,12 @@ func TestInboxLogEntryRefusalWording(t *testing.T) {
 		"image/webp": "only JPEG or PNG photos or a PDF can go on a log entry; this one is a WebP",
 		"image/tiff": "only JPEG or PNG photos or a PDF can go on a log entry; this file isn't one",
 	} {
-		if err := dest.refuse(inboxItem{MIME: mime}); err == nil || err.Error() != want {
+		if err := dest.refuseItem(inboxItem{MIME: mime}); err == nil || err.Error() != want {
 			t.Errorf("%s: %v, want %q", mime, err, want)
 		}
 	}
 	for _, mime := range []string{"image/jpeg", "image/png", "application/pdf"} {
-		if err := dest.refuse(inboxItem{MIME: mime}); err != nil {
+		if err := dest.refuseItem(inboxItem{MIME: mime}); err != nil {
 			t.Errorf("%s: %v", mime, err)
 		}
 	}
@@ -235,6 +235,33 @@ func TestInboxRefilingALinkedPDFToALogEntryClearsItWithoutASecondLink(t *testing
 	}
 	if _, err := w.inbox.Get(id); err == nil {
 		t.Error("the item should be gone from the Inbox")
+	}
+}
+
+// A PDF on a log entry is a file, not a photo, in the words for a clearing
+// failure; equipment and jobs keep saying photo.
+func TestInboxLogEntryClearFailureCallsAPDFAFileAndOthersAPhoto(t *testing.T) {
+	w := newInboxWorld(t)
+	_, entry := mustLogEntryOn(t, w)
+	id := uploadInvoicePDF(t, "wording")
+
+	prev := inboxRemoveItem
+	inboxRemoveItem = func(*inboxStore, inboxItem) error { return os.ErrPermission }
+	defer func() { inboxRemoveItem = prev }()
+	_, results := fileToLogEntry(t, entry.ID, id)
+	if msg, _ := results[0]["error"].(string); !strings.HasPrefix(msg, "the file was added, but the item could not be cleared") {
+		t.Errorf("first filing: %q", msg)
+	}
+	_, results = fileToLogEntry(t, entry.ID, id)
+	if msg, _ := results[0]["error"].(string); !strings.HasPrefix(msg, "the file is already on a log entry, but") {
+		t.Errorf("second filing: %q", msg)
+	}
+
+	if got := equipmentDestination(nil).itemNoun(); got != "photo" {
+		t.Errorf("equipment noun %q", got)
+	}
+	if got := openJobDestination(nil).itemNoun(); got != "photo" {
+		t.Errorf("job noun %q", got)
 	}
 }
 
@@ -316,6 +343,25 @@ func TestLogEntryListsPDFsApartFromPhotos(t *testing.T) {
 	raw, _ = json.Marshal(empty)
 	if !strings.Contains(string(raw), `"pdfs":[]`) {
 		t.Errorf("an entry with none should say []: %s", raw)
+	}
+}
+
+func TestLogEntryReadFailsOnALinkedFileThatIsNeitherPhotoNorPDF(t *testing.T) {
+	w := newInboxWorld(t)
+	_, entry := mustLogEntryOn(t, w)
+	doc, err := w.docs.Insert(document{SHA256: "sha-odd", Filename: "notes.txt", MIME: "text/plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.docs.db.Exec(`INSERT INTO maintenance_log_photos (log_entry_id, document_id, sort_index, created_at) VALUES (?, ?, 0, 0)`, entry.ID, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.docs.GetMaintenanceLogEntry(entry.ID)
+	if err == nil || !strings.Contains(err.Error(), entry.ID) || !strings.Contains(err.Error(), "text/plain") {
+		t.Fatalf("want an error naming the entry and the MIME, got %v", err)
+	}
+	if _, err := w.docs.ListMaintenanceLogEntries(maintenanceLogFilter{}); err == nil {
+		t.Error("the list should fail too, not drop the file")
 	}
 }
 

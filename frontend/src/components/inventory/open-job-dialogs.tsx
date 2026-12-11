@@ -194,7 +194,6 @@ export function OpenJobDialog({ open, job, presetEquipmentId, onClose }: OpenJob
               <PhotoStripEditor
                 photos={saved.photo_ids.map((id) => ({ id, previewUrl: photoUrl(id), isCover: false }))}
                 onFilesPicked={(files) => { void handleFilesPicked(files) }}
-                onMakeCover={() => {}}
                 onRemove={(id, del) => { void handleRemovePhoto(id, del) }}
               />
             </Field>

@@ -363,8 +363,12 @@ Under the form it says what will go on the entry, such as "Invoice: yard-invoice
   other files too, those stay in the Inbox, marked, and Helmcentral tells you how
   many.
 - If adding fails: The entry is already saved, so Helmcentral says why the files
-  weren't added and shows **Try again**. The files that didn't go stay in the
-  Inbox with the reason beside them.
+  weren't added. Tap **Save** again to add the rest. It doesn't make a second
+  entry. The files that didn't go stay in the Inbox with the reason beside them.
+  If you tap **Cancel** instead, the entry stays saved. Tap **Log a service** and
+  pick the same item again, and the form opens as **Edit log entry** with what you
+  saved, and **Save** adds the files that are left. Pick a different item and you
+  start a new entry.
 - Where the invoice ends up: It shows on the entry in the item's Maintenance block.
   It's also kept in Documents, with no folder. If you need it on a later entry, pick
   the same file again on that entry. Helmcentral recognises it and uses the copy

@@ -146,10 +146,10 @@ func TestInboxFileToEquipmentUnknownTargetKeepsTheItem(t *testing.T) {
 }
 
 func TestInboxPhotoRefusalWording(t *testing.T) {
-	if err := inboxPhotoRefusal(inboxItem{MIME: "image/png"}, "equipment"); err != nil {
+	if err := equipmentDestination(nil).refuseItem(inboxItem{MIME: "image/png"}); err != nil {
 		t.Errorf("png: %v", err)
 	}
-	if err := inboxPhotoRefusal(inboxItem{MIME: "application/pdf"}, "a job"); err == nil || err.Error() != "only photos can go on a job; this is a PDF" {
+	if err := openJobDestination(nil).refuseItem(inboxItem{MIME: "application/pdf"}); err == nil || err.Error() != "only photos can go on a job; this is a PDF" {
 		t.Errorf("pdf: %v", err)
 	}
 }
@@ -453,7 +453,7 @@ func TestInboxPhotoRefusalNamesGIFAndWebP(t *testing.T) {
 		"image/webp": "only JPEG or PNG photos can go on equipment; this one is a WebP",
 		"image/tiff": "only JPEG or PNG photos can go on equipment; this file isn't one",
 	} {
-		err := inboxPhotoRefusal(inboxItem{MIME: mime}, "equipment")
+		err := equipmentDestination(nil).refuseItem(inboxItem{MIME: mime})
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: %v, want %q", mime, err, want)
 		}

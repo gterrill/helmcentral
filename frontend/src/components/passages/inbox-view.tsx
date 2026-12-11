@@ -1,5 +1,5 @@
 import { AlertTriangle, Compass, Copy, FileText, FolderInput, ImagePlus, ListChecks, Receipt, Route, Trash2, Wrench } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState, type ComponentProps } from 'react'
 import { toast } from 'sonner'
 
 import { FolderPickerDialog } from '@/components/documents/folder-picker-dialog'
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { useDocumentFolderTree } from '@/hooks/use-document-folder-tree'
 import { useInbox } from '@/hooks/use-inbox'
 import { useLocalStorageId } from '@/hooks/use-local-storage-id'
-import { createMaintenanceLogEntry, updateMaintenanceLogEntry } from '@/hooks/use-maintenance'
+import { createMaintenanceLogEntry, updateMaintenanceLogEntry, type MaintenanceLogEntry } from '@/hooks/use-maintenance'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { errorMessage } from '@/lib/errors'
 import { filingOutcome, inboxApi, inboxPreviewUrl, isLogAttachmentItem, isPhotoItem, plural, type InboxFilingResult, type InboxItem } from '@/lib/inbox-api'
@@ -105,12 +105,16 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   const inbox = useInbox()
   const timeZone = useVesselStateSelector(selectTimeZone)
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
-  const [dialog, setDialog] = useState<'passage' | 'documents' | 'equipment' | 'job' | 'bin' | 'log-pick' | 'log-form' | null>(null)
+  const [dialog, setDialog] = useState<'passage' | 'documents' | 'equipment' | 'job' | 'bin' | 'log-pick' | null>(null)
   const [busy, setBusy] = useState(false)
-  // The item a service is being logged on, and the marked files that go on its
-  // entry: those still to add, and those that cannot go on an entry and stay.
-  const [logTarget, setLogTarget] = useState<{ id: string; name: string; label: string } | null>(null)
-  const logFiles = useRef<{ pending: InboxItem[]; staying: string[] }>({ pending: [], staying: [] })
+  // The item a service is being logged on (the Add log entry form is open while
+  // this is set) and the files still to go on its entry.
+  // entry is set when the form reopens on an entry an earlier Save made.
+  const [logTarget, setLogTarget] = useState<{ id: string; name: string; files: InboxItem[]; entry?: MaintenanceLogEntry } | null>(null)
+  // The entry a Save made whose files did not all go on, with its equipment item.
+  // It outlives the form, so Cancel and picking the same item again edits it
+  // rather than making a second; a different item or a full filing clears it.
+  const [unfiled, setUnfiled] = useState<{ entry: MaintenanceLogEntry; equipmentId: string } | null>(null)
   // Why an item stayed after the last filing, by item id, shown beside its
   // picture until the next action.
   const [reasons, setReasons] = useState<Readonly<Record<string, string>>>({})
@@ -170,39 +174,65 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   const cannotLogService =
     selected.length === 0 ? 'Mark an invoice first' : invoices.length === 0 ? ONLY_ON_LOG_ENTRY : null
 
-  const pickLogTarget = (id: string, name: string) => {
-    logFiles.current = { pending: invoices, staying: selected.filter((i) => !isLogAttachmentItem(i)).map((i) => i.id) }
-    setLogTarget({ id, name, label: invoices.length === 1 ? `Invoice: ${invoices[0].filename}` : plural(invoices.length, 'file') })
-    setReasons({})
-    setDialog('log-form')
-  }
-
-  // Puts the files on the entry that was just saved. What stays (refused or not
-  // sent) stays marked with its reason; a failure throws, so the form says why
-  // and offers Try again for just those.
-  const attachToEntry = async (entryId: string) => {
-    const { pending, staying } = logFiles.current
-    const { results, error } = await filingOutcome(inboxApi.fileToLogEntry(entryId, pending.map((i) => ({ id: i.id }))))
+  // What a filing left behind, by item id and why, shown beside each picture and
+  // kept marked: refused items (`staying`), those a failed request never answered,
+  // and those the box refused. Returns what the caller needs for its toasts.
+  const settle = (
+    { results, error }: { results: InboxFilingResult[]; error: string | null },
+    sent: readonly InboxItem[],
+    failedReason: string,
+    staying: { items: readonly InboxItem[]; reason: string } = { items: [], reason: '' },
+  ) => {
     const failed = results.filter((r) => !r.ok)
     const answered = new Set(results.map((r) => r.id))
-    const unsent = error === null ? [] : pending.filter((p) => !answered.has(p.id))
-    const added = results.length - failed.length
-    const targetName = logTarget?.name ?? 'the item'
-    if (added > 0 && logTarget) lastUsed.equipment[1](logTarget.id)
-    const stuck = new Set([...failed.map((f) => f.id), ...unsent.map((u) => u.id)])
-    logFiles.current = { pending: pending.filter((p) => stuck.has(p.id)), staying }
-    setReasons({
-      ...Object.fromEntries(staying.map((id) => [id, ONLY_ON_LOG_ENTRY])),
-      ...Object.fromEntries(unsent.map((u) => [u.id, error ?? ''])),
-      ...Object.fromEntries(failed.map((f) => [f.id, f.error ?? 'It was not added'])),
-    })
-    setMarked(new Set([...stuck, ...staying]))
-    if (stuck.size > 0) throw new Error(error ?? failed[0]?.error ?? 'It was not added')
-    toast.success(`Added ${plural(added, 'file')} to the service log for ${targetName}`)
+    const unsent = error === null ? [] : sent.filter((i) => !answered.has(i.id))
+    const why = new Map<string, string>()
+    for (const i of staying.items) why.set(i.id, staying.reason)
+    for (const i of unsent) why.set(i.id, error ?? '')
+    for (const f of failed) why.set(f.id, f.error ?? failedReason)
+    setReasons(Object.fromEntries(why))
+    setMarked(new Set(why.keys()))
+    return { failed, added: results.length - failed.length, stuck: new Set([...failed.map((f) => f.id), ...unsent.map((i) => i.id)]) }
+  }
+
+  const pickLogTarget = (id: string, name: string) => {
+    const entry = unfiled?.equipmentId === id ? unfiled.entry : undefined
+    if (!entry) setUnfiled(null)
+    setReasons({})
+    setDialog(null)
+    setLogTarget({ id, name, files: invoices, entry })
+  }
+
+  const logLabel = logTarget === null ? ''
+    : logTarget.files.length === 1 ? `${logTarget.files[0].mime === 'application/pdf' ? 'Invoice' : 'Photo'}: ${logTarget.files[0].filename}`
+    : plural(logTarget.files.length, 'file')
+  const logNote = unfiled !== null && unfiled.equipmentId === logTarget?.id
+    ? `The entry is saved. ${logLabel} not added yet: Save tries again.`
+    : `${logLabel}, added when you save`
+
+  // Saves the entry, or on a retry updates the one already saved, then files what
+  // still waits. What stays (refused or not sent) stays marked with its reason. A
+  // filing failure throws, so the form shows why and Save tries again for just those.
+  const saveLogEntry: ComponentProps<typeof MaintenanceLogEntryDialog>['onSave'] = async (input, existingId) => {
+    if (!logTarget) throw new Error('No equipment item is chosen')
+    const savedId = existingId ?? (unfiled?.equipmentId === logTarget.id ? unfiled.entry.id : null)
+    const entry = savedId ? await updateMaintenanceLogEntry(savedId, input) : await createMaintenanceLogEntry(input)
+    setUnfiled({ entry, equipmentId: logTarget.id })
+    const outcome = await filingOutcome(inboxApi.fileToLogEntry(entry.id, logTarget.files.map((i) => ({ id: i.id }))))
+    const staying = selected.filter((i) => !isLogAttachmentItem(i))
+    const { failed, added, stuck } = settle(outcome, logTarget.files, 'It was not added', { items: staying, reason: ONLY_ON_LOG_ENTRY })
+    if (added > 0) lastUsed.equipment[1](logTarget.id)
+    if (stuck.size > 0) {
+      setLogTarget({ ...logTarget, files: logTarget.files.filter((i) => stuck.has(i.id)) })
+      throw new Error(`The entry was saved, but ${logLabel} couldn't be added: ${outcome.error ?? failed[0]?.error ?? 'It was not added'}`)
+    }
+    toast.success(`Added ${plural(added, 'file')} to the service log for ${logTarget.name}`)
     if (staying.length > 0) {
       toast.message(`${plural(staying.length, 'file')} stayed in the Inbox`, { description: `${ONLY_ON_LOG_ENTRY}. Send the rest to Documents.` })
     }
-    setDialog(null)
+    setUnfiled(null)
+    setLogTarget(null)
+    return entry
   }
 
   const bin = async () => {
@@ -230,12 +260,10 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
     setReasons({})
     try {
       // A request that failed part-way still hands back what the earlier ones filed.
-      const { results, error } = await filingOutcome(dest.file(targetId, photos.map((i) => ({ id: i.id }))))
-      const failed = results.filter((r) => !r.ok)
-      const added = results.length - failed.length
-      const answered = new Set(results.map((r) => r.id))
-      const unsent = error === null ? [] : photos.filter((p) => !answered.has(p.id))
+      const outcome = await filingOutcome(dest.file(targetId, photos.map((i) => ({ id: i.id }))))
+      const { results, error } = outcome
       // Only an item that took a photo is worth remembering; a refused one is not.
+      const added = results.filter((r) => r.ok).length
       if (added > 0) {
         lastUsed[dest.kind][1](targetId)
         if (error === null) toast.success(`Added ${plural(added, 'photo')} to ${targetName}`)
@@ -245,18 +273,13 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
         // Nothing was answered: leave the marks as they were, so the operator can try again.
         if (results.length === 0) return
       }
+      const { failed } = settle(outcome, photos, 'It was not added', { items: others, reason: onlyPhotosOn(dest) })
       if (failed.length > 0) {
         toast.error(`${plural(failed.length, 'item')} stayed in the Inbox`, { description: failed[0].error })
       }
       if (others.length > 0) {
         toast.message(`${plural(others.length, 'file')} stayed in the Inbox`, { description: `${onlyPhotosOn(dest)}. Send the rest to Documents.` })
       }
-      setReasons({
-        ...Object.fromEntries(others.map((o) => [o.id, onlyPhotosOn(dest)])),
-        ...Object.fromEntries(unsent.map((u) => [u.id, error ?? ''])),
-        ...Object.fromEntries(failed.map((f) => [f.id, f.error ?? 'It was not added'])),
-      })
-      setMarked(new Set([...failed.map((f) => f.id), ...unsent.map((u) => u.id), ...others.map((o) => o.id)]))
     } finally {
       setBusy(false)
     }
@@ -268,11 +291,9 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
     setBusy(true)
     setReasons({})
     try {
-      const { results, error } = await filingOutcome(inboxApi.fileToDocuments(folderId, selected.map((i) => ({ id: i.id }))))
-      const failed = results.filter((r) => !r.ok)
-      const sent = results.length - failed.length
-      const answered = new Set(results.map((r) => r.id))
-      const unsent = error === null ? [] : selected.filter((i) => !answered.has(i.id))
+      const outcome = await filingOutcome(inboxApi.fileToDocuments(folderId, selected.map((i) => ({ id: i.id }))))
+      const { results, error } = outcome
+      const sent = results.filter((r) => r.ok).length
       if (sent > 0) {
         setLastFolder(folderId)
         if (error === null) toast.success(`Sent ${plural(sent, 'item')} to Documents`)
@@ -281,14 +302,10 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
         toast.error(sent > 0 ? `Sent ${plural(sent, 'item')} to Documents; the rest could not be sent` : 'Could not send to Documents', { description: error })
         if (results.length === 0) return
       }
+      const { failed } = settle(outcome, selected, 'It was not sent')
       if (failed.length > 0) {
         toast.error(`${plural(failed.length, 'item')} stayed in the Inbox`, { description: failed[0].error })
       }
-      setReasons({
-        ...Object.fromEntries(unsent.map((u) => [u.id, error ?? ''])),
-        ...Object.fromEntries(failed.map((f) => [f.id, f.error ?? 'It was not sent'])),
-      })
-      setMarked(new Set([...failed.map((f) => f.id), ...unsent.map((u) => u.id)]))
     } finally {
       setBusy(false)
     }
@@ -360,7 +377,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
         <EmptyState
           icon={<ImagePlus className="h-8 w-8 text-muted-foreground" aria-hidden="true" />}
           title="Nothing waiting"
-          description="Photos and PDFs you share from a phone wait here until you put them on a passage, equipment item or job, send them to Documents or delete them."
+          description="Photos and PDFs you share from a phone wait here until you put them on a passage, equipment item, job or service log entry, send them to Documents or delete them."
           action={canWrite ? <Button type="button" variant="outline" onClick={onOpenUpload}>Share photos</Button> : undefined}
         />
       )}
@@ -485,26 +502,22 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
       {dialog === 'log-pick' && (
         <InboxTargetDialog
           kind="equipment"
-          count={invoices.length}
           lastId={lastUsed.equipment[0]}
-          title="Log a service on equipment"
-          confirmLabel="Choose"
+          mode="choose"
           onClose={() => setDialog(null)}
           onPick={pickLogTarget}
         />
       )}
-      {dialog === 'log-form' && logTarget && (
+      {logTarget && (
         <MaintenanceLogEntryDialog
-          entry={undefined}
+          entry={logTarget.entry}
           equipmentId={logTarget.id}
           open
           defaultKind="maintenance"
-          onCancel={() => setDialog(null)}
-          onSave={(input, existingId) => (existingId ? updateMaintenanceLogEntry(existingId, input) : createMaintenanceLogEntry(input))}
-          attachment={{
-            label: logTarget.label,
-            attach: attachToEntry,
-          }}
+          saveAlways={logTarget.entry !== undefined}
+          note={logNote}
+          onCancel={() => setLogTarget(null)}
+          onSave={saveLogEntry}
         />
       )}
       <ConfirmDelete

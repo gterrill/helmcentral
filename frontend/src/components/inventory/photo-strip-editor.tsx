@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent } from 'react'
+import { useRef, type ChangeEvent, type ReactNode } from 'react'
 import { Camera, FileText, ImagePlus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -30,16 +30,15 @@ export interface PhotoStripFile {
 
 interface PhotoStripEditorProps {
   photos: PhotoStripPhoto[]
-  /** Files shown after the photos. Each can only be removed, never made the cover. */
+  /** Files shown after the photos, such as a log entry's PDFs; passing the
+   * list (even an empty one) also lets Add from library take a PDF. Each can
+   * only be removed, never made the cover. */
   files?: PhotoStripFile[]
-  /** The pickers also take a PDF. */
-  acceptPdf?: boolean
-  /** False hides Make cover, for a strip with no cover (a service log entry's). */
-  showMakeCover?: boolean
   /** Fired for BOTH Take photo and Add from library, already normalised to
    * a plain array regardless of the input's own `multiple`-ness. */
   onFilesPicked: (files: File[]) => void
-  onMakeCover: (id: string) => void
+  /** Absent hides Make cover, for a strip with no cover (a service log entry's). */
+  onMakeCover?: (id: string) => void
   /** 2026-09-25 amendment: `deletePhoto` is the operator's own explicit
    * choice - false is an ordinary unlink, true is "Remove and delete",
    * offered only for a photo named in exclusivePhotoIds (below). */
@@ -53,8 +52,27 @@ interface PhotoStripEditorProps {
   canWrite?: boolean
 }
 
-export function PhotoStripEditor({ photos, files = [], acceptPdf = false, showMakeCover = true, onFilesPicked, onMakeCover, onRemove, exclusivePhotoIds, canWrite = true }: PhotoStripEditorProps) {
-  const accept = acceptPdf ? 'image/*,application/pdf' : 'image/*'
+/** One thumbnail-sized tile with its action row beneath. */
+function StripTile({ children, actions }: { children: ReactNode; actions: ReactNode }) {
+  return (
+    <div className="flex w-20 min-w-0 flex-col items-center gap-1">
+      {children}
+      {actions}
+    </div>
+  )
+}
+
+function RemoveButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="text-muted-foreground hover:text-destructive" onClick={onClick}>
+      Remove
+    </button>
+  )
+}
+
+export function PhotoStripEditor({ photos, files: fileTiles, onFilesPicked, onMakeCover, onRemove, exclusivePhotoIds, canWrite = true }: PhotoStripEditorProps) {
+  const files = fileTiles ?? []
+  const accept = fileTiles ? 'image/*,application/pdf' : 'image/*'
   const exclusiveSet = new Set(exclusivePhotoIds ?? [])
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const libraryInputRef = useRef<HTMLInputElement>(null)
@@ -75,18 +93,11 @@ export function PhotoStripEditor({ photos, files = [], acceptPdf = false, showMa
       {(photos.length > 0 || files.length > 0) && (
         <div className="flex flex-wrap gap-2">
           {photos.map((photo) => (
-            <div key={photo.id} className="flex w-20 min-w-0 flex-col items-center gap-1">
-              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
-                <img src={photo.previewUrl} alt="" className="h-full w-full object-cover" />
-                {photo.isCover && (
-                  <span className="absolute left-1 top-1 rounded-sm bg-background/90 px-1 py-0.5 text-[9px] font-medium uppercase tracking-wider text-primary">
-                    Cover
-                  </span>
-                )}
-              </div>
-              {canWrite && (
+            <StripTile
+              key={photo.id}
+              actions={canWrite && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  {showMakeCover && (
+                  {onMakeCover && (
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-primary disabled:pointer-events-none disabled:opacity-50"
@@ -96,13 +107,7 @@ export function PhotoStripEditor({ photos, files = [], acceptPdf = false, showMa
                       Make cover
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:text-destructive"
-                    onClick={() => onRemove(photo.id, false)}
-                  >
-                    Remove
-                  </button>
+                  <RemoveButton onClick={() => onRemove(photo.id, false)} />
                   {exclusiveSet.has(photo.id) && (
                     <button
                       type="button"
@@ -114,10 +119,22 @@ export function PhotoStripEditor({ photos, files = [], acceptPdf = false, showMa
                   )}
                 </div>
               )}
-            </div>
+            >
+              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
+                <img src={photo.previewUrl} alt="" className="h-full w-full object-cover" />
+                {photo.isCover && (
+                  <span className="absolute left-1 top-1 rounded-sm bg-background/90 px-1 py-0.5 text-[9px] font-medium uppercase tracking-wider text-primary">
+                    Cover
+                  </span>
+                )}
+              </div>
+            </StripTile>
           ))}
           {files.map((file) => (
-            <div key={file.id} className="flex w-20 min-w-0 flex-col items-center gap-1">
+            <StripTile
+              key={file.id}
+              actions={canWrite && <div className="text-xs"><RemoveButton onClick={() => onRemove(file.id, false)} /></div>}
+            >
               <a
                 href={documentViewerHref(file.id)}
                 title={file.name}
@@ -126,12 +143,7 @@ export function PhotoStripEditor({ photos, files = [], acceptPdf = false, showMa
                 <FileText className="h-6 w-6" aria-hidden="true" />
                 <span className="w-full truncate text-center text-[10px]">{file.name}</span>
               </a>
-              {canWrite && (
-                <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => onRemove(file.id, false)}>
-                  Remove
-                </button>
-              )}
-            </div>
+            </StripTile>
           ))}
         </div>
       )}

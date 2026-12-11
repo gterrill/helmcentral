@@ -22,7 +22,10 @@ vi.mock('@/hooks/use-vessel-clock', () => ({ useBoatDayKey: () => '2026-12-12' }
 vi.mock('@/hooks/use-document-folder-tree', () => ({ useDocumentFolderTree: () => ({ folders: [], loading: false }) }))
 vi.mock('@/hooks/use-inventory', async (orig) => ({
   ...(await orig<typeof import('@/hooks/use-inventory')>()),
-  useEquipment: () => ({ items: [{ id: 'e1', name: 'Bilge pump', manufacturer: '', model: '', aliases: [], status: 'deployed', zone_name: '' }], loading: false, error: null, refresh: vi.fn() }),
+  useEquipment: () => ({ items: [
+    { id: 'e1', name: 'Bilge pump', manufacturer: '', model: '', aliases: [], status: 'deployed', zone_name: '' },
+    { id: 'e2', name: 'Anchor winch', manufacturer: '', model: '', aliases: [], status: 'deployed', zone_name: '' },
+  ], loading: false, error: null, refresh: vi.fn() }),
 }))
 const maint = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }))
 vi.mock('@/hooks/use-maintenance', async (orig) => ({
@@ -55,12 +58,12 @@ function entry(over: Partial<MaintenanceLogEntry> = {}): MaintenanceLogEntry {
   }
 }
 
-async function pickEquipment() {
+async function pickEquipment(name: RegExp = /Bilge pump/, title = 'Add log entry') {
   fireEvent.click(logButton())
   expect(screen.getByText('Log a service on equipment')).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('radio', { name: /Bilge pump/ }))
+  fireEvent.click(screen.getByRole('radio', { name }))
   fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
-  expect(await screen.findByText('Add log entry')).toBeInTheDocument()
+  expect(await screen.findByText(title)).toBeInTheDocument()
 }
 
 beforeEach(() => {
@@ -138,7 +141,61 @@ describe('Log a service flow', () => {
     expect(toast.message).toHaveBeenCalledWith('1 file stayed in the Inbox', expect.anything())
   })
 
-  it('keeps the entry and offers Try again when the files could not be added', async () => {
+  it('keeps the entry and files only what is left when Save is pressed again', async () => {
+    env.items = [pdf()]
+    maint.create.mockResolvedValue(entry())
+    maint.update.mockResolvedValue(entry())
+    api.fileToLogEntry.mockResolvedValueOnce([{ id: 'i1', ok: false, error: 'the disk is full' }])
+    api.fileToLogEntry.mockResolvedValueOnce([{ id: 'i1', ok: true, document_id: 'd1' }])
+    view()
+    mark(/invoice_1\.pdf/)
+    await pickEquipment()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("The entry was saved, but Invoice: invoice_1.pdf couldn't be added: the disk is full")
+    expect(screen.getByText('Add log entry')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.fileToLogEntry).toHaveBeenCalledTimes(2))
+    expect(api.fileToLogEntry).toHaveBeenLastCalledWith('log-new', [{ id: 'i1' }])
+    expect(maint.create).toHaveBeenCalledTimes(1)
+    expect(maint.update).toHaveBeenCalledWith('log-new', expect.anything())
+    await waitFor(() => expect(screen.queryByText('Add log entry')).not.toBeInTheDocument())
+  })
+
+  it('labels one photo as a photo, one PDF as an invoice and several as files', async () => {
+    env.items = [item()]
+    view()
+    mark(/IMG_1\.jpg/)
+    await pickEquipment()
+    expect(screen.getByText(/Photo: IMG_1\.jpg, added when you save/)).toBeInTheDocument()
+  })
+
+  it('reopens the saved entry for editing when the same item is picked after a failed attach, and makes no second entry', async () => {
+    env.items = [pdf()]
+    maint.create.mockResolvedValue(entry({ description: 'Replaced the impeller' }))
+    maint.update.mockResolvedValue(entry({ description: 'Replaced the impeller' }))
+    api.fileToLogEntry.mockResolvedValueOnce([{ id: 'i1', ok: false, error: 'the disk is full' }])
+    api.fileToLogEntry.mockResolvedValueOnce([{ id: 'i1', ok: true, document_id: 'd1' }])
+    view()
+    mark(/invoice_1\.pdf/)
+    await pickEquipment()
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Replaced the impeller' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the disk is full')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByText('Add log entry')).not.toBeInTheDocument())
+
+    await pickEquipment(/Bilge pump/, 'Edit log entry')
+    expect(screen.getByLabelText('Description')).toHaveValue('Replaced the impeller')
+    expect(screen.getByText(/The entry is saved\. Invoice: invoice_1\.pdf not added yet: Save tries again/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.fileToLogEntry).toHaveBeenCalledTimes(2))
+    expect(api.fileToLogEntry).toHaveBeenLastCalledWith('log-new', [{ id: 'i1' }])
+    expect(maint.create).toHaveBeenCalledTimes(1)
+    expect(maint.update).toHaveBeenCalledWith('log-new', expect.anything())
+    await waitFor(() => expect(screen.queryByText('Edit log entry')).not.toBeInTheDocument())
+  })
+
+  it('starts a fresh entry when a different item is picked after a failed attach', async () => {
     env.items = [pdf()]
     maint.create.mockResolvedValue(entry())
     api.fileToLogEntry.mockResolvedValueOnce([{ id: 'i1', ok: false, error: 'the disk is full' }])
@@ -147,17 +204,25 @@ describe('Log a service flow', () => {
     mark(/invoice_1\.pdf/)
     await pickEquipment()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('The entry was saved, but Invoice: invoice_1.pdf could not be added: the disk is full')
-    expect(screen.getByText('Add log entry')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(api.fileToLogEntry).toHaveBeenCalledTimes(2))
-    expect(api.fileToLogEntry).toHaveBeenLastCalledWith('log-new', [{ id: 'i1' }])
-    expect(maint.create).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByText('Add log entry')).not.toBeInTheDocument())
+
+    await pickEquipment(/Anchor winch/)
+    expect(screen.queryByText('Edit log entry')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(api.fileToLogEntry).toHaveBeenCalledTimes(2))
+    expect(maint.create).toHaveBeenCalledTimes(2)
+    expect(maint.create.mock.calls[1][0]).toMatchObject({ equipment_id: 'e2' })
   })
 })
 
 describe('MaintenanceLogEntryDialog files', () => {
+  it('heads the strip Photos and files', () => {
+    render(<MaintenanceLogEntryDialog entry={entry()} equipmentId="e1" open onCancel={vi.fn()} onSave={vi.fn()} />)
+    expect(screen.getByText('Photos and files')).toBeInTheDocument()
+  })
+
   it('draws a PDF as a linked tile with no picture and no Make cover', () => {
     const e = entry({ photo_ids: ['p1'], pdfs: [{ id: 'd9', name: 'invoice.pdf' }] })
     const { container } = render(<MaintenanceLogEntryDialog entry={e} equipmentId="e1" open onCancel={vi.fn()} onSave={vi.fn()} />)

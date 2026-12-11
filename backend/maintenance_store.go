@@ -583,10 +583,16 @@ func maintenancePartsForLogEntries(q sqlQueryer, ids []string) (map[string][]mai
 // maintenanceFilesForLogEntries mirrors photoIDsForEquipmentIDs
 // (inventory_store.go) over maintenance_log_photos instead, and also reads the
 // entries' PDFs: photos holds only JPEG and PNG document ids, pdfs the PDFs with
-// their filenames, each in strip order.
+// their filenames, each in strip order. Every id gets both lists, empty when it
+// has none. A linked file that is neither a photo nor a PDF is an error naming
+// the entry and the type: nothing can link one, so it is a data fault to show.
 func maintenanceFilesForLogEntries(q sqlQueryer, ids []string) (photos map[string][]string, pdfs map[string][]maintenanceLogPDF, err error) {
 	photos = map[string][]string{}
 	pdfs = map[string][]maintenanceLogPDF{}
+	for _, id := range ids {
+		photos[id] = []string{}
+		pdfs[id] = []maintenanceLogPDF{}
+	}
 	if len(ids) == 0 {
 		return photos, pdfs, nil
 	}
@@ -614,8 +620,10 @@ func maintenanceFilesForLogEntries(q sqlQueryer, ids []string) (photos map[strin
 		switch {
 		case isPhotoMIME(mime):
 			photos[logEntryID] = append(photos[logEntryID], documentID)
-		case mime == "application/pdf":
+		case isPDFMIME(mime):
 			pdfs[logEntryID] = append(pdfs[logEntryID], maintenanceLogPDF{ID: documentID, Name: filename})
+		default:
+			return nil, nil, fmt.Errorf("files for log entry %s: document %s is %q, neither a photo nor a PDF", logEntryID, documentID, mime)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -646,13 +654,7 @@ func maintenanceLogEntryByID(q sqlQueryer, id string) (maintenanceLogEntry, erro
 		return maintenanceLogEntry{}, err
 	}
 	e.PhotoIDs = photos[id]
-	if e.PhotoIDs == nil {
-		e.PhotoIDs = []string{}
-	}
 	e.PDFs = pdfs[id]
-	if e.PDFs == nil {
-		e.PDFs = []maintenanceLogPDF{}
-	}
 	return e, nil
 }
 
@@ -938,13 +940,7 @@ func (s *documentStore) ListMaintenanceLogEntries(filter maintenanceLogFilter) (
 			e.Parts = []maintenanceLogPart{}
 		}
 		e.PhotoIDs = photos[e.ID]
-		if e.PhotoIDs == nil {
-			e.PhotoIDs = []string{}
-		}
 		e.PDFs = pdfs[e.ID]
-		if e.PDFs == nil {
-			e.PDFs = []maintenanceLogPDF{}
-		}
 		out[i] = e
 	}
 	return out, nil

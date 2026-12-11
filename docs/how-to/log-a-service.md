@@ -62,7 +62,10 @@ entry from there.
    shows the invoice that will go on the entry.
 4. Tap **Save**. The entry is saved and the marked files go onto it and leave the
    Inbox. If the files can't be added, the entry is still saved. Helmcentral says
-   why and shows **Try again**.
+   why, and tapping **Save** again adds the files that are left without making a
+   second entry. If you tap **Cancel** instead, the entry stays saved: pick the
+   same item with **Log a service** again and the form reopens on that entry,
+   ready to add the files that are left.
 
 Tapping **Cancel** before **Save** sends nothing, and the invoice stays in the
 Inbox. To use the same invoice on a second entry later, pick the same file again

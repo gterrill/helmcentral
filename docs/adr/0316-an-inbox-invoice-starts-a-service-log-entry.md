@@ -68,9 +68,18 @@ Documents copy is linked. A picker over Documents is not part of this step.
 ## When it fails
 
 - The entry saves and the filing then fails: the entry stays. The form shows the
-  reason and **Try again**. Files that did not go stay in the Inbox, marked, with
-  the reason beside each. Retrying is safe because an item already on the entry
-  clears without a second link.
+  reason, and Save stays live. Files that did not go stay in the Inbox, marked,
+  with the reason beside each. A second Save updates the entry it already made
+  rather than creating another, then files only what is still waiting. Retrying
+  is safe because an item already on the entry clears without a second link.
+  The retry lives in the Inbox's save wrapper, not in the shared entry form,
+  which knows nothing about the Inbox.
+- The operator cancels after a failed filing: the Inbox keeps the saved entry and
+  its equipment item beyond the form. Picking the same item again opens the form
+  on that entry in edit mode, and its Save updates the entry and files what is
+  still marked. Picking another item, or a filing that completes, forgets it.
+  Without this, Cancel and a second try made a second entry and left the first
+  with no files.
 - The Inbox item is being binned or filed elsewhere: the item is refused as busy,
   as with the other destinations, and stays.
 - The entry is deleted before the files are sent: every item is refused, and

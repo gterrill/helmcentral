@@ -62,6 +62,7 @@ describe('InboxView', () => {
   it('shows an empty Inbox with a way to share', () => {
     view()
     expect(screen.getByText('Nothing waiting')).toBeInTheDocument()
+    expect(screen.getByText(/on a passage, equipment item, job or service log entry, send them to Documents or delete them/)).toBeInTheDocument()
   })
 
   it('groups the contact sheet and says why underway photos cannot be assigned yet', () => {

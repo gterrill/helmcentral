@@ -1330,14 +1330,14 @@ func uploadMaintenanceLogPhotoHandler(c echo.Context) error {
 
 	mimeType := detectDocumentMIME(up.head, up.filename)
 	switch {
-	case isPhotoMIME(mimeType), mimeType == "application/pdf":
+	case isLogAttachmentMIME(mimeType):
 		// accepted: a photo, or a PDF such as an invoice
 	case mimeType == "image/heic":
 		os.Remove(up.tmpPath)
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": documentHEICRejectionMessage})
 	default:
 		os.Remove(up.tmpPath)
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "only JPEG or PNG photos or a PDF are accepted"})
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "only " + logAttachmentsAccepted + " are accepted"})
 	}
 
 	enrich, _, err := documentEnrichFlag("maintenance: upload log photo")

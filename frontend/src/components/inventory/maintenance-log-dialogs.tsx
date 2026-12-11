@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BookOpen, Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -323,6 +323,22 @@ async function uploadPhotoFiles(logEntryId: string, files: File[]): Promise<Main
   return latest
 }
 
+/** A saved entry's photos and PDFs: no cover, and the library picker takes a PDF. */
+function LogEntryFiles({ entry, onFilesPicked, onRemove }: {
+  entry: MaintenanceLogEntry
+  onFilesPicked: (files: File[]) => Promise<void>
+  onRemove: (documentId: string) => Promise<void>
+}) {
+  return (
+    <PhotoStripEditor
+      photos={entry.photo_ids.map((id) => ({ id, previewUrl: `${apiBaseUrl}/api/documents/${encodeURIComponent(id)}/content`, isCover: false }))}
+      files={entry.pdfs}
+      onFilesPicked={(files) => { void onFilesPicked(files) }}
+      onRemove={(id) => { void onRemove(id) }}
+    />
+  )
+}
+
 // ── complete a rule ─────────────────────────────────────────────────────
 
 interface MaintenanceCompleteDialogProps {
@@ -529,15 +545,7 @@ export function MaintenanceCompleteDialog({ rule, equipmentLabel, onCancel, onCo
         ) : (
           <>
             <p className="text-sm text-muted-foreground">Logged. Add photos if you like, then close.</p>
-            <PhotoStripEditor
-              photos={completedEntry.photo_ids.map((id) => ({ id, previewUrl: `${apiBaseUrl}/api/documents/${encodeURIComponent(id)}/content`, isCover: false }))}
-              files={completedEntry.pdfs}
-              acceptPdf
-              showMakeCover={false}
-              onFilesPicked={(files) => { void handleFilesPicked(files) }}
-              onMakeCover={() => {}}
-              onRemove={(id) => { void handleRemovePhoto(id) }}
-            />
+            <LogEntryFiles entry={completedEntry} onFilesPicked={handleFilesPicked} onRemove={handleRemovePhoto} />
             {completedRule?.procedure_note_id && (
               <a
                 href={documentViewerHref(completedRule.procedure_note_id)}
@@ -579,10 +587,10 @@ interface MaintenanceLogEntryDialogProps {
   onDelete?: (id: string) => Promise<void>
   /** The kind a new entry starts as; a repair when not given. */
   defaultKind?: MaintenanceLogKind
-  /** Files the caller will put on the entry once it is saved (an invoice from
-   * the Inbox). `label` says what they are; `attach` runs after the first save
-   * and may throw, which leaves the entry saved and offers Try again. */
-  attachment?: { label: string; attach: (entryId: string) => Promise<void> }
+  /** A line shown above Save, for what the caller will do with the entry. */
+  note?: ReactNode
+  /** Keep Save showing on an unchanged saved entry, for a caller whose Save does more than save the entry. */
+  saveAlways?: boolean
 }
 
 export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
@@ -591,7 +599,7 @@ export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
   improvement: 'Improvement',
 }
 
-export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', attachment }: MaintenanceLogEntryDialogProps) {
+export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', note, saveAlways = false }: MaintenanceLogEntryDialogProps) {
   const [form, setForm] = useState<LogFormState>(() => blankForm())
   const [kind, setKind] = useState<MaintenanceLogKind>(entry?.kind ?? defaultKind)
   const [saving, setSaving] = useState(false)
@@ -606,10 +614,6 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
   // save" separately, so Save stays available (and Done reads as Cancel)
   // for as long as there is something it would actually save.
   const [dirty, setDirty] = useState(false)
-  // Whether the caller's files are on the saved entry, and why not when they are not.
-  const [attached, setAttached] = useState(false)
-  const [attachError, setAttachError] = useState<string | null>(null)
-  const [attaching, setAttaching] = useState(false)
 
   const { items, loading: itemsLoading, error: itemsError } = useEquipment(open ? {} : null)
   useUnsavedWorkReport('maintenance-entry', open && dirty)
@@ -621,8 +625,6 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
       setSavedEntry(entry ?? null)
       setDirty(false)
       setError(null)
-      setAttached(false)
-      setAttachError(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, entry?.id])
@@ -643,22 +645,6 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
     setDirty(true)
   }
 
-  // Puts the caller's files on the entry. The entry stays saved whatever
-  // happens here: a failure is shown with Try again, never undone.
-  const attachTo = async (entryId: string) => {
-    if (!attachment) return
-    setAttaching(true)
-    setAttachError(null)
-    try {
-      await attachment.attach(entryId)
-      setAttached(true)
-    } catch (err) {
-      setAttachError(errorMessage(err))
-    } finally {
-      setAttaching(false)
-    }
-  }
-
   const handleSave = async () => {
     setSaving(true)
     setError(null)
@@ -672,7 +658,6 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
       // The saved date stays put if the boat's day turns while the dialog is open.
       setForm((prev) => ({ ...prev, performedAt }))
       setDirty(false)
-      if (attachment && !attached) await attachTo(result.id)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -806,32 +791,13 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
 
           {savedEntry && (
             <Field>
-              <FieldLabel>Photos</FieldLabel>
-              <PhotoStripEditor
-                photos={savedEntry.photo_ids.map((id) => ({ id, previewUrl: `${apiBaseUrl}/api/documents/${encodeURIComponent(id)}/content`, isCover: false }))}
-                files={savedEntry.pdfs}
-                acceptPdf
-                showMakeCover={false}
-                onFilesPicked={(files) => { void handleFilesPicked(files) }}
-                onMakeCover={() => {}}
-                onRemove={(id) => { void handleRemovePhoto(id) }}
-              />
+              <FieldLabel>Photos and files</FieldLabel>
+              <LogEntryFiles entry={savedEntry} onFilesPicked={handleFilesPicked} onRemove={handleRemovePhoto} />
             </Field>
           )}
         </FieldGroup>
 
-        {attachment && !attached && !attachError && !attaching && !savedEntry && (
-          <p className="text-sm text-muted-foreground">{attachment.label}, added when you save</p>
-        )}
-        {attaching && <p className="text-sm text-muted-foreground" role="status">Adding {attachment?.label}...</p>}
-        {attachError && (
-          <div className="flex flex-col gap-2">
-            <FieldError errors={[{ message: `The entry was saved, but ${attachment?.label ?? 'the files'} could not be added: ${attachError}` }]} />
-            <Button type="button" variant="outline" size="sm" className="self-start" disabled={attaching || !savedEntry} onClick={() => { if (savedEntry) void attachTo(savedEntry.id) }}>
-              Try again
-            </Button>
-          </div>
-        )}
+        {note && <p className="text-sm text-muted-foreground">{note}</p>}
         {error && <FieldError errors={[{ message: error }]} />}
 
         <DialogFooter>
@@ -841,9 +807,9 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
             </Button>
           )}
           <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
-            {savedEntry && !dirty ? 'Done' : 'Cancel'}
+            {savedEntry && !dirty && !saveAlways ? 'Done' : 'Cancel'}
           </Button>
-          {(!savedEntry || dirty) && (
+          {(!savedEntry || dirty || saveAlways) && (
             <Button type="button" disabled={saving || startedTooLate || performedAt === ''} onClick={() => { void handleSave() }}>
               {saving ? 'Saving...' : 'Save'}
             </Button>
