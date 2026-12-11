@@ -262,7 +262,7 @@ export const CurrentConditionsTile = memo(function CurrentConditionsTile({
   const tempMax = tempBand ? Math.ceil(tempBand.high) + 5 : 40
 
   return (
-    <Tile title="Current Conditions" stale={depthStale} staleLabel={formatDataAge(depthLastUpdateAgeS)}>
+    <Tile title="Current Conditions" stale={depthStale} staleLabel={formatDataAge(depthLastUpdateAgeS)} fill>
       <div className="mt-2 grid grid-cols-3 gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Depth</span>
@@ -318,7 +318,9 @@ export const CurrentConditionsTile = memo(function CurrentConditionsTile({
         </div>
       </div>
 
-      <div className="mt-3 min-w-0">
+      {/* mt-auto pins the nowcast to the bottom edge when the tile is taller
+          than its readings; pt-3 keeps the gap when it is not. */}
+      <div data-testid="nowcast" className="mt-auto min-w-0 pt-3">
         {nowcast.showChart && <NowcastStrip bars={nowcast.bars} isHourlySourced={nowcast.isHourlySourced} />}
         <p className={`truncate text-xs text-muted-foreground ${nowcast.showChart ? 'mt-1' : ''}`}>{nowcast.line}</p>
       </div>
