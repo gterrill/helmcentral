@@ -30,7 +30,7 @@ const recentModelStorageKey = 'assistant.recent-models'
 const recentDocumentModelStorageKey = 'assistant.recent-document-models'
 const recentWebSearchModelStorageKey = 'assistant.recent-web-search-models'
 // Keep in step with defaultDocumentModel in backend/assistant_settings.go.
-const defaultDocumentModel = 'google/gemini-2.5-flash'
+const defaultDocumentModel = 'google/gemini-3.1-flash-lite'
 const modelDefaultThinkingValue = '__model_default__'
 const thinkingLabels: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High' }
 const costTierLabels: Record<string, string> = {

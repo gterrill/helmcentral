@@ -20,11 +20,15 @@ import (
 // Retry, "Sort again" and the title deadline for Mate on the Inbox (ADR 0283).
 
 func statusDoer(status int, calls *atomic.Int32) openRouterDoer {
+	return bodyDoer(status, `{"error":{"message":"the provider said no"}}`, calls)
+}
+
+func bodyDoer(status int, body string, calls *atomic.Int32) openRouterDoer {
 	return doerFunc(func(*http.Request) (*http.Response, error) {
 		calls.Add(1)
 		return &http.Response{
 			StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
-			Body: io.NopCloser(strings.NewReader(`{"error":{"message":"the provider said no"}}`)),
+			Body: io.NopCloser(strings.NewReader(body)),
 		}, nil
 	})
 }

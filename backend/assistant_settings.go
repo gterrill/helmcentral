@@ -15,9 +15,9 @@ const defaultAssistantModel = "anthropic/claude-sonnet-4.5"
 // automatically on every uploaded document while Mate is on, so it needs a
 // model that is vision-capable (for the image OCR branch) and cheap enough
 // to run unattended, rather than whichever model the operator picked for
-// interactive chat.
+// interactive chat. The Inbox sorts photos with it too.
 // Keep in step with defaultDocumentModel in frontend/src/components/settings/sections/assistant-section.tsx.
-const defaultDocumentModel = "google/gemini-2.5-flash"
+const defaultDocumentModel = "google/gemini-3.1-flash-lite"
 
 // defaultEmbeddingModel is the OpenRouter model id the document indexer's
 // embedding stage (E1b) uses when settings.yaml carries no embedding_model,

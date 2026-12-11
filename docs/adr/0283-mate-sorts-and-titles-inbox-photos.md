@@ -232,3 +232,42 @@ No cost is recorded for these calls; OpenRouter's own usage shows it.
 - An older `inbox_items` table gains its columns when the store opens, and its old
   pending-items index is replaced by one on the items with no kind.
 - Mate does not choose an equipment item or a job. It only says a photo looks like gear.
+
+## Amendment (2026-12-11): a model OpenRouter cannot run is parked
+
+OpenRouter retired `google/gemini-2.5-flash`, the default document model. Every
+sort then failed with a 404, and the tile read "Mate couldn't sort this yet. Trying
+again at 5.43 PM" every hour without ever naming the cause. The rule above, that
+every failure is treated alike, could not tell a busy provider from a model that
+will never answer. The operator reversed it for this one case.
+
+- **What counts.** An HTTP 404 whose body is OpenRouter's own JSON error envelope:
+  the model is retired, no provider serves it, or none takes images. A 404 with a
+  proxy's page, and every other status, still back off as before.
+- **What happens.** The classifier asks once, with no second in-pass ask. It records
+  "OpenRouter can't run <model>. See Settings → Mate" in `classify_error` and
+  leaves `next_try_ms` at 0. A failure with no try scheduled is parked: the
+  classifier never picks it up, `NextRetryMs` ignores it and the list sends no
+  time for it. No new column holds this state, and no released build wrote that
+  combination.
+- **A late answer.** If the operator saved Settings while the call was out, the
+  404 may say nothing about what is chosen now: a new key or switch can mend it
+  even when the model is the same. Each reading of the settings carries the save
+  count it was taken under. The classifier writes the park, then compares that
+  count with the current one; if a save came between, it un-parks that one item
+  with a conditional update and wakes the classifier. It never writes a back-off
+  there. A save's requeue starts after the count moves, so every order ends with
+  the photo sorted on the new settings: the requeue clears the parked row, or the
+  un-park does. The update touches only a row that is still parked, so it leaves
+  alone one the requeue already cleared, or one since sorted.
+- **How it comes back.** A save of the assistant switch, the document model or the
+  key requeues parked items with the other failures, as does **Sort again**. At
+  every start-up `RequeueWaitingOnSettings` clears parked items only, so each
+  start gives them one more try without disturbing items waiting on a back-off. With Mate off the line stays "Mate couldn't sort this.
+  Mate is off".
+- **Titles.** A title call that hits the same answer reports "OpenRouter can't run
+  <model>, so no title was suggested. Choose another model in Settings → Mate →
+  Document indexing." Nothing is remembered, so the next ask tries again.
+- **Defaults.** The default document model is now `google/gemini-3.1-flash-lite`.
+  A settings file that already names the retired model keeps it, and the operator
+  chooses another.

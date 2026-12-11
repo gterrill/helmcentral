@@ -863,10 +863,15 @@ func openRouterNonSuccessError(resp *http.Response) error {
 	}
 	msg := strings.TrimSpace(string(respBody))
 	var parsed openRouterChatResponse
-	if err := json.Unmarshal(respBody, &parsed); err == nil && parsed.Error != nil && parsed.Error.Message != "" {
+	envelope := json.Unmarshal(respBody, &parsed) == nil && parsed.Error != nil
+	if envelope && parsed.Error.Message != "" {
 		msg = parsed.Error.Message
 	}
-	return &openRouterStatusError{text: fmt.Sprintf("openrouter status %d: %s", resp.StatusCode, firstErrorLine(errors.New(msg)))}
+	return &openRouterStatusError{
+		text:     fmt.Sprintf("openrouter status %d: %s", resp.StatusCode, firstErrorLine(errors.New(msg))),
+		status:   resp.StatusCode,
+		envelope: envelope,
+	}
 }
 
 // openRouterStatusError is OpenRouter answering a request with a non-2xx
@@ -874,10 +879,23 @@ func openRouterNonSuccessError(resp *http.Response) error {
 // a watch review's cost (ADR 0227) counts it as free, and any other failure of a
 // request as possibly charged.
 type openRouterStatusError struct {
-	text string
+	text   string
+	status int
+	// envelope says the body was OpenRouter's own JSON error envelope, not a
+	// proxy's or an edge's page.
+	envelope bool
 }
 
 func (e *openRouterStatusError) Error() string { return e.text }
+
+// openRouterModelUnavailable says OpenRouter answered that it cannot run the
+// model asked for: a 404 in its own JSON error envelope (the model is retired,
+// no provider serves it, or none takes the input sent). Asking again changes
+// nothing until the model, key or switch in Settings does.
+func openRouterModelUnavailable(err error) bool {
+	var se *openRouterStatusError
+	return errors.As(err, &se) && se.status == http.StatusNotFound && se.envelope
+}
 
 // openRouterChatCompletionOnce posts one chat-completion request with
 // stream forced false and decodes a single JSON response body, instead of

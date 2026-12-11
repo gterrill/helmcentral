@@ -75,17 +75,23 @@ type inboxItem struct {
 	// equipment. Empty until Mate has looked, and for good when it is not set up.
 	SuggestedKind string
 	// ClassifyError is the plain line recorded when Mate could not tell; the
-	// cause is in the log. Every failure is tried again by itself (NextTryMs).
+	// cause is in the log. A failure is tried again by itself (NextTryMs) unless
+	// the item is parked.
 	ClassifyError string
 	// ClassifyAttempts counts the failures since Mate last answered.
 	ClassifyAttempts int
 	// NextTryMs is when a failed sort is tried again, Unix ms; 0 for an item
-	// that has not failed.
+	// that has not failed, and for a parked one.
 	NextTryMs int64
 	// SuggestedTitle is the title Mate made for the photo, kept so it is not
 	// paid for twice. Empty until Mate has made one.
 	SuggestedTitle string
 }
+
+// parked says Mate failed on the item and no try is scheduled: OpenRouter cannot
+// run the chosen model, so only a change in Settings, or Sort again, brings it
+// back. It is a recorded failure with NextTryMs at 0; no column holds it.
+func (it inboxItem) parked() bool { return it.ClassifyError != "" && it.NextTryMs == 0 }
 
 type inboxStore struct {
 	db *sql.DB
@@ -514,11 +520,12 @@ func (s *inboxStore) Unclassified() ([]inboxItem, error) {
 
 // UnclassifiedAfter returns one page of inboxClassifyPage items that come after
 // the cursor in arrival order and that Mate should look at at now: no kind yet,
-// and either no recorded failure or one whose retry has come due.
+// and either no recorded failure or one whose retry has come due. A parked item
+// (a failure with no try scheduled) is not returned.
 func (s *inboxStore) UnclassifiedAfter(now time.Time, after inboxCursor) ([]inboxItem, error) {
 	rows, err := s.db.Query(`SELECT `+inboxColumns+` FROM inbox_items
 		WHERE suggested_kind IS NULL
-		  AND (classify_error = '' OR next_try_ms <= ?)
+		  AND (classify_error = '' OR (next_try_ms > 0 AND next_try_ms <= ?))
 		  AND (created_ms > ? OR (created_ms = ? AND id > ?))
 		ORDER BY created_ms, id LIMIT ?`,
 		now.UnixMilli(), after.createdMs, after.createdMs, after.id, inboxClassifyPage)
@@ -568,12 +575,38 @@ func (s *inboxStore) NextRetryMs() (int64, error) {
 // RequeueFailed clears every recorded sorting failure and its back-off, so Mate
 // looks at those items again now, and says how many there were.
 func (s *inboxStore) RequeueFailed() (int, error) {
-	res, err := s.db.Exec(`UPDATE inbox_items SET classify_error = '', classify_attempts = 0, next_try_ms = 0 WHERE suggested_kind IS NULL AND classify_error != ''`)
+	return s.requeue("failed", "")
+}
+
+// requeue clears the recorded failure, attempts and back-off on the unsorted
+// items that have a failure and match extraWhere (empty for all), and says how
+// many there were. what names the set in the error.
+func (s *inboxStore) requeue(what, extraWhere string) (int, error) {
+	res, err := s.db.Exec(`UPDATE inbox_items SET classify_error = '', classify_attempts = 0, next_try_ms = 0 WHERE suggested_kind IS NULL AND classify_error != ''` + extraWhere)
 	if err != nil {
-		return 0, fmt.Errorf("requeue failed inbox items: %w", err)
+		return 0, fmt.Errorf("requeue %s inbox items: %w", what, err)
 	}
 	n, _ := res.RowsAffected()
 	return int(n), nil
+}
+
+// RequeueWaitingOnSettings clears only the parked items (a recorded failure with
+// no try scheduled), so a changed model or default is tried on them, and says
+// how many there were. Items waiting on a back-off are left alone.
+func (s *inboxStore) RequeueWaitingOnSettings() (int, error) {
+	return s.requeue("parked", " AND next_try_ms = 0")
+}
+
+// Unpark clears one item's recorded failure when it is still parked (unsorted,
+// a failure and no try scheduled), and says whether it did. A row that was
+// sorted, cleared or put on a back-off meanwhile is left alone.
+func (s *inboxStore) Unpark(id string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE inbox_items SET classify_error = '', classify_attempts = 0, next_try_ms = 0 WHERE id = ? AND suggested_kind IS NULL AND classify_error != '' AND next_try_ms = 0`, id)
+	if err != nil {
+		return false, fmt.Errorf("unpark inbox item: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // SetSuggestedTitle keeps the title Mate made for an item.

@@ -613,7 +613,7 @@ describe('assistant settings-draft plumbing', () => {
     expect(screen.getByText('Document indexing')).toBeInTheDocument()
     const trigger = screen.getByLabelText('Document indexing model')
     expect(trigger).toHaveAttribute('id', 'assistant-document-model')
-    expect(trigger).toHaveTextContent('Default (google/gemini-2.5-flash)')
+    expect(trigger).toHaveTextContent('Default (google/gemini-3.1-flash-lite)')
     expect(screen.getByText(/pick a cheap model that can read images/)).toBeInTheDocument()
 
     vi.unstubAllGlobals()
@@ -665,7 +665,7 @@ describe('assistant settings-draft plumbing', () => {
     const { latestDraft } = renderSection({ assistantDocumentModel: 'qwen/qwen2.5-vl-72b-instruct' })
 
     fireEvent.click(screen.getByLabelText('Document indexing model'))
-    const option = await screen.findByRole('option', { name: 'Default (google/gemini-2.5-flash)' })
+    const option = await screen.findByRole('option', { name: 'Default (google/gemini-3.1-flash-lite)' })
     fireEvent.pointerDown(option)
     fireEvent.pointerUp(option)
     fireEvent.click(option)
