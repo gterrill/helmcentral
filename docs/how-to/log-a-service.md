@@ -67,6 +67,16 @@ entry from there.
    same item with **Log a service** again and the form reopens on that entry,
    ready to add the files that are left.
 
+If Mate is set up and the invoice is a PDF with text, Mate reads it when you tap
+**Log a service**. It puts the name printed on the invoice into the search box, and
+you still pick the item. In the form it fills in the date, who, the cost, the
+currency and the description, but only the fields you haven't typed in. Each says
+"From the invoice", and you can change any of them. Look them over before you
+**Save**, because Mate can misread a total or take the invoice date for the day
+the work was done. Mate doesn't read photos or scanned PDFs, and the form says so.
+Only the text of the PDF is sent, with account, card, IBAN and SWIFT details
+removed first. See [Mate in the Inbox](../features/inbox.md#mate-in-the-inbox).
+
 Tapping **Cancel** before **Save** sends nothing, and the invoice stays in the
 Inbox. To use the same invoice on a second entry later, pick the same file again
 with **Add from library** on that entry.

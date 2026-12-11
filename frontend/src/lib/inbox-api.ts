@@ -4,6 +4,7 @@ import { maintenanceLogRecordApplied } from '@/hooks/use-maintenance'
 import { openJobRecordApplied } from '@/hooks/use-open-jobs'
 import { apiRequest, invalidateQueries } from '@/lib/api-query'
 import { errorMessage } from '@/lib/errors'
+import type { InvoiceRead } from '@/lib/inbox-invoice'
 import { REPLAY_SIGNS_KEY } from '@/lib/replay-signs-api'
 
 // The Inbox over apiRequest (ADR 0173): reads go through useApiQuery in
@@ -264,6 +265,13 @@ export const inboxApi = {
       maintenanceLogRecordApplied()
       invalidateDocumentLists({ counts: true })
     }),
+  /**
+   * What Mate reads from an invoice: the text PDFs among these files (at most 5),
+   * redacted on the box first. It only reads, so nothing about the files changes
+   * and nothing is refreshed. A paid call, so `signal` stops the wait.
+   */
+  readInvoice: (ids: readonly string[], signal?: AbortSignal): Promise<InvoiceRead> =>
+    apiRequest<InvoiceRead>('/api/inbox/read-invoice', { method: 'POST', json: { ids }, signal }),
   /**
    * A suggested title for each photo, by id: Mate's when it is set up, else the
    * nearest named place to the boat when the photo was taken (or the feature in

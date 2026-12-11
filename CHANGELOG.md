@@ -61,8 +61,21 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   photos of the paper, and tap **Log a service**. Pick the equipment item and
   the **Add log entry** form opens with **Kind** set to **Maintenance**. When
   you save, the marked files go onto the entry and leave the Inbox. If you
-  cancel, nothing is sent. Helmcentral doesn't read the invoice for you yet, so
-  you type in the date, who and the cost.
+  cancel, nothing is sent. Mate can read a PDF invoice and fill in the form for
+  you, as the next entry describes. Without Mate, you type in the date, who and
+  the cost.
+- **Mate can read an invoice PDF and fill in the service log form.** With Mate
+  set up, tapping **Log a service** on a PDF that has text starts a read. The
+  equipment picker shows what the invoice names, such as "Yanmar 4JH57", in its
+  search box, and you still pick the item. The form opens at once and fills in
+  the date, who, the cost, the currency and a description when Mate answers. It
+  only fills fields you haven't touched, marks each as from the invoice, and
+  saves nothing until you tap **Save**. Only the text of the PDF leaves the boat,
+  and the account, card, IBAN and SWIFT details on it are removed on the boat
+  first. The removal is best effort, so look at an invoice with unusual
+  payment details before you use it. Photos and scanned PDFs are never sent, and
+  the form says so. The equipment list never leaves the boat. With Mate off,
+  nothing is asked and the form works as before.
 - **A service log entry can hold a PDF as well as photos.** Add one from the
   entry's own photo strip, or from the Inbox. It shows as a file tile that opens
   in Documents. Removing a photo or a PDF from an entry, or deleting the entry,

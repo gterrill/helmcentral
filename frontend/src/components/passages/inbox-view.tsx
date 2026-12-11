@@ -10,6 +10,7 @@ import { ConfirmDelete, EmptyState, Page } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useDocumentFolderTree } from '@/hooks/use-document-folder-tree'
 import { useInbox } from '@/hooks/use-inbox'
+import { useInvoiceRead } from '@/hooks/use-invoice-read'
 import { useLocalStorageId } from '@/hooks/use-local-storage-id'
 import { createMaintenanceLogEntry, updateMaintenanceLogEntry, type MaintenanceLogEntry } from '@/hooks/use-maintenance'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
@@ -115,6 +116,9 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   // It outlives the form, so Cancel and picking the same item again edits it
   // rather than making a second; a different item or a full filing clears it.
   const [unfiled, setUnfiled] = useState<{ entry: MaintenanceLogEntry; equipmentId: string } | null>(null)
+  // Mate reading the invoice for the service being logged (ADR 0318): it lasts
+  // while the picker or the form is open, so closing either way out stops it.
+  const read = useInvoiceRead({ enabled: Boolean(inbox.mateSorting || inbox.mateError), active: dialog === 'log-pick' || logTarget !== null })
   // Why an item stayed after the last filing, by item id, shown beside its
   // picture until the next action.
   const [reasons, setReasons] = useState<Readonly<Record<string, string>>>({})
@@ -195,9 +199,22 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
     return { failed, added: results.length - failed.length, stuck: new Set([...failed.map((f) => f.id), ...unsent.map((i) => i.id)]) }
   }
 
+  const openLogPicker = () => {
+    setReasons({})
+    // An entry an earlier Save made is edited when its item is picked again, and
+    // the invoice was read before: no second read.
+    read.start(unfiled === null ? invoices : [])
+    setDialog('log-pick')
+  }
+
   const pickLogTarget = (id: string, name: string) => {
     const entry = unfiled?.equipmentId === id ? unfiled.entry : undefined
-    if (!entry) setUnfiled(null)
+    if (!entry) {
+      // A different item means a fresh entry. While an unfiled entry waited, the
+      // picker started no read, so start it now.
+      if (unfiled !== null) read.start(invoices)
+      setUnfiled(null)
+    }
     setReasons({})
     setDialog(null)
     setLogTarget({ id, name, files: invoices, entry })
@@ -215,6 +232,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   // filing failure throws, so the form shows why and Save tries again for just those.
   const saveLogEntry: ComponentProps<typeof MaintenanceLogEntryDialog>['onSave'] = async (input, existingId) => {
     if (!logTarget) throw new Error('No equipment item is chosen')
+    read.stop() // the operator is done with the invoice's suggestions
     const savedId = existingId ?? (unfiled?.equipmentId === logTarget.id ? unfiled.entry.id : null)
     const entry = savedId ? await updateMaintenanceLogEntry(savedId, input) : await createMaintenanceLogEntry(input)
     setUnfiled({ entry, equipmentId: logTarget.id })
@@ -346,7 +364,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           </Button>
         )
       })}
-      <Button type="button" size="sm" variant="outline" disabled={busy || cannotLogService !== null} title={cannotLogService ?? undefined} onClick={() => setDialog('log-pick')}>
+      <Button type="button" size="sm" variant="outline" disabled={busy || cannotLogService !== null} title={cannotLogService ?? undefined} onClick={openLogPicker}>
         <Receipt className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
         Log a service
       </Button>
@@ -504,6 +522,8 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           kind="equipment"
           lastId={lastUsed.equipment[0]}
           mode="choose"
+          seedQuery={read.seedQuery}
+          status={read.pickerStatus}
           onClose={() => setDialog(null)}
           onPick={pickLogTarget}
         />
@@ -516,6 +536,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           defaultKind="maintenance"
           saveAlways={logTarget.entry !== undefined}
           note={logNote}
+          prefill={read.prefill}
           onCancel={() => setLogTarget(null)}
           onSave={saveLogEntry}
         />

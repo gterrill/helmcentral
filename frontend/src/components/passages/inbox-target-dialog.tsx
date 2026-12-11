@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { ChoiceList } from '@/components/patterns/choice-list'
 import { Button } from '@/components/ui/button'
@@ -78,12 +78,19 @@ export interface InboxTargetDialogProps {
   onClose: () => void
   /** 'add' files photos here; 'choose' only picks an equipment item to log a service on. */
   mode?: 'add' | 'choose'
+  /** Goes into the search box, but only until the operator types there (even if they empty it again). It only searches; the operator still picks. */
+  seedQuery?: string
+  /** A line under the search box; given a function, it is told whether the seed is still in the box as it was put there. */
+  status?: ReactNode | ((seeded: boolean) => ReactNode)
 }
 
 // A dialog is mounted for one kind at a time, so the hook it calls never changes.
-export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add' }: InboxTargetDialogProps) {
+export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add', seedQuery, status }: InboxTargetDialogProps) {
   const target = TARGETS[kind]
-  const [query, setQuery] = useState('')
+  // What the operator has typed; null until they have, so the seed shows until then.
+  const [typedQuery, setTypedQuery] = useState<string | null>(null)
+  const query = typedQuery ?? seedQuery ?? ''
+  const seeded = typedQuery === null && !!seedQuery
   const [pickedId, setPickedId] = useState<string | null>(null)
   const { options, loading, error } = target.useTargets(query)
   // Add here files only to an item on show: the choice, or failing that the
@@ -99,7 +106,14 @@ export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mo
           <DialogDescription>Search, then pick the {target.noun}.</DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 flex-col gap-2">
-          <Input type="search" aria-label={target.searchLabel} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input
+            type="search"
+            aria-label={target.searchLabel}
+            placeholder="Search"
+            value={query}
+            onChange={(e) => setTypedQuery(e.target.value)}
+          />
+          {typeof status === 'function' ? status(seeded) : status}
           {error && <p role="alert" className="text-sm text-destructive">Could not read the list: {error}</p>}
           <ScrollArea className="h-56 w-full min-w-0 rounded-md border">
             <ChoiceList
