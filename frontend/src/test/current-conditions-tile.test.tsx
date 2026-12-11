@@ -84,6 +84,29 @@ describe('CurrentConditionsTile', () => {
     expect(screen.getByText('25')).toBeInTheDocument() // 77F -> 25C
   })
 
+  test('pins the rain nowcast to the bottom of the tile', () => {
+    render(
+      <CurrentConditionsTile
+        depth={12.3}
+        depthLastUpdateAgeS={5}
+        windSpeedTrueKts={14}
+        windDirectionTrueDeg={null}
+        maxTrueWindKts1h={19}
+        weather={weather()}
+        forecast={[day()]}
+        distanceUnits="metric"
+      />,
+    )
+
+    // jsdom has no layout, so check the structure that does the pinning: the
+    // nowcast is the last child of a flex column and takes the spare height
+    // above itself.
+    const nowcast = screen.getByTestId('nowcast')
+    expect(nowcast).toHaveClass('mt-auto')
+    expect(nowcast.parentElement).toHaveClass('flex', 'flex-col')
+    expect(nowcast.parentElement?.lastElementChild).toBe(nowcast)
+  })
+
   test('converts depth and shows feet units when imperial', () => {
     render(
       <CurrentConditionsTile
