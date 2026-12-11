@@ -253,8 +253,9 @@ saying plainly:
   with no text in it are never sent, because there's no way to read them without
   sending the picture.
 - Payment details are removed first: Before anything is sent, Helmcentral takes out
-  a BSB or account number written after "BSB", "Account", "Acc" or "A/C", an IBAN,
-  a SWIFT or BIC code written after its label, and card numbers. Each is replaced
+  a BSB or account number written after "BSB", "Account", "Acc" or "A/C" (however
+  the digits are spaced or grouped), an IBAN, a SWIFT or BIC code written after its
+  label, and card numbers. Each is replaced
   with "[removed]". Invoice numbers, part numbers, totals, dates, ABN and GST
   figures and phone numbers are left as they are, because Mate needs the first
   four to read the invoice, and a phone number on an invoice is the business's
@@ -339,7 +340,9 @@ If Mate can't do something, the Inbox says so and doesn't quietly do something e
   "OpenRouter can't run" the model you chose, with where to choose another. A PDF
   that can't be opened, or a file that has gone from the Inbox, is named. If Mate
   read it and found nothing to fill in, the form says "Mate found nothing to fill in."
-  Nothing is retried by itself, and nothing is saved: you can type the entry
+  That's also what it says when Mate only named the equipment. When Mate left a
+  field out on purpose, such as a date in the future or a currency shown only as
+  "$", the form says why instead of "didn't find". Nothing is retried by itself, and nothing is saved: you can type the entry
   yourself, or cancel and tap **Log a service** again, which asks again and costs
   another call.
 

@@ -1,5 +1,5 @@
 import { AlertTriangle, Compass, Copy, FileText, FolderInput, ImagePlus, ListChecks, Receipt, Route, Trash2, Wrench } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useMemo, useState, type ComponentProps } from 'react'
 import { toast } from 'sonner'
 
 import { FolderPickerDialog } from '@/components/documents/folder-picker-dialog'
@@ -10,13 +10,12 @@ import { ConfirmDelete, EmptyState, Page } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useDocumentFolderTree } from '@/hooks/use-document-folder-tree'
 import { useInbox } from '@/hooks/use-inbox'
+import { useInvoiceRead } from '@/hooks/use-invoice-read'
 import { useLocalStorageId } from '@/hooks/use-local-storage-id'
 import { createMaintenanceLogEntry, updateMaintenanceLogEntry, type MaintenanceLogEntry } from '@/hooks/use-maintenance'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
-import { ApiError } from '@/lib/api-query'
 import { errorMessage } from '@/lib/errors'
 import { filingOutcome, inboxApi, inboxPreviewUrl, isLogAttachmentItem, isPhotoItem, plural, type InboxFilingResult, type InboxItem } from '@/lib/inbox-api'
-import { logSuggestionFrom, searchHintFrom, type InvoiceReadState, type LogSuggestion } from '@/lib/inbox-invoice'
 import { findBlurry, findDuplicates, groupInbox, isUnsortedByMate, itemCanAssign, type InboxGroup } from '@/lib/inbox-groups'
 import type { PassageSummary } from '@/lib/passages'
 import { cn } from '@/lib/utils'
@@ -117,12 +116,9 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   // It outlives the form, so Cancel and picking the same item again edits it
   // rather than making a second; a different item or a full filing clears it.
   const [unfiled, setUnfiled] = useState<{ entry: MaintenanceLogEntry; equipmentId: string } | null>(null)
-  // Mate reading the invoice for the service being logged, and the request's
-  // abort: a read that was stopped, or replaced by a newer one, is not heard.
-  const [read, setRead] = useState<InvoiceReadState | null>(null)
-  const readAbort = useRef<AbortController | null>(null)
-  // One object per answer: the form fills from it once.
-  const suggestion = useMemo<LogSuggestion | undefined>(() => (read === null ? undefined : read.state === 'done' ? logSuggestionFrom(read.answer) : read), [read])
+  // Mate reading the invoice for the service being logged (ADR 0318): it lasts
+  // while the picker or the form is open, so closing either way out stops it.
+  const read = useInvoiceRead({ enabled: Boolean(inbox.mateSorting || inbox.mateError), active: dialog === 'log-pick' || logTarget !== null })
   // Why an item stayed after the last filing, by item id, shown beside its
   // picture until the next action.
   const [reasons, setReasons] = useState<Readonly<Record<string, string>>>({})
@@ -203,46 +199,22 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
     return { failed, added: results.length - failed.length, stuck: new Set([...failed.map((f) => f.id), ...unsent.map((i) => i.id)]) }
   }
 
-  // Mate reading the invoice (ADR 0318) starts when Log a service is tapped, so
-  // the picker can show what the invoice names, and ends with the picker or the
-  // form. Its answer only suggests: the picker's search text and the form's blank
-  // fields.
-  const stopRead = () => {
-    readAbort.current?.abort()
-    readAbort.current = null
-    setRead(null)
-  }
-  const startRead = (files: readonly InboxItem[]) => {
-    stopRead()
-    // Mate off, or no files: nothing is asked. Settings that could not be read are
-    // left to the box to say.
-    if (!(inbox.mateSorting || inbox.mateError) || files.length === 0) return
-    const ctrl = new AbortController()
-    readAbort.current = ctrl
-    setRead({ state: 'reading' })
-    // PDFs first: they are the only files the box reads, and it takes five at most.
-    const ids = [...files.filter((i) => i.mime === 'application/pdf'), ...files.filter((i) => i.mime !== 'application/pdf')].slice(0, 5).map((i) => i.id)
-    inboxApi.readInvoice(ids, ctrl.signal).then(
-      (answer) => { if (readAbort.current === ctrl) setRead({ state: 'done', answer }) },
-      (err: unknown) => {
-        if (readAbort.current !== ctrl) return // stopped: nobody is waiting for the answer
-        setRead({ state: 'failed', message: err instanceof ApiError ? err.message : "Helmcentral couldn't ask Mate to read the invoice, so it wasn't read." })
-      },
-    )
-  }
-  useEffect(() => () => readAbort.current?.abort(), [])
-
   const openLogPicker = () => {
     setReasons({})
     // An entry an earlier Save made is edited when its item is picked again, and
     // the invoice was read before: no second read.
-    startRead(unfiled === null ? invoices : [])
+    read.start(unfiled === null ? invoices : [])
     setDialog('log-pick')
   }
 
   const pickLogTarget = (id: string, name: string) => {
     const entry = unfiled?.equipmentId === id ? unfiled.entry : undefined
-    if (!entry) setUnfiled(null)
+    if (!entry) {
+      // A different item means a fresh entry. While an unfiled entry waited, the
+      // picker started no read, so start it now.
+      if (unfiled !== null) read.start(invoices)
+      setUnfiled(null)
+    }
     setReasons({})
     setDialog(null)
     setLogTarget({ id, name, files: invoices, entry })
@@ -260,7 +232,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   // filing failure throws, so the form shows why and Save tries again for just those.
   const saveLogEntry: ComponentProps<typeof MaintenanceLogEntryDialog>['onSave'] = async (input, existingId) => {
     if (!logTarget) throw new Error('No equipment item is chosen')
-    stopRead() // the operator is done with the invoice's suggestions
+    read.stop() // the operator is done with the invoice's suggestions
     const savedId = existingId ?? (unfiled?.equipmentId === logTarget.id ? unfiled.entry.id : null)
     const entry = savedId ? await updateMaintenanceLogEntry(savedId, input) : await createMaintenanceLogEntry(input)
     setUnfiled({ entry, equipmentId: logTarget.id })
@@ -550,8 +522,9 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           kind="equipment"
           lastId={lastUsed.equipment[0]}
           mode="choose"
-          searchHint={read ? searchHintFrom(read) : undefined}
-          onClose={() => { stopRead(); setDialog(null) }}
+          seedQuery={read.seedQuery}
+          status={read.pickerStatus}
+          onClose={() => setDialog(null)}
           onPick={pickLogTarget}
         />
       )}
@@ -563,8 +536,8 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           defaultKind="maintenance"
           saveAlways={logTarget.entry !== undefined}
           note={logNote}
-          suggestion={suggestion}
-          onCancel={() => { stopRead(); setLogTarget(null) }}
+          prefill={read.prefill}
+          onCancel={() => setLogTarget(null)}
           onSave={saveLogEntry}
         />
       )}

@@ -621,6 +621,22 @@ func inboxTitleMessage(in inboxTitleInput) string {
 	return b.String()
 }
 
+// mateAskFailureWords turns a failed ask other than a timeout into words for the
+// operator, ending with what that left undone ("no title was suggested"). The
+// provider's own words are not used. specific is false for the general "couldn't
+// reach the model", which a caller whose own request was cancelled may answer
+// differently.
+func mateAskFailureWords(sess inboxMateSession, err error, outcome string) (msg string, specific bool) {
+	var badReply *inboxMateReplyError
+	switch {
+	case errors.As(err, &badReply):
+		return "Mate's answer couldn't be used, so " + outcome + ".", true
+	case openRouterModelUnavailable(err):
+		return "OpenRouter can't run " + sess.model + ", so " + outcome + ". Choose another model in Settings → Mate → Document indexing.", true
+	}
+	return "Mate couldn't reach the model, so " + outcome + ".", false
+}
+
 // mateTitle asks the document model for one title for a photo. The 2560 px
 // stored photo is sent when there is a named feature to check against, since a
 // headland or an island is a few pixels in a 400 px preview; with none in range
@@ -637,18 +653,14 @@ func mateTitle(ctx context.Context, sess inboxMateSession, it inboxItem, in inbo
 		Title string `json:"title"`
 	}
 	if err := sess.askJSON(ctx, inboxMateTitleTimeout, inboxTitleMessage(in), mime, image, &reply); err != nil {
-		var badReply *inboxMateReplyError
+		msg, specific := mateAskFailureWords(sess, err, "no title was suggested")
 		switch {
 		case errors.Is(err, errInboxMateTimedOut):
 			return "", &inboxTitleError{msg: errInboxMateTimedOut.Error(), cause: err}
-		case errors.As(err, &badReply):
-			return "", &inboxTitleError{msg: "Mate's answer couldn't be used, so no title was suggested.", cause: err}
-		case openRouterModelUnavailable(err):
-			return "", &inboxTitleError{msg: "OpenRouter can't run " + sess.model + ", so no title was suggested. Choose another model in Settings → Mate → Document indexing.", cause: err}
-		case ctx.Err() != nil:
+		case !specific && ctx.Err() != nil:
 			return "", err // the request's own deadline or cancellation, told by the caller
 		}
-		return "", &inboxTitleError{msg: "Mate couldn't reach the model, so no title was suggested.", cause: err}
+		return "", &inboxTitleError{msg: msg, cause: err}
 	}
 	title := joinTitle(strings.TrimSpace(reply.Title))
 	if title == "" {

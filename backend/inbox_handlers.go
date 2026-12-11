@@ -1511,7 +1511,7 @@ func inboxRoutes() []apiRoute {
 		{http.MethodPost, "/api/inbox/suggested-titles", tierWrite, inboxSuggestedTitlesHandler},
 		{http.MethodPost, "/api/inbox", tierWrite, uploadInboxHandler},
 		{http.MethodPost, "/api/inbox/bin", tierWrite, binInboxHandler},
-		// Write tier: a paid call, though it only reads (ADR 0317).
+		// Write tier: a paid call, though it only reads (ADR 0318).
 		{http.MethodPost, "/api/inbox/read-invoice", tierWrite, inboxReadInvoiceHandler},
 		{http.MethodPost, "/api/inbox/sort-again", tierWrite, inboxSortAgainHandler},
 		{http.MethodPost, "/api/inbox/file-to-passage", tierWrite, fileInboxToPassageHandler},

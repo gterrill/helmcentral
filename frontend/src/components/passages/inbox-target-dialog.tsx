@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { ChoiceList } from '@/components/patterns/choice-list'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,6 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEquipment } from '@/hooks/use-inventory'
 import { useOpenJobs } from '@/hooks/use-open-jobs'
 import { plural } from '@/lib/inbox-api'
-import type { SearchHint } from '@/lib/inbox-invoice'
 import { matchesAllWords } from '@/lib/word-match'
 
 // The picker for "Add to equipment" and "Add to a job": the operator searches
@@ -79,28 +78,19 @@ export interface InboxTargetDialogProps {
   onClose: () => void
   /** 'add' files photos here; 'choose' only picks an equipment item to log a service on. */
   mode?: 'add' | 'choose'
-  /**
-   * Mate reading an invoice (ADR 0318): the equipment name as the invoice prints
-   * it goes into the search box, only while the operator has not typed there.
-   * The list stays the box's own; Mate never picks.
-   */
-  searchHint?: SearchHint
+  /** Goes into the search box, but only until the operator types there (even if they empty it again). It only searches; the operator still picks. */
+  seedQuery?: string
+  /** A line under the search box; given a function, it is told whether the seed is still in the box as it was put there. */
+  status?: ReactNode | ((seeded: boolean) => ReactNode)
 }
 
 // A dialog is mounted for one kind at a time, so the hook it calls never changes.
-export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add', searchHint }: InboxTargetDialogProps) {
+export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add', seedQuery, status }: InboxTargetDialogProps) {
   const target = TARGETS[kind]
-  const [query, setQuery] = useState('')
-  // What Mate put in the box, while it is still there as Mate wrote it.
-  const [hinted, setHinted] = useState<string | null>(null)
-  // Set once the operator has typed in the box: Mate's hint never replaces that, even if the box is emptied.
-  const typed = useRef(false)
-  const hintText = searchHint?.state === 'done' ? searchHint.text : ''
-  useEffect(() => {
-    if (hintText === '' || typed.current) return
-    setQuery(hintText)
-    setHinted(hintText)
-  }, [hintText])
+  // What the operator has typed; null until they have, so the seed shows until then.
+  const [typedQuery, setTypedQuery] = useState<string | null>(null)
+  const query = typedQuery ?? seedQuery ?? ''
+  const seeded = typedQuery === null && !!seedQuery
   const [pickedId, setPickedId] = useState<string | null>(null)
   const { options, loading, error } = target.useTargets(query)
   // Add here files only to an item on show: the choice, or failing that the
@@ -121,11 +111,9 @@ export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mo
             aria-label={target.searchLabel}
             placeholder="Search"
             value={query}
-            onChange={(e) => { typed.current = true; setHinted(null); setQuery(e.target.value) }}
+            onChange={(e) => setTypedQuery(e.target.value)}
           />
-          {searchHint?.state === 'reading' && <p role="status" className="text-xs text-muted-foreground">Mate is reading the invoice…</p>}
-          {searchHint?.state === 'failed' && <p role="status" className="text-xs text-muted-foreground">{searchHint.message}</p>}
-          {hinted !== null && <p className="text-xs text-muted-foreground">Mate read “{hinted}” on the invoice. Pick the item it belongs to.</p>}
+          {typeof status === 'function' ? status(seeded) : status}
           {error && <p role="alert" className="text-sm text-destructive">Could not read the list: {error}</p>}
           <ScrollArea className="h-56 w-full min-w-0 rounded-md border">
             <ChoiceList

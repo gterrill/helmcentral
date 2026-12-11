@@ -29,9 +29,9 @@ import {
   type MaintenanceRule,
 } from '@/hooks/use-maintenance'
 import { useUnsavedWorkReport } from '@/hooks/use-navigation-guard'
+import { usePrefill, type Prefill, type PrefillFieldRule } from '@/hooks/use-prefill'
 import { useBoatDayKey } from '@/hooks/use-vessel-clock'
 import { documentViewerHref } from '@/lib/document-citation'
-import { joinWords, SUGGEST_FIELD_WORDS, SUGGEST_FIELDS, type LogSuggestion, type SuggestField } from '@/lib/inbox-invoice'
 import { addMonthsISO, STARTED_AFTER_REPAIR, startedAfterRepair } from '@/lib/local-date'
 import { errorMessage } from '@/lib/errors'
 import { matchesAllWords } from '@/lib/word-match'
@@ -593,29 +593,27 @@ interface MaintenanceLogEntryDialogProps {
   /** Keep Save showing on an unchanged saved entry, for a caller whose Save does more than save the entry. */
   saveAlways?: boolean
   /**
-   * Values worked out for a new entry (Mate reading an invoice, ADR 0318). They
-   * go only into fields that are blank and that the operator has not touched,
-   * each marked as from the invoice; they do not make the form unsaved work.
+   * Values worked out by the caller, with the words to show beside them. They go
+   * only into fields that are blank and that the operator has not touched; they do
+   * not make the form unsaved work.
    */
-  suggestion?: LogSuggestion
+  prefill?: Prefill<LogPrefillField>
 }
 
-/** What a suggestion did to the form: the fields it filled and the ones the operator already had. */
-interface AppliedSuggestion {
-  suggestion: Extract<LogSuggestion, { state: 'done' }>
-  filled: SuggestField[]
-  kept: SuggestField[]
-}
+/** The fields a prefill can fill, in the order the form shows them. */
+type LogPrefillField = 'performedAt' | 'who' | 'cost' | 'currency' | 'description'
 
-function suggestionSummary({ suggestion, filled, kept }: AppliedSuggestion): string[] {
-  const words = (fields: SuggestField[], joiner: 'and' | 'or' = 'and') => joinWords(fields.map((f) => SUGGEST_FIELD_WORDS[f]), joiner)
-  const lines: string[] = []
-  if (filled.length > 0) lines.push(`Mate filled in ${words(filled)} from the invoice.`)
-  if (kept.length > 0) lines.push(`You had already filled in ${words(kept)}, so ${kept.length === 1 ? 'it' : 'they'} stayed.`)
-  const found = SUGGEST_FIELDS.filter((f) => suggestion.values[f] !== undefined)
-  const notFound = SUGGEST_FIELDS.filter((f) => suggestion.values[f] === undefined)
-  if (found.length > 0 && notFound.length > 0) lines.push(`It didn't find ${words(notFound, 'or')}.`)
-  return [lines.join(' '), ...suggestion.notes].filter((l) => l !== '')
+const textField = (key: 'who' | 'cost' | 'currency' | 'description'): PrefillFieldRule<LogFormState> => ({
+  blank: (form) => form[key] === '',
+  set: (form, value) => ({ ...form, [key]: value }),
+})
+
+const PREFILL_FIELDS: Record<LogPrefillField, PrefillFieldRule<LogFormState>> = {
+  performedAt: { blank: (form) => form.performedAt === null, set: (form, value) => ({ ...form, performedAt: value }) },
+  who: textField('who'),
+  cost: textField('cost'),
+  currency: textField('currency'),
+  description: textField('description'),
 }
 
 export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
@@ -624,16 +622,9 @@ export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
   improvement: 'Improvement',
 }
 
-export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', note, saveAlways = false, suggestion }: MaintenanceLogEntryDialogProps) {
+export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', note, saveAlways = false, prefill }: MaintenanceLogEntryDialogProps) {
   const [form, setForm] = useState<LogFormState>(() => blankForm())
-  // Fields the operator has typed in, even if they have since emptied them.
-  const touched = useRef<Set<SuggestField>>(new Set())
-  // Fields Mate filled and the operator has not edited since, and what that did.
-  const [fromMate, setFromMate] = useState<ReadonlySet<SuggestField>>(new Set())
-  const [applied, setApplied] = useState<AppliedSuggestion | null>(null)
-  const appliedFor = useRef<LogSuggestion | undefined>(undefined)
-  const latestForm = useRef(form)
-  useEffect(() => { latestForm.current = form })
+  const filling = usePrefill({ prefill, active: open, form, setForm, fields: PREFILL_FIELDS })
   const [kind, setKind] = useState<MaintenanceLogKind>(entry?.kind ?? defaultKind)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -658,40 +649,10 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
       setSavedEntry(entry ?? null)
       setDirty(false)
       setError(null)
-      touched.current = new Set()
-      appliedFor.current = undefined
-      setFromMate(new Set())
-      setApplied(null)
+      filling.reset()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, entry?.id])
-
-  // Fills what is blank and untouched when Mate's answer arrives (or is already
-  // here when the form opens). Declared after the reset above, so on opening it
-  // fills the fresh form.
-  useEffect(() => {
-    if (!open || suggestion?.state !== 'done' || appliedFor.current === suggestion) return
-    appliedFor.current = suggestion
-    const prev = latestForm.current
-    const next = { ...prev }
-    const filled: SuggestField[] = []
-    const kept: SuggestField[] = []
-    for (const field of SUGGEST_FIELDS) {
-      const value = suggestion.values[field]
-      if (value === undefined) continue
-      const blank = field === 'performedAt' ? prev.performedAt === null : prev[field] === ''
-      if (!blank || touched.current.has(field)) {
-        kept.push(field)
-        continue
-      }
-      if (field === 'performedAt') next.performedAt = value
-      else next[field] = value
-      filled.push(field)
-    }
-    setForm(next)
-    setFromMate(new Set(filled))
-    setApplied({ suggestion, filled, kept })
-  }, [open, suggestion])
 
   const isEditing = Boolean(entry)
   // A new entry's date starts on the boat's day; unknown, it starts blank and Save waits.
@@ -709,19 +670,15 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
     setDirty(true)
   }
 
-  // An edit by the operator: the field is theirs from now on, and no longer from the invoice.
-  const editField = (field: SuggestField, updater: (prev: LogFormState) => LogFormState) => {
-    touched.current.add(field)
-    setFromMate((prev) => {
-      if (!prev.has(field)) return prev
-      const next = new Set(prev)
-      next.delete(field)
-      return next
-    })
+  // An edit by the operator: the field is theirs from now on.
+  const editField = (field: LogPrefillField, updater: (prev: LogFormState) => LogFormState) => {
+    filling.touch(field)
     updateForm(updater)
   }
-  const mark = (field: SuggestField, extra?: string) =>
-    fromMate.has(field) && <FieldDescription>{`From the invoice${extra ? `. ${extra}` : ''}`}</FieldDescription>
+  const fieldNote = (field: LogPrefillField) => {
+    const text = filling.noteFor(field)
+    return text !== undefined && <FieldDescription>{text}</FieldDescription>
+  }
 
   const handleSave = async () => {
     setSaving(true)
@@ -802,7 +759,7 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
             <Field>
               <FieldLabel htmlFor="maintenance-log-date">Date</FieldLabel>
               <Input id="maintenance-log-date" type="date" value={performedAt} onChange={(e) => editField('performedAt', (p) => ({ ...p, performedAt: e.target.value }))} />
-              {mark('performedAt', applied?.suggestion.printedDate)}
+              {fieldNote('performedAt')}
             </Field>
             <Field>
               <FieldLabel htmlFor="maintenance-log-kind">Kind</FieldLabel>
@@ -841,23 +798,23 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
           <Field>
             <FieldLabel htmlFor="maintenance-log-description">Description</FieldLabel>
             <Textarea id="maintenance-log-description" rows={3} value={form.description} onChange={(e) => editField('description', (p) => ({ ...p, description: e.target.value }))} />
-            {mark('description')}
+            {fieldNote('description')}
           </Field>
           <div className="grid grid-cols-3 gap-3">
             <Field className="col-span-1">
               <FieldLabel htmlFor="maintenance-log-who">Who</FieldLabel>
               <Input id="maintenance-log-who" value={form.who} onChange={(e) => editField('who', (p) => ({ ...p, who: e.target.value }))} />
-              {mark('who')}
+              {fieldNote('who')}
             </Field>
             <Field className="col-span-1">
               <FieldLabel htmlFor="maintenance-log-cost">Cost</FieldLabel>
               <Input id="maintenance-log-cost" type="number" inputMode="decimal" min={0} value={form.cost} onChange={(e) => editField('cost', (p) => ({ ...p, cost: e.target.value }))} />
-              {mark('cost')}
+              {fieldNote('cost')}
             </Field>
             <Field className="col-span-1">
               <FieldLabel htmlFor="maintenance-log-currency">Currency</FieldLabel>
               <Input id="maintenance-log-currency" value={form.currency} onChange={(e) => editField('currency', (p) => ({ ...p, currency: e.target.value }))} placeholder="AUD" />
-              {mark('currency')}
+              {fieldNote('currency')}
             </Field>
           </div>
           <PartsEditor parts={form.parts} onChange={(parts) => updateForm((p) => ({ ...p, parts }))} items={items} itemsLoading={itemsLoading} itemsError={itemsError} />
@@ -880,13 +837,7 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
           )}
         </FieldGroup>
 
-        {suggestion?.state === 'reading' && <p role="status" className="text-sm text-muted-foreground">Mate is reading the invoice…</p>}
-        {suggestion?.state === 'failed' && <p role="status" className="text-sm text-muted-foreground">{suggestion.message}</p>}
-        {applied && (
-          <div role="status" className="flex flex-col gap-1 text-sm text-muted-foreground">
-            {suggestionSummary(applied).map((line) => <p key={line}>{line}</p>)}
-          </div>
-        )}
+        {filling.status && <div role="status" className="flex flex-col gap-1 text-sm text-muted-foreground">{filling.status}</div>}
         {note && <p className="text-sm text-muted-foreground">{note}</p>}
         {error && <FieldError errors={[{ message: error }]} />}
 

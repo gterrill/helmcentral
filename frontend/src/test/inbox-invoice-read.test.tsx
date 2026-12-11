@@ -6,7 +6,7 @@ import { InboxView } from '@/components/passages/inbox-view'
 import type { MaintenanceLogEntry } from '@/hooks/use-maintenance'
 import { ApiError } from '@/lib/api-query'
 import type { InboxItem } from '@/lib/inbox-api'
-import { logSuggestionFrom, type InvoiceRead } from '@/lib/inbox-invoice'
+import { invoiceFieldNotes, invoiceStatusLines, invoiceValues, type InvoiceRead } from '@/lib/inbox-invoice'
 
 // Mate reads an Inbox invoice (ADR 0318): the Log a service flow starts a read
 // when it opens, the picker's search box takes the equipment name as printed,
@@ -299,7 +299,7 @@ describe('the form', () => {
     await act(async () => {
       d.resolve(answer({ fields: { who: 'Yard', description: 'Impeller; fuel filters' }, several_jobs: true, missing: { cost: 'no total' } }))
     })
-    expect(screen.getByText(/Mate filled in who and the description from the invoice\. It didn't find the date, the cost or the currency\./)).toBeInTheDocument()
+    expect(screen.getByText(/Mate filled in who and the description from the invoice\. It didn't find the date or the currency\. The cost: no total\./)).toBeInTheDocument()
     expect(screen.getByText('The invoice lists several jobs, so the cost is for the whole invoice.')).toBeInTheDocument()
   })
 
@@ -455,6 +455,40 @@ describe('where no read is made', () => {
     expect(screen.queryByText('Mate is reading the invoice…')).not.toBeInTheDocument()
   })
 
+  async function leaveASavedEntryUnfiled() {
+    env.items = [pdf()]
+    pendingRead()
+    maint.create.mockResolvedValue(entry())
+    api.fileToLogEntry.mockResolvedValueOnce([{ id: 'i1', ok: false, error: 'the disk is full' }])
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    await pick()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the disk is full')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByText('Add log entry')).not.toBeInTheDocument())
+    tapLog()
+  }
+
+  it('reads when a different item is picked while an unfiled entry waits, since a fresh entry starts', async () => {
+    await leaveASavedEntryUnfiled()
+    expect(api.readInvoice).toHaveBeenCalledTimes(1)
+    pendingRead()
+    await pick(/Bilge pump/)
+    expect(api.readInvoice).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Mate is reading the invoice…')).toBeInTheDocument()
+  })
+
+  it('does not read when the same item is picked again and the saved entry reopens', async () => {
+    await leaveASavedEntryUnfiled()
+    fireEvent.click(screen.getByRole('radio', { name: /Port engine/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
+    expect(await screen.findByText('Edit log entry')).toBeInTheDocument()
+    expect(api.readInvoice).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Mate is reading the invoice…')).not.toBeInTheDocument()
+  })
+
   it('shows nothing about Mate on the form the equipment page opens', () => {
     render(<MaintenanceLogEntryDialog entry={undefined} equipmentId="e1" open onCancel={vi.fn()} onSave={vi.fn()} />)
     expect(screen.queryByText(/Mate/)).not.toBeInTheDocument()
@@ -462,15 +496,48 @@ describe('where no read is made', () => {
   })
 })
 
-describe('logSuggestionFrom', () => {
-  it('turns the answer into form values and one line each for what Mate left out', () => {
-    const s = logSuggestionFrom(answer({ date_basis: 'invoice', fields: { performed_at: '2026-04-03', cost: 12.5 } }))
-    expect(s).toMatchObject({ state: 'done', values: { performedAt: '2026-04-03', cost: '12.5' }, printedDate: 'Printed 03/04/26 (the invoice date)' })
+describe('the words made from an answer', () => {
+  it('turns the answer into form values and a note for the date', () => {
+    const read = answer({ date_basis: 'invoice', fields: { performed_at: '2026-04-03', cost: 12.5 } })
+    expect(invoiceValues(read)).toEqual({ performedAt: '2026-04-03', cost: '12.5' })
+    expect(invoiceFieldNotes(read).performedAt).toBe('From the invoice. Printed 03/04/26 (the invoice date)')
+    expect(invoiceFieldNotes(read).who).toBe('From the invoice')
   })
 
-  it('says nothing was found when nothing was, and the reasons when files were not read', () => {
-    expect(logSuggestionFrom(answer({ fields: {}, equipment_hint: '' }))).toMatchObject({ values: {}, notes: ['Mate found nothing to fill in.'] })
+  it('says nothing was found in the box\'s words, and the reasons when files were not read', () => {
+    const none = { filled: [], kept: [] }
+    expect(invoiceStatusLines(answer({ fields: {}, equipment_hint: '', message: 'Mate found nothing to fill in.' }), none)).toEqual(['Mate found nothing to fill in.'])
     const reason = 'x.jpg is a photo, so it wasn\'t sent.'
-    expect(logSuggestionFrom(answer({ fields: {}, not_read: [{ id: 'a', name: 'x.jpg', reason }] }))).toMatchObject({ values: {}, notes: [reason] })
+    expect(invoiceStatusLines(answer({ fields: {}, not_read: [{ id: 'a', name: 'x.jpg', reason }] }), none)).toEqual([reason])
+  })
+
+  it('gives the reason for a field the box dropped instead of saying it was not found', () => {
+    const read = answer({
+      fields: { who: 'Yard' },
+      missing: { performed_at: 'the date Mate read is in the future', currency: 'the invoice shows only a $, so the currency was left blank' },
+    })
+    const first = invoiceStatusLines(read, { filled: ['who'], kept: [] })[0]
+    expect(first).toContain('The date Mate read is in the future.')
+    expect(first).toContain('The invoice shows only a $, so the currency was left blank.')
+    expect(first).toContain("It didn't find the cost or the description.")
+    expect(first).not.toContain("didn't find the date")
+    expect(first).not.toContain("didn't find the cost, the currency")
+  })
+
+  it('gives the reason when nothing was found, after the box\'s own message', () => {
+    const read = answer({ fields: {}, message: 'Mate found nothing to fill in.', missing: { cost: 'no total on the page' } })
+    const lines = invoiceStatusLines(read, { filled: [], kept: [] })
+    expect(lines[0]).toBe('Mate found nothing to fill in.')
+    expect(lines.join(' ')).toContain('no total on the page')
+  })
+
+  it('shows the box\'s nothing-to-fill-in message when only the equipment hint was found', () => {
+    const read = answer({ fields: {}, equipment_hint: 'Yanmar 4JH57', message: 'Mate found nothing to fill in.' })
+    expect(invoiceStatusLines(read, { filled: [], kept: [] })).toEqual(['Mate found nothing to fill in.'])
+  })
+
+  it('lists fields the way a person would, with no comma before the and', () => {
+    const read = answer({ fields: { who: 'Yard' } })
+    expect(invoiceStatusLines(read, { filled: ['who'], kept: [] })[0]).toBe("Mate filled in who from the invoice. It didn't find the date, the cost, the currency or the description.")
   })
 })

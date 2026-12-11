@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -22,139 +21,6 @@ import (
 // left goes to the document model. A photo or a scanned PDF is never sent. The
 // answer is a suggestion for the log entry form; nothing is saved, and the
 // equipment list never leaves the boat.
-
-// ── redaction ────────────────────────────────────────────────────────────
-
-// invoiceRedacted replaces what redactInvoiceText takes out.
-const invoiceRedacted = "[removed]"
-
-var (
-	// A card number: 13 to 19 digits, run together or in the groups printed on a
-	// card (4-4-4-4, or the 4-6-5 of Amex). Luhn decides.
-	invoiceCardRE = regexp.MustCompile(`\b(?:\d{4}[ -]\d{6}[ -]\d{5}|\d{4}(?:[ -]?\d{4}){2,3}(?:[ -]?\d{1,4})?)\b`)
-	// An IBAN after its own label, whatever its check digits say.
-	invoiceIBANLabelledRE = regexp.MustCompile(`((?i:\bIBAN\b)[\s:#.\-]*)[A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){3,8}`)
-	// An IBAN with no label: two letters, two digits, then groups. Only one whose
-	// check digits come out is taken, so a part number is not.
-	invoiceIBANBareRE = regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{2,4}){3,8}\b`)
-	// A SWIFT or BIC code after its own label: 8 or 11 capitals and digits.
-	invoiceSwiftRE = regexp.MustCompile(`((?i:\b(?:swift|bic)(?:[ \t]*(?:code|no\.?|number))?\b)[\s:#.\-]*)[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b`)
-	// An Australian BSB after its own label.
-	invoiceBSBRE = regexp.MustCompile(`((?i:\bBSB\b)[\s:#.\-]*)\d{3}[ \-]?\d{3}\b`)
-	// An account number after "Account", "Acct", "Acc" or "A/C", with or without
-	// "No." or "Number": digits in the groups a bank prints them in.
-	invoiceAccountRE = regexp.MustCompile(`((?i:\b(?:account|acct|acc|a/c)\b\.?(?:\s*(?:no|number|num|nr)\b\.?)?)[\s:#\-]*)(\d{3,12}(?:[ \-]\d{3,4}){0,4})\b`)
-)
-
-// redactInvoiceText takes the payment details out of an invoice's text before
-// it leaves the boat, and puts "[removed]" in their place. It removes:
-//
-//   - card numbers of 13 to 19 digits that pass the Luhn check, run together or
-//     grouped by spaces or hyphens;
-//   - an IBAN, labelled or with check digits that come out;
-//   - a SWIFT or BIC code after its label;
-//   - a BSB after "BSB";
-//   - an account number after "Account", "Acct", "Acc" or "A/C" (with or without
-//     "No." or "Number") when it has at least six digits.
-//
-// It leaves invoice and part numbers, totals, dates, ABN and GST figures and
-// phone numbers alone: a phone number on an invoice is the supplier's business
-// line, and a pattern for one would eat part numbers and dates. It is best
-// effort: details set out in some other way (an account number with no label, a
-// PayID) are not caught, and the help page says so.
-func redactInvoiceText(text string) string {
-	text = invoiceCardRE.ReplaceAllStringFunc(text, func(m string) string {
-		digits := onlyDigits(m)
-		if len(digits) < 13 || len(digits) > 19 || !luhnOK(digits) {
-			return m
-		}
-		return invoiceRedacted
-	})
-	text = invoiceIBANLabelledRE.ReplaceAllString(text, "${1}"+invoiceRedacted)
-	text = invoiceIBANBareRE.ReplaceAllStringFunc(text, redactBareIBAN)
-	text = invoiceSwiftRE.ReplaceAllString(text, "${1}"+invoiceRedacted)
-	text = invoiceBSBRE.ReplaceAllString(text, "${1}"+invoiceRedacted)
-	text = replaceSubmatchValue(invoiceAccountRE, text, func(value string) bool { return len(onlyDigits(value)) >= 6 })
-	return text
-}
-
-// replaceSubmatchValue replaces group 2 of each match of re with the marker,
-// keeping group 1 (the label), when ok says the value is one to remove.
-func replaceSubmatchValue(re *regexp.Regexp, text string, ok func(value string) bool) string {
-	var out strings.Builder
-	last := 0
-	for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
-		if !ok(text[m[4]:m[5]]) {
-			continue
-		}
-		out.WriteString(text[last:m[4]])
-		out.WriteString(invoiceRedacted)
-		last = m[5]
-	}
-	out.WriteString(text[last:])
-	return out.String()
-}
-
-func onlyDigits(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-// luhnOK is the Luhn check of a string of digits.
-func luhnOK(digits string) bool {
-	sum, double := 0, false
-	for i := len(digits) - 1; i >= 0; i-- {
-		d := int(digits[i] - '0')
-		if double {
-			if d *= 2; d > 9 {
-				d -= 9
-			}
-		}
-		sum += d
-		double = !double
-	}
-	return sum%10 == 0
-}
-
-// ibanOK is the mod-97 check of an IBAN written without spaces.
-func ibanOK(iban string) bool {
-	if len(iban) < 15 || len(iban) > 34 {
-		return false
-	}
-	rest := 0
-	for _, r := range iban[4:] + iban[:4] {
-		switch {
-		case r >= '0' && r <= '9':
-			rest = (rest*10 + int(r-'0')) % 97
-		case r >= 'A' && r <= 'Z':
-			rest = (rest*100 + int(r-'A') + 10) % 97
-		default:
-			return false
-		}
-	}
-	return rest == 1
-}
-
-// redactBareIBAN removes the longest start of m that is an IBAN, so a capitalised
-// word after one is not taken with it and does not stop it being found.
-func redactBareIBAN(m string) string {
-	for end := len(m); end >= 15; {
-		if ibanOK(strings.ReplaceAll(m[:end], " ", "")) {
-			return invoiceRedacted + m[end:]
-		}
-		i := strings.LastIndexByte(m[:end], ' ')
-		if i < 0 {
-			break
-		}
-		end = i
-	}
-	return m
-}
 
 // ── asking Mate ──────────────────────────────────────────────────────────
 
@@ -203,11 +69,12 @@ type inboxInvoiceReply struct {
 		Currency    any `json:"currency"`
 		Description any `json:"description"`
 	} `json:"fields"`
-	EquipmentHint any            `json:"equipment_hint"`
-	DateAsPrinted any            `json:"date_as_printed"`
-	DateBasis     any            `json:"date_basis"`
-	SeveralJobs   any            `json:"several_jobs"`
-	Missing       map[string]any `json:"missing"`
+	EquipmentHint any `json:"equipment_hint"`
+	DateAsPrinted any `json:"date_as_printed"`
+	DateBasis     any `json:"date_basis"`
+	SeveralJobs   any `json:"several_jobs"`
+	// Missing is read only when it is an object; Mate sometimes sends [] or null.
+	Missing any `json:"missing"`
 }
 
 // inboxInvoiceFieldNames are the form fields Mate fills, in the form's order.
@@ -241,7 +108,8 @@ type invoiceAnswer struct {
 // known.
 func checkInvoiceReply(r inboxInvoiceReply, today time.Time, todayErr error) invoiceAnswer {
 	a := invoiceAnswer{fields: map[string]any{}, missing: map[string]string{}}
-	for field, why := range r.Missing { // Mate's own reasons, for what it left null
+	reasons, _ := r.Missing.(map[string]any)
+	for field, why := range reasons { // Mate's own reasons, for what it left null
 		if reason := cleanInvoiceText(why, inboxInvoiceReasonMax); reason != "" {
 			a.missing[field] = reason
 		}
@@ -316,6 +184,20 @@ type inboxNotRead struct {
 	Reason string `json:"reason"`
 }
 
+// inboxInvoiceResponse is the answer to a read. Every key but message is always
+// there, empty when there is nothing to say, never null. The fields are in the
+// order encoding/json sorted the keys in before this was a struct.
+type inboxInvoiceResponse struct {
+	DateAsPrinted string            `json:"date_as_printed"`
+	DateBasis     string            `json:"date_basis"`
+	EquipmentHint string            `json:"equipment_hint"`
+	Fields        map[string]any    `json:"fields"`
+	Message       string            `json:"message,omitempty"`
+	Missing       map[string]string `json:"missing"`
+	NotRead       []inboxNotRead    `json:"not_read"`
+	SeveralJobs   bool              `json:"several_jobs"`
+}
+
 // inboxReadInvoiceHandler answers {"ids": [...]} with what Mate reads from the
 // text PDFs among them. It only reads: the items are not claimed and nothing
 // about them is written. A photo or a scanned PDF is not sent; it comes back in
@@ -355,30 +237,32 @@ func inboxReadInvoiceHandler(c echo.Context) error {
 	if err != nil {
 		return inboxRespond(c, err)
 	}
-	items := make([]inboxItem, 0, len(ids))
+	for _, id := range ids { // refuse an unsupported file before any file is read
+		if it, ok := found[id]; ok {
+			switch it.MIME {
+			case "image/jpeg", "image/png", "application/pdf":
+			default:
+				return inboxError(c, http.StatusBadRequest, fmt.Sprintf("%s is %s, and Mate reads only a PDF with text, so the invoice wasn't read", it.Filename, inboxMIMEWord(it.MIME)))
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(c.Request().Context(), inboxInvoiceDeadline)
+	defer cancel()
+
+	out := inboxInvoiceResponse{Fields: map[string]any{}, Missing: map[string]string{}, NotRead: []inboxNotRead{}}
+	var texts []string
 	for _, id := range ids { // in the order asked
 		it, ok := found[id]
 		if !ok {
 			return inboxError(c, http.StatusNotFound, "a file is no longer in the Inbox, so the invoice wasn't read")
 		}
 		switch it.MIME {
-		case "image/jpeg", "image/png", "application/pdf":
+		case "image/jpeg", "image/png":
+			out.NotRead = append(out.NotRead, inboxNotRead{it.ID, it.Filename, fmt.Sprintf("%s is a photo. Mate reads only invoices saved as a PDF with text, so it wasn't sent.", it.Filename)})
+			continue
+		case "application/pdf":
 		default:
 			return inboxError(c, http.StatusBadRequest, fmt.Sprintf("%s is %s, and Mate reads only a PDF with text, so the invoice wasn't read", it.Filename, inboxMIMEWord(it.MIME)))
-		}
-		items = append(items, it)
-	}
-
-	ctx, cancel := context.WithTimeout(c.Request().Context(), inboxInvoiceDeadline)
-	defer cancel()
-
-	var notRead []inboxNotRead
-	var texts []string
-	var readable []inboxItem
-	for _, it := range items {
-		if it.MIME != "application/pdf" {
-			notRead = append(notRead, inboxNotRead{it.ID, it.Filename, fmt.Sprintf("%s is a photo. Mate reads only invoices saved as a PDF with text, so it wasn't sent.", it.Filename)})
-			continue
 		}
 		doc, err := extractPDF(ctx, inboxFilePath(it.SHA256))
 		switch {
@@ -394,21 +278,12 @@ func inboxReadInvoiceHandler(c echo.Context) error {
 			log.Printf("inbox: read invoice %s: %s", it.ID, doc.FirstPageErr)
 			return inboxError(c, http.StatusUnprocessableEntity, fmt.Sprintf("%s has pages that couldn't be read, so the invoice wasn't read", it.Filename))
 		case doc.NeedsOCR || strings.TrimSpace(doc.Markdown) == "":
-			notRead = append(notRead, inboxNotRead{it.ID, it.Filename, fmt.Sprintf("%s is a scanned PDF with no text to read. Mate reads only PDFs with text, so it wasn't sent.", it.Filename)})
+			out.NotRead = append(out.NotRead, inboxNotRead{it.ID, it.Filename, fmt.Sprintf("%s is a scanned PDF with no text to read. Mate reads only PDFs with text, so it wasn't sent.", it.Filename)})
 			continue
 		}
-		readable = append(readable, it)
 		texts = append(texts, doc.Markdown)
 	}
-
-	out := map[string]any{"not_read": nonNilNotRead(notRead)}
-	if len(readable) == 0 {
-		out["fields"] = map[string]any{}
-		out["missing"] = map[string]string{}
-		out["equipment_hint"] = ""
-		out["date_as_printed"] = ""
-		out["date_basis"] = ""
-		out["several_jobs"] = false
+	if len(texts) == 0 { // nothing to ask Mate
 		return c.JSON(http.StatusOK, out)
 	}
 
@@ -419,23 +294,12 @@ func inboxReadInvoiceHandler(c echo.Context) error {
 	}
 	today, todayErr := boatToday()
 	a := checkInvoiceReply(reply, today, todayErr)
-	out["fields"] = a.fields
-	out["missing"] = a.missing
-	out["equipment_hint"] = a.hint
-	out["date_as_printed"] = a.printed
-	out["date_basis"] = a.basis
-	out["several_jobs"] = a.several
-	if len(a.fields) == 0 && a.hint == "" {
-		out["message"] = inboxInvoiceNothing
+	out.Fields, out.Missing = a.fields, a.missing
+	out.EquipmentHint, out.DateAsPrinted, out.DateBasis, out.SeveralJobs = a.hint, a.printed, a.basis, a.several
+	if len(a.fields) == 0 { // about the form's fields, so a hint alone doesn't change it
+		out.Message = inboxInvoiceNothing
 	}
 	return c.JSON(http.StatusOK, out)
-}
-
-func nonNilNotRead(n []inboxNotRead) []inboxNotRead {
-	if n == nil {
-		return []inboxNotRead{}
-	}
-	return n
 }
 
 // inboxMIMEWord names a kind of file for a refusal.
@@ -459,7 +323,7 @@ func invoiceMessageText(texts []string) string {
 		if len(texts) > 1 {
 			fmt.Fprintf(&b, "--- file %d of %d ---\n", i+1, len(texts))
 		}
-		b.WriteString(truncateRunes(redactInvoiceText(t), share))
+		b.WriteString(truncateRunes(redactPaymentDetails(t), share))
 		b.WriteString("\n\n")
 	}
 	return strings.TrimSpace(b.String())
@@ -469,16 +333,12 @@ func invoiceMessageText(texts []string) string {
 // words are ours, the provider's go to the log.
 func inboxInvoiceAskFailure(c echo.Context, ctx context.Context, sess inboxMateSession, err error) error {
 	log.Printf("inbox: read invoice: %v", err)
-	var badReply *inboxMateReplyError
 	switch {
 	case errors.Is(err, errInboxMateTimedOut) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return inboxError(c, http.StatusGatewayTimeout, errInboxMateTimedOut.Error()+", so the invoice wasn't read")
 	case c.Request().Context().Err() != nil:
 		return nil // the caller went away
-	case errors.As(err, &badReply):
-		return inboxError(c, http.StatusBadGateway, "Mate's answer couldn't be used, so the invoice wasn't read.")
-	case openRouterModelUnavailable(err):
-		return inboxError(c, http.StatusBadGateway, "OpenRouter can't run "+sess.model+", so the invoice wasn't read. Choose another model in Settings → Mate → Document indexing.")
 	}
-	return inboxError(c, http.StatusBadGateway, "Mate couldn't reach the model, so the invoice wasn't read.")
+	msg, _ := mateAskFailureWords(sess, err, "the invoice wasn't read")
+	return inboxError(c, http.StatusBadGateway, msg)
 }

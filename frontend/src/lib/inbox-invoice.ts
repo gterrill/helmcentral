@@ -26,12 +26,6 @@ export interface InvoiceRead {
   message?: string
 }
 
-/** Where a read stands, as the Inbox holds it between the tap on Log a service and the end of the form. */
-export type InvoiceReadState =
-  | { state: 'reading' }
-  | { state: 'done'; answer: InvoiceRead }
-  | { state: 'failed'; message: string }
-
 /** The form fields Mate can fill, in the order the form shows them. */
 export type SuggestField = 'performedAt' | 'who' | 'cost' | 'currency' | 'description'
 
@@ -46,58 +40,78 @@ export const SUGGEST_FIELD_WORDS: Record<SuggestField, string> = {
   description: 'the description',
 }
 
-export type LogSuggestionValues = Partial<Record<SuggestField, string>>
+export const READING_LINE = 'Mate is reading the invoice…'
 
-/** What the log entry form is told about a read; it fills only blank fields the operator has not touched. */
-export type LogSuggestion =
-  | { state: 'reading' }
-  | {
-      state: 'done'
-      values: LogSuggestionValues
-      /** The date as the invoice prints it, with what it is the date of: "Printed 03/04/26". */
-      printedDate?: string
-      /** Lines the form shows beside what it filled: files not read, several jobs. */
-      notes: string[]
-    }
-  | { state: 'failed'; message: string }
-
-const NOTHING_FOUND = 'Mate found nothing to fill in.'
-
-export function logSuggestionFrom(read: InvoiceRead): LogSuggestion {
+/** The form values an answer gives, as the form holds them. */
+export function invoiceValues(read: InvoiceRead): Partial<Record<SuggestField, string>> {
   const f = read.fields
-  const values: LogSuggestionValues = {}
+  const values: Partial<Record<SuggestField, string>> = {}
   if (f.performed_at) values.performedAt = f.performed_at
   if (f.who) values.who = f.who
   if (typeof f.cost === 'number') values.cost = String(f.cost)
   if (f.currency) values.currency = f.currency
   if (f.description) values.description = f.description
+  return values
+}
+
+/** The line beside each field the invoice filled; the date also says how the invoice printed it. */
+export function invoiceFieldNotes(read: InvoiceRead): Partial<Record<SuggestField, string>> {
+  const notes: Partial<Record<SuggestField, string>> = {}
+  for (const field of SUGGEST_FIELDS) notes[field] = 'From the invoice'
+  if (read.date_as_printed) {
+    notes.performedAt = `From the invoice. Printed ${read.date_as_printed}${read.date_basis === 'invoice' ? ' (the invoice date)' : ''}`
+  }
+  return notes
+}
+
+/** The box's name for each form field, as it keys `missing`. */
+const SERVER_FIELD: Record<SuggestField, string> = {
+  performedAt: 'performed_at',
+  who: 'who',
+  cost: 'cost',
+  currency: 'currency',
+  description: 'description',
+}
+
+/** "The cost: no total on the page." The box's reasons often name the field already; then it is not named twice. */
+function reasonSentence(field: SuggestField, reason: string): string {
+  const word = SUGGEST_FIELD_WORDS[field]
+  const text = reason.charAt(0).toUpperCase() + reason.slice(1)
+  return `${reason.toLowerCase().includes(word.replace(/^the /, '')) ? text : `${word.charAt(0).toUpperCase()}${word.slice(1)}: ${reason}`}.`
+}
+
+/** "a, b and c" (no comma before the and, as written here); disjunction gives "a, b or c". */
+function fieldWords(fields: readonly SuggestField[], type: 'conjunction' | 'disjunction' = 'conjunction'): string {
+  return new Intl.ListFormat('en-AU', { style: 'long', type }).format(fields.map((f) => SUGGEST_FIELD_WORDS[f]))
+}
+
+/** The lines under the form once an answer is in: what was filled and kept, what was missing, then the files not read and the box's own notes. */
+export function invoiceStatusLines(read: InvoiceRead, { filled, kept }: { filled: readonly SuggestField[]; kept: readonly SuggestField[] }): string[] {
+  const values = invoiceValues(read)
+  const lines: string[] = []
+  if (filled.length > 0) lines.push(`Mate filled in ${fieldWords(filled)} from the invoice.`)
+  if (kept.length > 0) lines.push(`You had already filled in ${fieldWords(kept)}, so ${kept.length === 1 ? 'it' : 'they'} stayed.`)
+  const found = SUGGEST_FIELDS.filter((f) => values[f] !== undefined)
+  const notFound = SUGGEST_FIELDS.filter((f) => values[f] === undefined)
+  // A field the box dropped says why; one it never had a reason for is just not found.
+  const reasons = notFound.flatMap((f) => {
+    const why = read.missing[SERVER_FIELD[f]]
+    return why ? [reasonSentence(f, why)] : []
+  })
+  const unexplained = notFound.filter((f) => !read.missing[SERVER_FIELD[f]])
+  if (found.length > 0 && unexplained.length > 0) lines.push(`It didn't find ${fieldWords(unexplained, 'disjunction')}.`)
+  if (found.length > 0) lines.push(...reasons)
 
   const notes = read.not_read.map((n) => n.reason)
-  if (Object.keys(values).length === 0) {
-    if (read.message || notes.length === 0) notes.unshift(read.message ?? NOTHING_FOUND)
+  if (found.length === 0) {
+    notes.unshift(...(read.message ? [read.message] : []), ...reasons)
   } else if (read.several_jobs) {
     notes.push('The invoice lists several jobs, so the cost is for the whole invoice.')
   }
-
-  let printedDate: string | undefined
-  if (values.performedAt && read.date_as_printed) {
-    printedDate = `Printed ${read.date_as_printed}${read.date_basis === 'invoice' ? ' (the invoice date)' : ''}`
-  }
-  return { state: 'done', values, printedDate, notes }
+  return [lines.join(' '), ...notes].filter((l) => l !== '')
 }
 
-/** What the equipment picker is told about a read: the printed name to search for. */
-export type SearchHint =
-  | { state: 'reading' }
-  | { state: 'done'; text: string }
-  | { state: 'failed'; message: string }
-
-export function searchHintFrom(read: InvoiceReadState): SearchHint {
-  return read.state === 'done' ? { state: 'done', text: read.answer.equipment_hint } : read
-}
-
-/** "a", "a and b", "a, b and c"; with or: "a, b or c". */
-export function joinWords(words: readonly string[], joiner: 'and' | 'or' = 'and'): string {
-  if (words.length <= 1) return words.join('')
-  return `${words.slice(0, -1).join(', ')} ${joiner} ${words[words.length - 1]}`
+/** The line under the equipment search once the invoice has named something. */
+export function invoiceSeedLine(hint: string): string {
+  return `Mate read “${hint}” on the invoice. Pick the item it belongs to.`
 }

@@ -30,17 +30,27 @@ wasn't sent." Reading a picture means sending the picture, and the operator chos
 to send none. The route is a POST at write tier because it makes a paid call. It
 reads `inboxFilePath` and claims nothing, so no Inbox column changes.
 
-**Redaction is one pure function, `redactInvoiceText`, and it is best effort.** It
-replaces each match with "[removed]":
+**Redaction is one pure function, `redactPaymentDetails`, and it is best effort.**
+It first turns every Unicode space (no-break, thin, tab) into a plain space and
+every dash look-alike (the non-breaking hyphen, en and em dashes, the minus sign)
+into a hyphen, so a different character cannot get a number past a pattern. What
+goes to Mate is that normalised text. Then it replaces each match with "[removed]":
 
 - a card number of 13 to 19 digits that passes the Luhn check, run together or
-  grouped by spaces or hyphens (4-4-4-4, or the 4-6-5 of Amex);
-- an IBAN, bare when its mod-97 check digits come out, or after the label "IBAN"
+  grouped by spaces or hyphens (4-4-4-4, or the 4-6-5 of Amex). When more digits
+  follow, the longest start of the run that passes Luhn goes and the rest stays, so
+  a year after a card is kept;
+- an IBAN, bare when its mod-97 check digits come out (also when it starts partway
+  along a run of groups, or ends in a short last group), or after the label "IBAN"
   whatever they say;
-- a SWIFT or BIC code of 8 or 11 capitals after its label;
-- a BSB after "BSB";
-- an account number of at least six digits after "Account", "Acct", "Acc" or "A/C",
-  with or without "No." or "Number".
+- a SWIFT or BIC code of 8 or 11 capitals after its label, with a little label text
+  allowed between, as in "SWIFT Code (BIC)" or "SWIFT/BIC";
+- a BSB after "BSB", with or without "No." or "Number";
+- an account number after "Account", "Acct", "Acc" or "A/C", with or without "No."
+  or "Number", when the run of digits, single spaces and hyphens after the label
+  holds at least six digits, whatever the grouping. The run stops at a line break,
+  two spaces in a row (a table cell), or any other character, so an amount in the
+  next cell is kept.
 
 It leaves invoice numbers, part numbers, totals, dates, ABN and GST figures, and
 **phone numbers** alone. A phone number is the business's own line, printed to be
@@ -63,8 +73,9 @@ the picker, before the pick. The Inbox sends PDFs first and photos after, five a
 most, with an `AbortController` that Cancel in the picker, Cancel in the form, Save
 and leaving the page abort. A late answer from a read that was stopped, or replaced
 by a newer one, is ignored. The Inbox sends nothing when Mate is off, and nothing
-when an entry an earlier Save made is waiting to be reopened, since the invoice was
-read already. There is no cache: cancelling and tapping again asks again, and pays
+when an entry an earlier Save made is waiting and the operator picks the same item
+again to reopen it, since the invoice was read already. Picking a different item
+starts a fresh entry, so the read starts then. There is no cache: cancelling and tapping again asks again, and pays
 again.
 
 **The form opens at once and fills in later.** It shows "Mate is reading the
@@ -94,9 +105,12 @@ instructions.
 
 The answer also says which date it is (`date_basis` "work" or "invoice"), the date
 as printed, whether the invoice lists several jobs, and a reason for each field it
-left out. Several jobs give one entry with the whole cost and a description that
-lists the jobs, and the form says the cost is for the whole invoice. When nothing
-is found, the answer carries "Mate found nothing to fill in."
+left out, and the form shows that reason in place of "didn't find". Several jobs
+give one entry with the whole cost and a description that lists the jobs, and the
+form says the cost is for the whole invoice. When no form field is found, the
+answer carries "Mate found nothing to fill in.", also when Mate gave an equipment
+hint, since the message is about the form's fields. Mate's own "missing" is read
+only when it is an object.
 
 ## When it fails
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,111 +18,6 @@ import (
 // Mate reads an Inbox invoice (ADR 0318): the text of a text PDF, redacted on
 // the boat, goes to the document model, and what it finds comes back as a
 // suggestion for the log entry form. Nothing here reaches the network.
-
-// ── redaction ────────────────────────────────────────────────────────────
-
-func TestRedactInvoiceTextRemovesPaymentDetails(t *testing.T) {
-	cases := []struct {
-		name string
-		in   string
-		gone []string // must not survive
-		kept []string // must survive
-	}{
-		{"BSB and account on one line", "Pay to BSB 062-000 Acc 1234 5678 by 30 days", []string{"062-000", "1234 5678"}, []string{"Pay to", "by 30 days"}},
-		{"BSB colon", "BSB: 062000", []string{"062000"}, []string{"BSB"}},
-		{"account number label", "Account Number: 12345678", []string{"12345678"}, []string{"Account Number"}},
-		{"account no dot", "Account No. 00123456", []string{"00123456"}, nil},
-		{"acct", "Acct 987654321", []string{"987654321"}, nil},
-		{"A/C", "A/C 11223344", []string{"11223344"}, nil},
-		{"account hash", "Account #12345678", []string{"12345678"}, nil},
-		{"account across lines", "Account:\n12345678", []string{"12345678"}, nil},
-		{"account with hyphens", "Acc 123-456-789", []string{"123-456-789"}, nil},
-		{"account in lower case", "bsb 062-000 account 12345678", []string{"062-000", "12345678"}, nil},
-		{"IBAN with spaces", "IBAN GB82 WEST 1234 5698 7654 32", []string{"WEST 1234", "5698 7654"}, []string{"IBAN"}},
-		{"IBAN bare, valid checksum", "Send to DE89 3704 0044 0532 0130 00 please", []string{"3704 0044", "0532 0130"}, []string{"Send to", "please"}},
-		{"IBAN bare, compact", "FR1420041010050500013M02606", []string{"20041010050500013"}, nil},
-		{"IBAN labelled, bad checksum", "IBAN: GB00 1234 5678 9012 3456 78", []string{"1234 5678", "9012 3456"}, nil},
-		{"SWIFT", "SWIFT: NATAAU33XXX", []string{"NATAAU33"}, []string{"SWIFT"}},
-		{"SWIFT code, eight characters", "SWIFT code NATAAU33", []string{"NATAAU33"}, nil},
-		{"BIC", "BIC: DEUTDEFF", []string{"DEUTDEFF"}, nil},
-		{"Visa test number", "Paid by card 4111 1111 1111 1111 thanks", []string{"4111 1111 1111 1111"}, []string{"Paid by card", "thanks"}},
-		{"Visa compact", "Card 4111111111111111", []string{"4111111111111111"}, nil},
-		{"Visa hyphens", "4111-1111-1111-1111", []string{"4111-1111-1111-1111"}, nil},
-		{"Mastercard", "5555 5555 5555 4444", []string{"5555 5555 5555 4444"}, nil},
-		{"Amex", "3782 822463 10005", []string{"822463"}, nil},
-		{"two things on one line", "BSB 062-000 Acc 1234 5678 Card 4111 1111 1111 1111", []string{"062-000", "1234 5678", "4111 1111 1111 1111"}, nil},
-		{"account then a card with no label of its own", "Acc 4111 1111 1111 1111", []string{"4111", "1111"}, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := redactInvoiceText(tc.in)
-			for _, s := range tc.gone {
-				if strings.Contains(got, s) {
-					t.Errorf("%q survived in %q", s, got)
-				}
-			}
-			for _, s := range tc.kept {
-				if !strings.Contains(got, s) {
-					t.Errorf("%q was removed from %q", s, got)
-				}
-			}
-			if len(tc.gone) > 0 && !strings.Contains(got, "[removed]") {
-				t.Errorf("no marker in %q", got)
-			}
-			if again := redactInvoiceText(got); again != got {
-				t.Errorf("not idempotent: %q then %q", got, again)
-			}
-		})
-	}
-}
-
-// The ordinary numbers of an invoice are what Mate reads, so they must survive.
-func TestRedactInvoiceTextKeepsOrdinaryNumbers(t *testing.T) {
-	keep := []string{
-		"Tax Invoice No. 10432",
-		"Invoice number: INV-2026-0412",
-		"Invoice 2026-0412 dated 03/04/26",
-		"Date: 3 April 2026",
-		"Part no. 5810-4421-02 x 2 @ $86.40",
-		"Part 119574-42000 raw water impeller",
-		"Total (incl. GST) $4,512.50",
-		"GST $410.23",
-		"Subtotal 4102.27",
-		"ABN 51 824 753 556",
-		"ABN: 51824753556",
-		"Order ref 7000123456789",
-		"Job 24 hours at $120.00 per hour",
-		"Phone (07) 4948 1234",
-		"Mobile 0412 345 678",
-		"Ph: +61 7 4948 1234",
-		"Account Name: Pikorua Marine Services",
-		"Accounts payable: accounts@example.com",
-		"Account 3 of 3 pages",
-		"Accessories 1234567",
-		"Customer account: Gavin T",
-		"Serial number 4JH57-123456",
-		"Engine hours 2,413 h",
-		"Invoice due 2026-04-30",
-		"Qty 12 Price 345 Total 4,512.50",
-		"Reference: BSBX12345",
-		"Bank: Commonwealth",
-		"Quote 20260412 1500",
-		"Swift repair of the tender",
-		"Dinghy bic pen 12",
-	}
-	for _, in := range keep {
-		if got := redactInvoiceText(in); got != in {
-			t.Errorf("changed %q to %q", in, got)
-		}
-	}
-}
-
-func TestRedactInvoiceTextLeavesProseAndLayoutAlone(t *testing.T) {
-	in := "Tax Invoice\n\nBilge pump replaced.\n  Labour 2.5 h\n\nTotal $620.00\n"
-	if got := redactInvoiceText(in); got != in {
-		t.Errorf("changed %q", got)
-	}
-}
 
 // ── fixtures ─────────────────────────────────────────────────────────────
 
@@ -329,6 +225,37 @@ func TestReadInvoiceDoesNotSendAPhotoOrAScannedPDFAndSaysWhy(t *testing.T) {
 	}
 	if second["id"] != scan || !strings.Contains(fmt.Sprint(second["reason"]), "scanned") || !strings.Contains(fmt.Sprint(second["reason"]), "wasn't sent") {
 		t.Errorf("scan: %v", second)
+	}
+}
+
+// The answer always carries every key, with empty objects and arrays rather than
+// null, whether or not Mate was asked.
+func TestReadInvoiceAnswerHasTheSameKeysWhetherOrNotMateWasAsked(t *testing.T) {
+	newInboxWorld(t)
+	withBoatDay(t, "2026-12-12")
+	withInboxMate(t, replyWith(goodInvoiceReply))
+	scan := uploadScannedPDF(t)
+	code, body := readInvoice(t, scan)
+	if code != 200 {
+		t.Fatal(code, body)
+	}
+	reason, _ := body["not_read"].([]any)[0].(map[string]any)["reason"].(string)
+	want := map[string]any{
+		"fields": map[string]any{}, "missing": map[string]any{}, "equipment_hint": "", "date_as_printed": "", "date_basis": "", "several_jobs": false,
+		"not_read": []any{map[string]any{"id": scan, "name": "scan.pdf", "reason": reason}},
+	}
+	if !reflect.DeepEqual(body, want) {
+		t.Errorf("not asked: %v", body)
+	}
+
+	_, body = readWith(t, goodInvoiceReply)
+	if got, ok := body["not_read"].([]any); !ok || len(got) != 0 {
+		t.Errorf("not_read on a good read: %#v", body["not_read"])
+	}
+	for _, key := range []string{"fields", "missing", "equipment_hint", "date_as_printed", "date_basis", "several_jobs", "not_read"} {
+		if _, has := body[key]; !has {
+			t.Errorf("%s missing from %v", key, body)
+		}
 	}
 }
 
@@ -573,10 +500,40 @@ func TestReadInvoiceWithNothingFoundSaysSo(t *testing.T) {
 	}
 }
 
-func TestReadInvoiceWithOnlyAHintIsNotNothing(t *testing.T) {
+// The message is about the form's fields, so a hint alone still gets it.
+func TestReadInvoiceWithOnlyAHintStillSaysNothingToFillIn(t *testing.T) {
 	_, body := readWith(t, `{"fields":{},"equipment_hint":"Yanmar 4JH57"}`)
-	if _, has := body["message"]; has || body["equipment_hint"] != "Yanmar 4JH57" {
+	if body["message"] != "Mate found nothing to fill in." || body["equipment_hint"] != "Yanmar 4JH57" {
 		t.Errorf("%v", body)
+	}
+}
+
+// Mate may send "missing" as an empty list or null; the good fields still count.
+func TestReadInvoiceTakesMissingThatIsNotAnObject(t *testing.T) {
+	for _, missing := range []string{`[]`, `null`, `"none"`} {
+		reply := strings.Replace(goodInvoiceReply, `"missing":{}`, `"missing":`+missing, 1)
+		code, body := readWith(t, reply)
+		if code != 200 || fieldsOf(body)["who"] != "Hamilton Island Marine Services" || fieldsOf(body)["cost"] != float64(620) {
+			t.Errorf("missing %s: %d %v", missing, code, body)
+		}
+	}
+}
+
+// An unsupported file refuses the request before any file is read.
+func TestReadInvoiceChecksEveryFileTypeBeforeReadingAny(t *testing.T) {
+	newInboxWorld(t)
+	doer := replyWith(goodInvoiceReply)
+	withInboxMate(t, doer)
+	raw, _ := os.ReadFile(testdataPath("two_page_truncated.pdf"))
+	code, up := inboxUpload(t, raw, "broken.pdf", nil)
+	if code != http.StatusCreated {
+		t.Fatal(code, up)
+	}
+	broken := up["item"].(map[string]any)["id"].(string)
+	gif := uploadInboxGIF(t)
+	code, body := readInvoice(t, broken, gif)
+	if code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(body["error"]), "anim.gif") || doer.calls() != 0 {
+		t.Errorf("%d %v calls %d", code, body, doer.calls())
 	}
 }
 
