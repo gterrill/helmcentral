@@ -3,8 +3,8 @@
 The Inbox is where photos and PDFs from your phone wait until you've looked
 through them. You share a whole camera roll in one go and throw away the shots
 you don't want. Later, on the laptop or tablet where it's easier to see what
-you're doing, you put the rest on a passage, on an equipment item or a job, or
-into Documents.
+you're doing, you put the rest on a passage, on an equipment item or a job, onto a service log
+entry, or into Documents.
 
 - Share from the phone: Pick as many photos and PDFs as you like on the upload
   page. Each photo is shrunk on the phone first, so a roll of photos doesn't
@@ -333,7 +333,9 @@ never picks for you.
   on that device, already ticked. If it has been deleted or closed since, nothing
   is ticked.
 - PDFs and other files: Only JPEG or PNG photos can go on equipment or a job. The
-  buttons stay off if nothing marked is one. If you marked photos and other files
+  buttons stay off if nothing marked is one. A PDF invoice goes on a log entry
+  instead, as described under [Logging a service from an
+  invoice](#logging-a-service-from-an-invoice). If you marked photos and other files
   together, the photos go and Helmcentral tells you how many files stayed. They
   stay marked, so **Send to Documents** is one tap away.
 - One photo at a time: If one can't be added, it stays in the Inbox with the
@@ -342,6 +344,35 @@ never picks for you.
 
 Each photo leaves the Inbox once it's on the item or job. It's also kept in
 Documents, as every equipment photo is.
+
+## Logging a service from an invoice
+
+Mark the invoice and tap **Log a service**. The invoice can be a PDF or a photo
+of the paper. A list opens with a search box, the same one used for equipment.
+Pick the item the work was done on and tap **Choose**. The **Add log entry**
+form opens on that item with **Kind** set to **Maintenance**. You can change it
+to **Repair** or **Improvement**, and you fill in the date, hours, what was done,
+who did it, the cost and any parts, as you would for any log entry.
+
+Under the form it says what will go on the entry, such as "Invoice: yard-invoice.pdf, added when you save". Nothing leaves the Inbox until you tap
+**Save**. If you tap **Cancel**, nothing is sent and the invoice stays marked.
+
+- Several files: A paper invoice with three pages can be three photos. Mark them
+  all and they go on the one entry, one after another.
+- Photos and PDFs: A JPEG, a PNG or a PDF can go on a log entry. If you marked
+  other files too, those stay in the Inbox, marked, and Helmcentral tells you how
+  many.
+- If adding fails: The entry is already saved, so Helmcentral says why the files
+  weren't added and shows **Try again**. The files that didn't go stay in the
+  Inbox with the reason beside them.
+- Where the invoice ends up: It shows on the entry in the item's Maintenance block.
+  It's also kept in Documents, with no folder. If you need it on a later entry, pick
+  the same file again on that entry. Helmcentral recognises it and uses the copy
+  it already has.
+
+This is for logging work that's done. Completing a scheduled rule is still done
+from **Jobs** or the service schedule, as described in [Log a
+service](../how-to/log-a-service.md).
 
 ## Deleting
 
@@ -357,6 +388,8 @@ is being filed".
   other way has none.
 - Anyone who can make changes can share, and an item doesn't say who sent it.
 - Helmcentral doesn't guess which equipment item or job a photo is of. You pick it.
+  It doesn't read an invoice for you either. You type in the date, who and the
+  cost yourself.
   Mate says only that a photo looks like equipment.
 - Mate can be wrong about what a photo is, or what it shows. It's a suggestion and
   you read every title before you confirm.

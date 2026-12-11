@@ -1,5 +1,6 @@
 import { invalidateDocumentLists } from '@/hooks/use-documents'
 import { equipmentPhotosAdded } from '@/hooks/use-inventory'
+import { maintenanceLogRecordApplied } from '@/hooks/use-maintenance'
 import { openJobRecordApplied } from '@/hooks/use-open-jobs'
 import { apiRequest, invalidateQueries } from '@/lib/api-query'
 import { errorMessage } from '@/lib/errors'
@@ -70,6 +71,9 @@ const PHOTO_MIMES: readonly string[] = ['image/jpeg', 'image/png']
 
 /** Whether the box takes this item as a photo for equipment or a job. */
 export const isPhotoItem = (item: Pick<InboxItem, 'mime'>): boolean => PHOTO_MIMES.includes(item.mime)
+
+/** Whether a service log entry takes this item: a JPEG or PNG photo, or a PDF such as an invoice. */
+export const isLogAttachmentItem = (item: Pick<InboxItem, 'mime'>): boolean => isPhotoItem(item) || item.mime === 'application/pdf'
 
 /** What the phone knew about a file, sent beside it. A missing field is left out. */
 export interface InboxUploadMeta {
@@ -252,6 +256,12 @@ export const inboxApi = {
   fileToOpenJob: (jobId: string, items: readonly { id: string }[]): Promise<InboxFilingResult[]> =>
     fileInChunks('/api/inbox/file-to-open-job', { job_id: jobId }, items, () => {
       openJobRecordApplied()
+      invalidateDocumentLists({ counts: true })
+    }),
+  /** Photos and PDFs, onto a service log entry that already exists. */
+  fileToLogEntry: (logEntryId: string, items: readonly { id: string }[]): Promise<InboxFilingResult[]> =>
+    fileInChunks('/api/inbox/file-to-log-entry', { log_entry_id: logEntryId }, items, () => {
+      maintenanceLogRecordApplied()
       invalidateDocumentLists({ counts: true })
     }),
   /**

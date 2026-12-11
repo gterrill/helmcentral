@@ -197,7 +197,10 @@ export interface MaintenanceLogEntry {
   created_at: string
   updated_at: string
   parts: MaintenanceLogPart[]
+  /** JPEG and PNG photos only, in strip order. */
   photo_ids: string[]
+  /** PDFs such as an invoice, in strip order. */
+  pdfs: { id: string; name: string }[]
 }
 
 export interface MaintenanceLogPartInput {

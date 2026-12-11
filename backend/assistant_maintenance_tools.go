@@ -521,6 +521,7 @@ type assistantMaintenanceLogRow struct {
 	Currency    string                        `json:"currency,omitempty"`
 	Parts       []assistantMaintenanceLogPart `json:"parts,omitempty"`
 	PhotoCount  int                           `json:"photo_count,omitempty"`
+	PDFCount    int                           `json:"pdf_count,omitempty"`
 	Link        string                        `json:"link"`
 }
 
@@ -606,7 +607,7 @@ func (d assistantToolDeps) executeGetMaintenanceLog(ctx context.Context, raw jso
 		row := assistantMaintenanceLogRow{
 			ID: e.ID, EquipmentID: e.EquipmentID, PerformedAt: e.PerformedAt, EngineHours: e.Hours,
 			Kind: e.Kind, Description: e.Description, Who: e.Who, Cost: e.Cost, Currency: e.Currency,
-			PhotoCount: len(e.PhotoIDs), Link: assistantMaintenanceLink,
+			PhotoCount: len(e.PhotoIDs), PDFCount: len(e.PDFs), Link: assistantMaintenanceLink,
 		}
 		if e.RuleID != nil {
 			row.RuleID = *e.RuleID
@@ -736,7 +737,8 @@ var mateToolGetMaintenanceLog = mateTool{
 	function: openRouterFunctionDef{
 		Description: "Read the maintenance log, newest first: what was done, when, at what cumulative " +
 			"engine hours (engine_hours, which equals the meter only if no meter replacement is " +
-			"recorded), by whom, what it cost and which parts were used. Filter by equipment (an id from " +
+			"recorded), by whom, what it cost, which parts were used and how many photos (photo_count) " +
+			"and PDFs such as invoices (pdf_count) are attached. Filter by equipment (an id from " +
 			"find_equipment), by rule (an id from list_maintenance) or by a since date. Use it to see " +
 			"when something was last serviced and how the actual history compares with the rule.",
 		Parameters: json.RawMessage(`{

@@ -531,6 +531,9 @@ export function MaintenanceCompleteDialog({ rule, equipmentLabel, onCancel, onCo
             <p className="text-sm text-muted-foreground">Logged. Add photos if you like, then close.</p>
             <PhotoStripEditor
               photos={completedEntry.photo_ids.map((id) => ({ id, previewUrl: `${apiBaseUrl}/api/documents/${encodeURIComponent(id)}/content`, isCover: false }))}
+              files={completedEntry.pdfs}
+              acceptPdf
+              showMakeCover={false}
               onFilesPicked={(files) => { void handleFilesPicked(files) }}
               onMakeCover={() => {}}
               onRemove={(id) => { void handleRemovePhoto(id) }}
@@ -574,6 +577,12 @@ interface MaintenanceLogEntryDialogProps {
   // update - so the caller never has to guess.
   onSave: (input: MaintenanceLogEntryInput, existingId: string | null) => Promise<MaintenanceLogEntry>
   onDelete?: (id: string) => Promise<void>
+  /** The kind a new entry starts as; a repair when not given. */
+  defaultKind?: MaintenanceLogKind
+  /** Files the caller will put on the entry once it is saved (an invoice from
+   * the Inbox). `label` says what they are; `attach` runs after the first save
+   * and may throw, which leaves the entry saved and offers Try again. */
+  attachment?: { label: string; attach: (entryId: string) => Promise<void> }
 }
 
 export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
@@ -582,9 +591,9 @@ export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
   improvement: 'Improvement',
 }
 
-export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete }: MaintenanceLogEntryDialogProps) {
+export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', attachment }: MaintenanceLogEntryDialogProps) {
   const [form, setForm] = useState<LogFormState>(() => blankForm())
-  const [kind, setKind] = useState<MaintenanceLogKind>('repair')
+  const [kind, setKind] = useState<MaintenanceLogKind>(entry?.kind ?? defaultKind)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [savedEntry, setSavedEntry] = useState<MaintenanceLogEntry | null>(entry ?? null)
@@ -597,6 +606,10 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
   // save" separately, so Save stays available (and Done reads as Cancel)
   // for as long as there is something it would actually save.
   const [dirty, setDirty] = useState(false)
+  // Whether the caller's files are on the saved entry, and why not when they are not.
+  const [attached, setAttached] = useState(false)
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const [attaching, setAttaching] = useState(false)
 
   const { items, loading: itemsLoading, error: itemsError } = useEquipment(open ? {} : null)
   useUnsavedWorkReport('maintenance-entry', open && dirty)
@@ -604,10 +617,12 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
   useEffect(() => {
     if (open) {
       setForm(entry ? formFromEntry(entry) : blankForm())
-      setKind(entry?.kind ?? 'repair')
+      setKind(entry?.kind ?? defaultKind)
       setSavedEntry(entry ?? null)
       setDirty(false)
       setError(null)
+      setAttached(false)
+      setAttachError(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, entry?.id])
@@ -628,6 +643,22 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
     setDirty(true)
   }
 
+  // Puts the caller's files on the entry. The entry stays saved whatever
+  // happens here: a failure is shown with Try again, never undone.
+  const attachTo = async (entryId: string) => {
+    if (!attachment) return
+    setAttaching(true)
+    setAttachError(null)
+    try {
+      await attachment.attach(entryId)
+      setAttached(true)
+    } catch (err) {
+      setAttachError(errorMessage(err))
+    } finally {
+      setAttaching(false)
+    }
+  }
+
   const handleSave = async () => {
     setSaving(true)
     setError(null)
@@ -641,6 +672,7 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
       // The saved date stays put if the boat's day turns while the dialog is open.
       setForm((prev) => ({ ...prev, performedAt }))
       setDirty(false)
+      if (attachment && !attached) await attachTo(result.id)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -699,7 +731,7 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
       <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEditing ? 'Edit log entry' : 'Add log entry'}</DialogTitle>
-          <DialogDescription>A repair or improvement, standalone - not tied to a rule.</DialogDescription>
+          <DialogDescription>A service, repair or improvement on this item - not tied to a schedule rule.</DialogDescription>
         </DialogHeader>
 
         <FieldGroup>
@@ -777,6 +809,9 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
               <FieldLabel>Photos</FieldLabel>
               <PhotoStripEditor
                 photos={savedEntry.photo_ids.map((id) => ({ id, previewUrl: `${apiBaseUrl}/api/documents/${encodeURIComponent(id)}/content`, isCover: false }))}
+                files={savedEntry.pdfs}
+                acceptPdf
+                showMakeCover={false}
                 onFilesPicked={(files) => { void handleFilesPicked(files) }}
                 onMakeCover={() => {}}
                 onRemove={(id) => { void handleRemovePhoto(id) }}
@@ -785,6 +820,18 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
           )}
         </FieldGroup>
 
+        {attachment && !attached && !attachError && !attaching && !savedEntry && (
+          <p className="text-sm text-muted-foreground">{attachment.label}, added when you save</p>
+        )}
+        {attaching && <p className="text-sm text-muted-foreground" role="status">Adding {attachment?.label}...</p>}
+        {attachError && (
+          <div className="flex flex-col gap-2">
+            <FieldError errors={[{ message: `The entry was saved, but ${attachment?.label ?? 'the files'} could not be added: ${attachError}` }]} />
+            <Button type="button" variant="outline" size="sm" className="self-start" disabled={attaching || !savedEntry} onClick={() => { if (savedEntry) void attachTo(savedEntry.id) }}>
+              Try again
+            </Button>
+          </div>
+        )}
         {error && <FieldError errors={[{ message: error }]} />}
 
         <DialogFooter>

@@ -1156,8 +1156,10 @@ func inboxPhotoRefusal(it inboxItem, where string) error {
 type photoDestination struct {
 	field string
 	where string
-	check func(id string) error
-	link  func(id, documentID string) error
+	// refuse says why this item cannot go on the destination, or nil when it can.
+	refuse func(it inboxItem) error
+	check  func(id string) error
+	link   func(id, documentID string) error
 	// linked returns the id of the target's photo with these bytes, or "" when it has none.
 	linked  func(id, sha string) (string, error)
 	refusal func(err error) (string, bool)
@@ -1166,8 +1168,9 @@ type photoDestination struct {
 // equipmentDestination is the destination for photos on an equipment item.
 func equipmentDestination(docs *documentStore) photoDestination {
 	return photoDestination{
-		field: "equipment_id",
-		where: "equipment",
+		field:  "equipment_id",
+		where:  "equipment",
+		refuse: func(it inboxItem) error { return inboxPhotoRefusal(it, "equipment") },
 		check: func(id string) error {
 			ok, err := docs.EquipmentExists(id)
 			if err != nil {
@@ -1195,8 +1198,9 @@ func equipmentRefusal(err error) (string, bool) {
 // openJobDestination is the destination for photos on a job still open.
 func openJobDestination(docs *documentStore) photoDestination {
 	return photoDestination{
-		field: "job_id",
-		where: "a job",
+		field:  "job_id",
+		where:  "a job",
+		refuse: func(it inboxItem) error { return inboxPhotoRefusal(it, "a job") },
 		check: func(id string) error {
 			status, err := docs.OpenJobStatus(id)
 			if err != nil {
@@ -1218,6 +1222,48 @@ func jobRefusal(err error) (string, bool) {
 		return "that job no longer exists", true
 	case errors.Is(err, errOpenJobClosed):
 		return errOpenJobClosed.Error(), true
+	}
+	return "", false
+}
+
+// inboxLogEntryRefusal is the refusal for an item that cannot go on a service
+// log entry, or nil when it can: JPEG and PNG photos and PDFs. The Inbox never
+// holds HEIC, so GIF and WebP are what this refuses.
+func inboxLogEntryRefusal(it inboxItem) error {
+	if isPhotoMIME(it.MIME) || it.MIME == "application/pdf" {
+		return nil
+	}
+	switch it.MIME {
+	case "image/gif":
+		return refusedf("only JPEG or PNG photos or a PDF can go on a log entry; this one is a GIF")
+	case "image/webp":
+		return refusedf("only JPEG or PNG photos or a PDF can go on a log entry; this one is a WebP")
+	}
+	return refusedf("only JPEG or PNG photos or a PDF can go on a log entry; this file isn't one")
+}
+
+// logEntryDestination is the destination for photos and PDFs on a service log
+// entry. A PDF is linked as an entry's photo is; the entry's strip tells them
+// apart by type.
+func logEntryDestination(docs *documentStore) photoDestination {
+	return photoDestination{
+		field:  "log_entry_id",
+		where:  "a log entry",
+		refuse: inboxLogEntryRefusal,
+		check: func(id string) error {
+			_, err := docs.GetMaintenanceLogEntry(id)
+			return err
+		},
+		link:    docs.AddMaintenanceLogPhoto,
+		linked:  docs.MaintenanceLogPhotoIDBySHA,
+		refusal: logEntryRefusal,
+	}
+}
+
+// logEntryRefusal is the one place a log entry answer becomes words.
+func logEntryRefusal(err error) (string, bool) {
+	if errors.Is(err, errMaintenanceLogEntryNotFound) {
+		return "that log entry no longer exists", true
 	}
 	return "", false
 }
@@ -1245,7 +1291,7 @@ func clearIfAlreadyOnTarget(store *inboxStore, it inboxItem, targetID string, de
 // no new document behind (see inboxLibrary.copy).
 func fileInboxItemAsPhoto(store *inboxStore, lib *inboxLibrary, id, targetID string, dest photoDestination) (inboxResult, error) {
 	return withClaimedInboxItem(store, id, func(it inboxItem) (inboxResult, error) {
-		if err := inboxPhotoRefusal(it, dest.where); err != nil {
+		if err := dest.refuse(it); err != nil {
 			return inboxResult{}, err
 		}
 		if res, done, err := clearIfAlreadyOnTarget(store, it, targetID, dest); done || err != nil {
@@ -1275,6 +1321,11 @@ type inboxEquipmentBody struct {
 type inboxJobBody struct {
 	JobID string              `json:"job_id"`
 	Items []inboxPhotoRequest `json:"items"`
+}
+
+type inboxLogEntryBody struct {
+	LogEntryID string              `json:"log_entry_id"`
+	Items      []inboxPhotoRequest `json:"items"`
 }
 
 // fileInboxPhotosHandler is POST /api/inbox/file-to-equipment and
@@ -1310,8 +1361,8 @@ func fileInboxPhotosHandler[B any](newDestination func(*documentStore) photoDest
 					// already put on it still clears.
 					return func(req inboxPhotoRequest) (inboxResult, error) {
 						return withClaimedInboxItem(store, req.ID, func(it inboxItem) (inboxResult, error) {
-							// Only a photo can be on it as a photo; the same bytes as a PDF are a plain document.
-							if isPhotoMIME(it.MIME) {
+							// Only a file it takes can be on it; the same bytes as one it refuses are a plain document.
+							if dest.refuse(it) == nil {
 								if res, done, err := clearIfAlreadyOnTarget(store, it, targetID, dest); done || err != nil {
 									return res, err
 								}
@@ -1333,6 +1384,8 @@ var (
 		func(b *inboxEquipmentBody) (string, []inboxPhotoRequest) { return b.EquipmentID, b.Items })
 	fileInboxToOpenJobHandler = fileInboxPhotosHandler(openJobDestination,
 		func(b *inboxJobBody) (string, []inboxPhotoRequest) { return b.JobID, b.Items })
+	fileInboxToLogEntryHandler = fileInboxPhotosHandler(logEntryDestination,
+		func(b *inboxLogEntryBody) (string, []inboxPhotoRequest) { return b.LogEntryID, b.Items })
 )
 
 // ── POST /api/inbox/suggested-titles ─────────────────────────────────────
@@ -1453,6 +1506,7 @@ func inboxRoutes() []apiRoute {
 		{http.MethodPost, "/api/inbox/file-to-documents", tierWrite, fileInboxToDocumentsHandler},
 		{http.MethodPost, "/api/inbox/file-to-equipment", tierWrite, fileInboxToEquipmentHandler},
 		{http.MethodPost, "/api/inbox/file-to-open-job", tierWrite, fileInboxToOpenJobHandler},
+		{http.MethodPost, "/api/inbox/file-to-log-entry", tierWrite, fileInboxToLogEntryHandler},
 		{http.MethodPost, "/api/passage-photos-folder", tierWrite, passagePhotosFolderHandler},
 	}
 }

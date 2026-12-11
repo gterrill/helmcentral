@@ -25,8 +25,8 @@ whether it came from a scheduled rule or not.
 5. Tap **Complete**. The rule counts down again from the date you entered, and
    the hours if you gave them, and any acknowledgement on it clears. A date
    older than the last completion only adds to the history.
-6. If you like, add photos to the entry, such as a data plate, the old part or
-   the finished job, then close.
+6. If you like, add photos or a PDF to the entry, such as a data plate, the old
+   part, the finished job or the invoice, then close.
 7. If the rule has a linked procedure, a link to it is offered in case the
    steps need updating. It only opens if you tap it.
 
@@ -45,15 +45,37 @@ belongs in the item's history.
    it. Its readings from that day until the repair are left out of what
    Helmcentral learns as normal.
    The date can't be later than the repair's own.
-5. Save, then add photos if you like.
+5. Save, then add photos or a PDF invoice if you like.
+
+## Log a service from an invoice in the Inbox
+
+If the invoice is already in the [Inbox](../features/inbox.md), you can start the
+entry from there.
+
+1. Open **Inbox** and mark the invoice. It can be a PDF or photos of the paper. A
+   several-page paper invoice can be several photos, all marked.
+2. Tap **Log a service**, search for the item the work was done on, pick it and
+   tap **Choose**.
+3. The **Add log entry** form opens with **Kind** set to **Maintenance**. Change
+   it to **Repair** or **Improvement** if that's what it was. Fill in the date,
+   hours, description, who did it, the cost and the parts. Under the form it
+   shows the invoice that will go on the entry.
+4. Tap **Save**. The entry is saved and the marked files go onto it and leave the
+   Inbox. If the files can't be added, the entry is still saved. Helmcentral says
+   why and shows **Try again**.
+
+Tapping **Cancel** before **Save** sends nothing, and the invoice stays in the
+Inbox. To use the same invoice on a second entry later, pick the same file again
+with **Add from library** on that entry.
 
 ## Edit or delete a log entry
 
 Open the entry from the item's own Maintenance block to change any of its
-details, add or remove photos, or delete it. When you delete a log entry, any
-photo it carries is deleted too, but only if nothing else is using that photo.
-The photo strip works the same way as it does for an equipment item's own
-photos.
+details, add or remove photos and PDFs, or delete it. Photos show as pictures.
+A PDF shows as a file tile with its name, and tapping it opens it in Documents.
+Removing a photo or a PDF from an entry only takes it off the entry. It stays in
+Documents. Deleting an entry doesn't delete its photos or PDFs either, so they
+stay in Documents until you delete them there.
 
 ## Export the service log
 

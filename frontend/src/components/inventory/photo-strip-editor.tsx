@@ -1,7 +1,8 @@
 import { useRef, type ChangeEvent } from 'react'
-import { Camera, ImagePlus } from 'lucide-react'
+import { Camera, FileText, ImagePlus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { documentViewerHref } from '@/lib/document-citation'
 
 // ADR 0127 (the plan's A5): the equipment editor's photo row - thumbnails
 // in order, cover marked, no drag handles (Make cover is the only reorder
@@ -21,8 +22,20 @@ export interface PhotoStripPhoto {
   isCover: boolean
 }
 
+/** A non-image file on the strip, such as an invoice PDF: shown as a named tile that opens it in Documents. */
+export interface PhotoStripFile {
+  id: string
+  name: string
+}
+
 interface PhotoStripEditorProps {
   photos: PhotoStripPhoto[]
+  /** Files shown after the photos. Each can only be removed, never made the cover. */
+  files?: PhotoStripFile[]
+  /** The pickers also take a PDF. */
+  acceptPdf?: boolean
+  /** False hides Make cover, for a strip with no cover (a service log entry's). */
+  showMakeCover?: boolean
   /** Fired for BOTH Take photo and Add from library, already normalised to
    * a plain array regardless of the input's own `multiple`-ness. */
   onFilesPicked: (files: File[]) => void
@@ -40,7 +53,8 @@ interface PhotoStripEditorProps {
   canWrite?: boolean
 }
 
-export function PhotoStripEditor({ photos, onFilesPicked, onMakeCover, onRemove, exclusivePhotoIds, canWrite = true }: PhotoStripEditorProps) {
+export function PhotoStripEditor({ photos, files = [], acceptPdf = false, showMakeCover = true, onFilesPicked, onMakeCover, onRemove, exclusivePhotoIds, canWrite = true }: PhotoStripEditorProps) {
+  const accept = acceptPdf ? 'image/*,application/pdf' : 'image/*'
   const exclusiveSet = new Set(exclusivePhotoIds ?? [])
   const cameraInputRef = useRef<HTMLInputElement>(null)
   const libraryInputRef = useRef<HTMLInputElement>(null)
@@ -58,7 +72,7 @@ export function PhotoStripEditor({ photos, onFilesPicked, onMakeCover, onRemove,
 
   return (
     <div className="flex flex-col gap-2">
-      {photos.length > 0 && (
+      {(photos.length > 0 || files.length > 0) && (
         <div className="flex flex-wrap gap-2">
           {photos.map((photo) => (
             <div key={photo.id} className="flex w-20 min-w-0 flex-col items-center gap-1">
@@ -72,14 +86,16 @@ export function PhotoStripEditor({ photos, onFilesPicked, onMakeCover, onRemove,
               </div>
               {canWrite && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:text-primary disabled:pointer-events-none disabled:opacity-50"
-                    disabled={photo.isCover}
-                    onClick={() => onMakeCover(photo.id)}
-                  >
-                    Make cover
-                  </button>
+                  {showMakeCover && (
+                    <button
+                      type="button"
+                      className="text-muted-foreground hover:text-primary disabled:pointer-events-none disabled:opacity-50"
+                      disabled={photo.isCover}
+                      onClick={() => onMakeCover(photo.id)}
+                    >
+                      Make cover
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="text-muted-foreground hover:text-destructive"
@@ -100,6 +116,23 @@ export function PhotoStripEditor({ photos, onFilesPicked, onMakeCover, onRemove,
               )}
             </div>
           ))}
+          {files.map((file) => (
+            <div key={file.id} className="flex w-20 min-w-0 flex-col items-center gap-1">
+              <a
+                href={documentViewerHref(file.id)}
+                title={file.name}
+                className="flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-border bg-muted p-1 text-muted-foreground hover:text-primary"
+              >
+                <FileText className="h-6 w-6" aria-hidden="true" />
+                <span className="w-full truncate text-center text-[10px]">{file.name}</span>
+              </a>
+              {canWrite && (
+                <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => onRemove(file.id, false)}>
+                  Remove
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -117,7 +150,7 @@ export function PhotoStripEditor({ photos, onFilesPicked, onMakeCover, onRemove,
           <input
             ref={libraryInputRef}
             type="file"
-            accept="image/*"
+            accept={accept}
             multiple
             aria-label="Add from library"
             className="hidden"

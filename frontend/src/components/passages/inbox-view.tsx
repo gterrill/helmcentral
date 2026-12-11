@@ -1,8 +1,9 @@
-import { AlertTriangle, Compass, Copy, FileText, FolderInput, ImagePlus, ListChecks, Route, Trash2, Wrench } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { AlertTriangle, Compass, Copy, FileText, FolderInput, ImagePlus, ListChecks, Receipt, Route, Trash2, Wrench } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { FolderPickerDialog } from '@/components/documents/folder-picker-dialog'
+import { MaintenanceLogEntryDialog } from '@/components/inventory/maintenance-log-dialogs'
 import { InboxAssignDialog } from '@/components/passages/inbox-assign-dialog'
 import { InboxTargetDialog } from '@/components/passages/inbox-target-dialog'
 import { ConfirmDelete, EmptyState, Page } from '@/components/patterns'
@@ -10,9 +11,10 @@ import { Button } from '@/components/ui/button'
 import { useDocumentFolderTree } from '@/hooks/use-document-folder-tree'
 import { useInbox } from '@/hooks/use-inbox'
 import { useLocalStorageId } from '@/hooks/use-local-storage-id'
+import { createMaintenanceLogEntry, updateMaintenanceLogEntry } from '@/hooks/use-maintenance'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { errorMessage } from '@/lib/errors'
-import { filingOutcome, inboxApi, inboxPreviewUrl, isPhotoItem, plural, type InboxFilingResult, type InboxItem } from '@/lib/inbox-api'
+import { filingOutcome, inboxApi, inboxPreviewUrl, isLogAttachmentItem, isPhotoItem, plural, type InboxFilingResult, type InboxItem } from '@/lib/inbox-api'
 import { findBlurry, findDuplicates, groupInbox, isUnsortedByMate, itemCanAssign, type InboxGroup } from '@/lib/inbox-groups'
 import type { PassageSummary } from '@/lib/passages'
 import { cn } from '@/lib/utils'
@@ -62,6 +64,8 @@ const GROUP_HINTS: Partial<Record<InboxGroup['kind'], { lead: string; passage: s
   equipment: { lead: 'Mate took these for pictures of gear. Add them to an equipment item or a job', passage: 'to a passage' },
 }
 
+const ONLY_ON_LOG_ENTRY = 'Only JPEG or PNG photos or a PDF can go on a log entry'
+
 const UNDERWAY_WAIT = 'once the passage is recorded'
 
 function groupHint(group: InboxGroup): string | null {
@@ -101,8 +105,12 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   const inbox = useInbox()
   const timeZone = useVesselStateSelector(selectTimeZone)
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
-  const [dialog, setDialog] = useState<'passage' | 'documents' | 'equipment' | 'job' | 'bin' | null>(null)
+  const [dialog, setDialog] = useState<'passage' | 'documents' | 'equipment' | 'job' | 'bin' | 'log-pick' | 'log-form' | null>(null)
   const [busy, setBusy] = useState(false)
+  // The item a service is being logged on, and the marked files that go on its
+  // entry: those still to add, and those that cannot go on an entry and stay.
+  const [logTarget, setLogTarget] = useState<{ id: string; name: string; label: string } | null>(null)
+  const logFiles = useRef<{ pending: InboxItem[]; staying: string[] }>({ pending: [], staying: [] })
   // Why an item stayed after the last filing, by item id, shown beside its
   // picture until the next action.
   const [reasons, setReasons] = useState<Readonly<Record<string, string>>>({})
@@ -130,6 +138,8 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   // before anything is sent); the rest of a selection stays marked.
   const photos = useMemo(() => selected.filter(isPhotoItem), [selected])
   const others = useMemo(() => selected.filter((i) => !isPhotoItem(i)), [selected])
+  // A service log entry takes photos and PDFs; the rest of a selection stays marked.
+  const invoices = useMemo(() => selected.filter(isLogAttachmentItem), [selected])
   const toggle = (id: string) => setMarked((prev) => {
     const next = new Set(prev)
     if (!next.delete(id)) next.add(id)
@@ -156,6 +166,44 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   const onlyPhotosOn = (d: PhotoDestination) => `Only JPEG or PNG photos can go on ${d.noun}`
   const cannotAddTo = (d: PhotoDestination): string | null =>
     selected.length === 0 ? 'Mark some photos first' : photos.length === 0 ? onlyPhotosOn(d) : null
+
+  const cannotLogService =
+    selected.length === 0 ? 'Mark an invoice first' : invoices.length === 0 ? ONLY_ON_LOG_ENTRY : null
+
+  const pickLogTarget = (id: string, name: string) => {
+    logFiles.current = { pending: invoices, staying: selected.filter((i) => !isLogAttachmentItem(i)).map((i) => i.id) }
+    setLogTarget({ id, name, label: invoices.length === 1 ? `Invoice: ${invoices[0].filename}` : plural(invoices.length, 'file') })
+    setReasons({})
+    setDialog('log-form')
+  }
+
+  // Puts the files on the entry that was just saved. What stays (refused or not
+  // sent) stays marked with its reason; a failure throws, so the form says why
+  // and offers Try again for just those.
+  const attachToEntry = async (entryId: string) => {
+    const { pending, staying } = logFiles.current
+    const { results, error } = await filingOutcome(inboxApi.fileToLogEntry(entryId, pending.map((i) => ({ id: i.id }))))
+    const failed = results.filter((r) => !r.ok)
+    const answered = new Set(results.map((r) => r.id))
+    const unsent = error === null ? [] : pending.filter((p) => !answered.has(p.id))
+    const added = results.length - failed.length
+    const targetName = logTarget?.name ?? 'the item'
+    if (added > 0 && logTarget) lastUsed.equipment[1](logTarget.id)
+    const stuck = new Set([...failed.map((f) => f.id), ...unsent.map((u) => u.id)])
+    logFiles.current = { pending: pending.filter((p) => stuck.has(p.id)), staying }
+    setReasons({
+      ...Object.fromEntries(staying.map((id) => [id, ONLY_ON_LOG_ENTRY])),
+      ...Object.fromEntries(unsent.map((u) => [u.id, error ?? ''])),
+      ...Object.fromEntries(failed.map((f) => [f.id, f.error ?? 'It was not added'])),
+    })
+    setMarked(new Set([...stuck, ...staying]))
+    if (stuck.size > 0) throw new Error(error ?? failed[0]?.error ?? 'It was not added')
+    toast.success(`Added ${plural(added, 'file')} to the service log for ${targetName}`)
+    if (staying.length > 0) {
+      toast.message(`${plural(staying.length, 'file')} stayed in the Inbox`, { description: `${ONLY_ON_LOG_ENTRY}. Send the rest to Documents.` })
+    }
+    setDialog(null)
+  }
 
   const bin = async () => {
     setBusy(true)
@@ -281,6 +329,10 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           </Button>
         )
       })}
+      <Button type="button" size="sm" variant="outline" disabled={busy || cannotLogService !== null} title={cannotLogService ?? undefined} onClick={() => setDialog('log-pick')}>
+        <Receipt className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
+        Log a service
+      </Button>
       <Button type="button" size="sm" variant="outline" disabled={busy || selected.length === 0} onClick={() => setDialog('bin')}>
         <Trash2 className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
         Delete
@@ -428,6 +480,31 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           lastId={lastUsed[dialog][0]}
           onClose={() => setDialog(null)}
           onPick={(id, name) => void addPhotos(photoDestinations[dialog], id, name)}
+        />
+      )}
+      {dialog === 'log-pick' && (
+        <InboxTargetDialog
+          kind="equipment"
+          count={invoices.length}
+          lastId={lastUsed.equipment[0]}
+          title="Log a service on equipment"
+          confirmLabel="Choose"
+          onClose={() => setDialog(null)}
+          onPick={pickLogTarget}
+        />
+      )}
+      {dialog === 'log-form' && logTarget && (
+        <MaintenanceLogEntryDialog
+          entry={undefined}
+          equipmentId={logTarget.id}
+          open
+          defaultKind="maintenance"
+          onCancel={() => setDialog(null)}
+          onSave={(input, existingId) => (existingId ? updateMaintenanceLogEntry(existingId, input) : createMaintenanceLogEntry(input))}
+          attachment={{
+            label: logTarget.label,
+            attach: attachToEntry,
+          }}
         />
       )}
       <ConfirmDelete

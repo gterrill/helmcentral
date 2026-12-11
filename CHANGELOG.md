@@ -57,6 +57,16 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Log a service from an invoice in the Inbox.** Mark the invoice, a PDF or
+  photos of the paper, and tap **Log a service**. Pick the equipment item and
+  the **Add log entry** form opens with **Kind** set to **Maintenance**. When
+  you save, the marked files go onto the entry and leave the Inbox. If you
+  cancel, nothing is sent. Helmcentral doesn't read the invoice for you yet, so
+  you type in the date, who and the cost.
+- **A service log entry can hold a PDF as well as photos.** Add one from the
+  entry's own photo strip, or from the Inbox. It shows as a file tile that opens
+  in Documents. Removing a photo or a PDF from an entry, or deleting the entry,
+  leaves the file in Documents.
 - **An item can hold one source of each kind, so a MultiPlus is one item with
   its charger and its inverter.** Open the item in Inventory and use **Add a
   source** under **SignalK sources**. It offers every kind the item doesn't hold
