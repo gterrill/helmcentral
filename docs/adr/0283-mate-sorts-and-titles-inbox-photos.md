@@ -208,8 +208,11 @@ folders. Photos picked from the library are used as they are.
 
 Only when Mate is set up: each arriving photo's preview goes to OpenRouter (the
 document model) for sorting, and the stored photo (or its preview, when no named
-feature is in range) goes again when titles are asked for. A PDF is never sent. The
-prompt and the five features go with the title photo.
+feature is in range) goes again when titles are asked for. A PDF is never sent for
+sorting. The prompt and the five features go with the title photo. One exception,
+from [ADR 0318](0318-mate-reads-an-inbox-invoice.md): when the operator taps Log a
+service on a PDF that has a text layer, the text goes, after payment details are
+removed on the boat. A photo or a scanned PDF still never goes for that.
 No cost is recorded for these calls; OpenRouter's own usage shows it.
 
 ## Consequences
@@ -232,6 +235,9 @@ No cost is recorded for these calls; OpenRouter's own usage shows it.
 - An older `inbox_items` table gains its columns when the store opens, and its old
   pending-items index is replaced by one on the items with no kind.
 - Mate does not choose an equipment item or a job. It only says a photo looks like gear.
+  [ADR 0318](0318-mate-reads-an-inbox-invoice.md) amends this: for an invoice, Mate
+  returns the equipment name as printed, and the picker puts it in its search box.
+  The operator still picks.
 
 ## Amendment (2026-12-11): a model OpenRouter cannot run is parked
 

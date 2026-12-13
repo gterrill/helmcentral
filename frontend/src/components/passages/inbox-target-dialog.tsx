@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { ChoiceList } from '@/components/patterns/choice-list'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,8 @@ interface TargetList {
   options: TargetOption[]
   loading: boolean
   error: string | null
+  /** The query the options on show were fetched for; it trails the box while typing pauses. */
+  listedFor: string
 }
 
 /** How long the typing pauses before the box is asked. */
@@ -47,7 +49,7 @@ function useEquipmentTargets(query: string): TargetList {
     name: i.name,
     detail: [[i.manufacturer, i.model].filter(Boolean).join(' '), i.zone_name, i.status === 'stored' ? 'Stored' : ''].filter(Boolean).join(' · '),
   })), [items])
-  return { options, loading, error }
+  return { options, loading, error, listedFor: asked }
 }
 
 // The box has no job search, and a boat has few open jobs: ask for them all,
@@ -60,7 +62,7 @@ function useJobTargets(query: string): TargetList {
       .filter((j) => matchesAllWords(`${j.title} ${j.equipment_name}`, query))
       .map((j) => ({ id: j.id, name: j.title, detail: j.equipment_name }))
   }, [jobs, query])
-  return { options, loading, error }
+  return { options, loading, error, listedFor: query }
 }
 
 const TARGETS = {
@@ -78,18 +80,32 @@ export interface InboxTargetDialogProps {
   onClose: () => void
   /** 'add' files photos here; 'choose' only picks an equipment item to log a service on. */
   mode?: 'add' | 'choose'
+  /** Goes into the search box, but only until the operator types there (even if they empty it again) or picks an item. It only searches; the operator still picks. */
+  seedQuery?: string
+  /** A line under the search box; given a function, it is told whether the seed is still in the box as it was put there. */
+  status?: ReactNode | ((seeded: boolean) => ReactNode)
 }
 
 // A dialog is mounted for one kind at a time, so the hook it calls never changes.
-export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add' }: InboxTargetDialogProps) {
+export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add', seedQuery, status }: InboxTargetDialogProps) {
   const target = TARGETS[kind]
-  const [query, setQuery] = useState('')
+  // What the operator has typed; null until they have, so the seed shows until then.
+  const [typedQuery, setTypedQuery] = useState<string | null>(null)
+  const query = typedQuery ?? seedQuery ?? ''
+  const seeded = !!seedQuery && query === seedQuery // the seed is in the box, put there or typed
   const [pickedId, setPickedId] = useState<string | null>(null)
-  const { options, loading, error } = target.useTargets(query)
+  const { options, loading, error, listedFor } = target.useTargets(query)
   // Add here files only to an item on show: the choice, or failing that the
   // remembered item, counts only while it is among those listed. A search that
   // hides the choice clears it.
   const chosen = options.find((o) => o.id === (pickedId ?? lastId)) ?? null
+  // Picking settles the search on the query the list on show was fetched for,
+  // which trails a seed that has just come until the debounce passes. The seed
+  // stays in the box only if that list is its search.
+  const settle = (id: string) => {
+    setPickedId(id)
+    setTypedQuery((q) => q ?? (seedQuery !== undefined && listedFor === seedQuery.trim() ? seedQuery : listedFor))
+  }
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -99,15 +115,30 @@ export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mo
           <DialogDescription>Search, then pick the {target.noun}.</DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 flex-col gap-2">
-          <Input type="search" aria-label={target.searchLabel} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input
+            type="search"
+            aria-label={target.searchLabel}
+            placeholder="Search"
+            value={query}
+            onChange={(e) => setTypedQuery(e.target.value)}
+          />
+          {typeof status === 'function' ? status(seeded) : status}
           {error && <p role="alert" className="text-sm text-destructive">Could not read the list: {error}</p>}
-          <ScrollArea className="h-56 w-full min-w-0 rounded-md border">
+          <ScrollArea
+            className="h-56 w-full min-w-0 rounded-md border"
+            // A radio that is checked already fires no change event when tapped (or
+            // when Space is pressed on it), only a click; that settles the pick too.
+            onClick={(e) => {
+              const el = e.target
+              if (el instanceof HTMLInputElement && el.type === 'radio' && el.checked) settle(el.value)
+            }}
+          >
             <ChoiceList
               label={target.noun}
               labelHidden
               className="min-w-0 p-1"
               value={chosen?.id}
-              onChange={setPickedId}
+              onChange={settle}
               choices={options.map((o) => ({
                 value: o.id,
                 label: <span className="block truncate">{o.name}</span>,

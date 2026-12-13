@@ -29,6 +29,7 @@ import {
   type MaintenanceRule,
 } from '@/hooks/use-maintenance'
 import { useUnsavedWorkReport } from '@/hooks/use-navigation-guard'
+import { usePrefill, type Prefill, type PrefillFieldRule } from '@/hooks/use-prefill'
 import { useBoatDayKey } from '@/hooks/use-vessel-clock'
 import { documentViewerHref } from '@/lib/document-citation'
 import { addMonthsISO, STARTED_AFTER_REPAIR, startedAfterRepair } from '@/lib/local-date'
@@ -591,6 +592,28 @@ interface MaintenanceLogEntryDialogProps {
   note?: ReactNode
   /** Keep Save showing on an unchanged saved entry, for a caller whose Save does more than save the entry. */
   saveAlways?: boolean
+  /**
+   * Values worked out by the caller, with the words to show beside them. They go
+   * only into fields that are blank and that the operator has not touched; they do
+   * not make the form unsaved work.
+   */
+  prefill?: Prefill<LogPrefillField>
+}
+
+/** The fields a prefill can fill, in the order the form shows them. */
+type LogPrefillField = 'performedAt' | 'who' | 'cost' | 'currency' | 'description'
+
+const textField = (key: 'who' | 'cost' | 'currency' | 'description'): PrefillFieldRule<LogFormState> => ({
+  blank: (form) => form[key] === '',
+  set: (form, value) => ({ ...form, [key]: value }),
+})
+
+const PREFILL_FIELDS: Record<LogPrefillField, PrefillFieldRule<LogFormState>> = {
+  performedAt: { blank: (form) => form.performedAt === null, set: (form, value) => ({ ...form, performedAt: value }) },
+  who: textField('who'),
+  cost: textField('cost'),
+  currency: textField('currency'),
+  description: textField('description'),
 }
 
 export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
@@ -599,8 +622,9 @@ export const KIND_LABELS: Record<MaintenanceLogKind, string> = {
   improvement: 'Improvement',
 }
 
-export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', note, saveAlways = false }: MaintenanceLogEntryDialogProps) {
+export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, onSave, onDelete, defaultKind = 'repair', note, saveAlways = false, prefill }: MaintenanceLogEntryDialogProps) {
   const [form, setForm] = useState<LogFormState>(() => blankForm())
+  const filling = usePrefill({ prefill, active: open, form, setForm, fields: PREFILL_FIELDS })
   const [kind, setKind] = useState<MaintenanceLogKind>(entry?.kind ?? defaultKind)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -625,6 +649,7 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
       setSavedEntry(entry ?? null)
       setDirty(false)
       setError(null)
+      filling.reset()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, entry?.id])
@@ -643,6 +668,16 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
   const updateKind = (next: MaintenanceLogKind) => {
     setKind(next)
     setDirty(true)
+  }
+
+  // An edit by the operator: the field is theirs from now on.
+  const editField = (field: LogPrefillField, updater: (prev: LogFormState) => LogFormState) => {
+    filling.touch(field)
+    updateForm(updater)
+  }
+  const fieldNote = (field: LogPrefillField) => {
+    const text = filling.noteFor(field)
+    return text !== undefined && <FieldDescription>{text}</FieldDescription>
   }
 
   const handleSave = async () => {
@@ -723,7 +758,8 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
           <div className="grid grid-cols-2 gap-3">
             <Field>
               <FieldLabel htmlFor="maintenance-log-date">Date</FieldLabel>
-              <Input id="maintenance-log-date" type="date" value={performedAt} onChange={(e) => updateForm((p) => ({ ...p, performedAt: e.target.value }))} />
+              <Input id="maintenance-log-date" type="date" value={performedAt} onChange={(e) => editField('performedAt', (p) => ({ ...p, performedAt: e.target.value }))} />
+              {fieldNote('performedAt')}
             </Field>
             <Field>
               <FieldLabel htmlFor="maintenance-log-kind">Kind</FieldLabel>
@@ -761,20 +797,24 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
           </Field>
           <Field>
             <FieldLabel htmlFor="maintenance-log-description">Description</FieldLabel>
-            <Textarea id="maintenance-log-description" rows={3} value={form.description} onChange={(e) => updateForm((p) => ({ ...p, description: e.target.value }))} />
+            <Textarea id="maintenance-log-description" rows={3} value={form.description} onChange={(e) => editField('description', (p) => ({ ...p, description: e.target.value }))} />
+            {fieldNote('description')}
           </Field>
           <div className="grid grid-cols-3 gap-3">
             <Field className="col-span-1">
               <FieldLabel htmlFor="maintenance-log-who">Who</FieldLabel>
-              <Input id="maintenance-log-who" value={form.who} onChange={(e) => updateForm((p) => ({ ...p, who: e.target.value }))} />
+              <Input id="maintenance-log-who" value={form.who} onChange={(e) => editField('who', (p) => ({ ...p, who: e.target.value }))} />
+              {fieldNote('who')}
             </Field>
             <Field className="col-span-1">
               <FieldLabel htmlFor="maintenance-log-cost">Cost</FieldLabel>
-              <Input id="maintenance-log-cost" type="number" inputMode="decimal" min={0} value={form.cost} onChange={(e) => updateForm((p) => ({ ...p, cost: e.target.value }))} />
+              <Input id="maintenance-log-cost" type="number" inputMode="decimal" min={0} value={form.cost} onChange={(e) => editField('cost', (p) => ({ ...p, cost: e.target.value }))} />
+              {fieldNote('cost')}
             </Field>
             <Field className="col-span-1">
               <FieldLabel htmlFor="maintenance-log-currency">Currency</FieldLabel>
-              <Input id="maintenance-log-currency" value={form.currency} onChange={(e) => updateForm((p) => ({ ...p, currency: e.target.value }))} placeholder="AUD" />
+              <Input id="maintenance-log-currency" value={form.currency} onChange={(e) => editField('currency', (p) => ({ ...p, currency: e.target.value }))} placeholder="AUD" />
+              {fieldNote('currency')}
             </Field>
           </div>
           <PartsEditor parts={form.parts} onChange={(parts) => updateForm((p) => ({ ...p, parts }))} items={items} itemsLoading={itemsLoading} itemsError={itemsError} />
@@ -797,6 +837,7 @@ export function MaintenanceLogEntryDialog({ entry, equipmentId, open, onCancel, 
           )}
         </FieldGroup>
 
+        {filling.status && <div role="status" className="flex flex-col gap-1 text-sm text-muted-foreground">{filling.status}</div>}
         {note && <p className="text-sm text-muted-foreground">{note}</p>}
         {error && <FieldError errors={[{ message: error }]} />}
 

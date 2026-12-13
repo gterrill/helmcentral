@@ -6,8 +6,8 @@ Accepted (2026-12-12). Builds on
 [ADR 0281](0281-inbox-photos-go-on-equipment-and-open-jobs.md), which filed Inbox
 photos onto equipment and jobs, and on
 [ADR 0138](0138-maintenance-rules-list-and-service-log.md), which gave the service
-log entry its photo strip. A second step, where Mate reads the invoice and
-prefills the form, is agreed and not built.
+log entry its photo strip. The second step, where Mate reads the invoice and
+prefills the form, is [ADR 0318](0318-mate-reads-an-inbox-invoice.md).
 
 ## Context
 
@@ -91,7 +91,8 @@ Documents copy is linked. A picker over Documents is not part of this step.
   `pdf_count` that is left out when zero.
 - The service log CSV is unchanged. It never listed photos.
 - Filing refreshes the service log, the Inbox and the Documents counts.
-- The Inbox does not read the invoice. The operator types the date, who and the
-  cost. The agreed next step adds a read-only call between the item picker and the
-  form that asks Mate for those fields and prefills them, every field editable and
-  nothing saved without the operator.
+- This step does not read the invoice, and the operator types the date, who and
+  the cost. [ADR 0318](0318-mate-reads-an-inbox-invoice.md) adds a read-only call
+  that starts when Log a service is tapped and prefills those fields, every one
+  editable and nothing saved without the operator. Without Mate, this step's
+  behaviour is unchanged.

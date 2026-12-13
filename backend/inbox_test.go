@@ -783,6 +783,7 @@ func TestInboxRoutesAreAuthTiered(t *testing.T) {
 		// A POST at write tier: with Mate set up it makes paid calls and keeps the titles.
 		"POST /api/inbox/suggested-titles":  tierWrite,
 		"POST /api/inbox":                   tierWrite,
+		"POST /api/inbox/read-invoice":      tierWrite,
 		"POST /api/inbox/bin":               tierWrite,
 		"POST /api/inbox/sort-again":        tierWrite,
 		"POST /api/inbox/file-to-passage":   tierWrite,
