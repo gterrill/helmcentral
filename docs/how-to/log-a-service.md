@@ -73,7 +73,8 @@ you still pick the item. In the form it fills in the date, who, the cost, the
 currency and the description, but only the fields you haven't typed in. Each says
 "From the invoice", and you can change any of them. Look them over before you
 **Save**, because Mate can misread a total or take the invoice date for the day
-the work was done. Mate doesn't read photos or scanned PDFs, and the form says so.
+the work was done. Mate doesn't read photos, scanned PDFs or a PDF whose text
+Helmcentral can't read reliably, and the form says so.
 Only the text of the PDF is sent, with every long number that isn't a date or an
 amount with its cents removed first, along with IBANs and SWIFT codes. A
 whole-dollar total of six digits or more, or a row of whole-dollar amounts, is

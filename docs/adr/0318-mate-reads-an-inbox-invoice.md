@@ -36,6 +36,14 @@ wasn't sent." Reading a picture means sending the picture, and the operator chos
 to send none. The route is a POST at write tier because it makes a paid call. It
 reads `inboxFilePath` and claims nothing, so no Inbox column changes.
 
+**A PDF whose text can't be read reliably is not sent.** When `extractPDF` reports
+any page in `UndecodedPages` (a code with no Unicode mapping, a U+FFFD or a dropped
+control character, an inline image whose end was a guess), none of that PDF
+goes, its other pages included. It comes back in `not_read` as "invoice.pdf has
+text Helmcentral can't read reliably, so it wasn't sent.", checked before the scanned
+case. The redaction can only judge text that decoded: an account number left as
+glyph codes would pass it and reach the provider.
+
 **Redaction is one pure function, `redactPaymentDetails`, and it is best effort.**
 It first turns every Unicode space (no-break, thin, tab) into a plain space, every
 dash look-alike (the soft and non-breaking hyphens, every Unicode dash, the minus

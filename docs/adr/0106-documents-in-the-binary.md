@@ -171,6 +171,78 @@ skipped a failed page's text and moved on, which meant a hole in what an
 operator believed was a complete manual with nothing on screen ever saying
 so - caught in review before it shipped, not after.
 
+**Note, 2026-12-14: fonts are decoded in Helmcentral's own code.** Since
+v0.25.0, `extractPDF` passed the library an empty font table, so every font
+fell back to raw bytes. A PDF with embedded Identity-H subset fonts, the kind
+Chrome, Word and most accounting tools write, came out as glyph codes and
+Documents indexed the codes. The library's own encoders could not be reused:
+they cannot say which codes they failed to map, they lose the high byte of a
+`bfrange` destination, and `readCmap` loops a count taken from the file.
+`documents_pdf_fonts.go` decodes code by code instead:
+
+- **Order of trust:** a `/ToUnicode` map that parses and holds entries wins. A
+  simple font whose map lacks a code falls back to its `/Encoding` and counts
+  the code unmapped, except a space. A composite font with no usable map is
+  undecodable. A simple font with no map reads through its `/Encoding`; one
+  with a subset tag keeps that text but counts every code the `/Encoding` does
+  not set as unmapped, and a symbol font (ZapfDingbats, Symbol, Wingdings) reads
+  only the codes `/Differences` names, because a tick mark is the code of "4".
+  Glyph names follow the Adobe Glyph List rules. An unknown `/Differences` name
+  keeps the text of its code from the base table and counts it unmapped. A
+  Type3 font is the exception for a name that says its own code (`a48` at 48,
+  also `g48` and `c48`), which is how pdfTeX and dvips name bitmap glyphs: that
+  reads as decoded. Control characters never come out. Private-use characters
+  count as unmapped, except U+F0A0 to U+F0FF, the bullets and ticks of symbol
+  fonts.
+- **Limits:** a decompressed `/ToUnicode` is read through a 2 MB cap per
+  stream, and 256 MB in all for a document, a font read again included. The
+  parser ignores the counts in the file and fails a map with over 262,144
+  entries or unusable codespaces; a failed map leaves a simple font on its
+  `/Encoding` and a composite font undecodable. What is held in memory is
+  bounded apart from that: the font cache and each page's font memo keep at most
+  4,096 decoders and 524,288 map entries, drop the oldest first, and read a
+  dropped font again if it comes back. A 2,000-page manual merged from many PDFs
+  (10,000 subset fonts) therefore reads to its last page, and the work grows with
+  the file, not the memory.
+- **Fonts and pages:** fonts resolve per page, at each `Tf`, and are cached by
+  `Subtype`, `BaseFont` and a SHA-256 of the raw `/Encoding` and `/ToUnicode`
+  entries, so a large shared `/Encoding` is read once. `q` and `Q` save and
+  restore the font. A `gs` naming a graphics state with a `/Font` flags the
+  page, since that font is not followed. The page is flagged too when it ends
+  inside an inline image, or when an `EI` with no white space before it ended
+  one, because that end is a guess. Resources inherit from parent page nodes,
+  and a resource the library panics on flags the page and does not fail it. The
+  page tree is walked once, in order, and each page is handed on and not kept; a
+  kid that cannot be read fails alone and its siblings are read. The walk stops
+  at 64 levels and 8,000 nodes and notices a cancelled context.
+- **Text budget:** every decoded code goes through the document's text budget,
+  so a long replacement times a long string stops partway through the string.
+- **`UndecodedPages`:** the 1-based pages where a shown code was unmapped, or
+  the text holds U+FFFD or a dropped control character. It is for a caller that
+  must not trust text it cannot vouch for: the Inbox invoice read
+  ([ADR 0318](0318-mate-reads-an-inbox-invoice.md)) sends none of a PDF that has
+  any. Documents does nothing with it, but a PDF with no readable text at all
+  averages under the OCR threshold and counts as a scan. With Mate on it goes to
+  paid OCR on upload, as any scan does, and over 200 pages it waits for an
+  explicit Reindex. U+FFFD is left out of that count, in `extractPDF` and in
+  `documentNeedsOCR`, which share a helper.
+- **PDFs already filed** keep their old text until the operator reindexes them,
+  in line with the rule that nothing revisits an indexed document unasked.
+
+The vendored library gained one file, `helmcentral_export.go`, and small patches
+that keep a crafted file from crashing, hanging or exhausting the server, which
+also runs the boat's alarms (its README lists them, Patches 3 to 10). They sit in
+the library because `recover` cannot catch a stack overflow or an out-of-memory.
+A fuzz test in `documents_pdf_fuzz_test.go` damages three small PDFs and
+requires `extractPDF` to return within its deadline.
+
+Not done: reading PDFs in a child process with time and memory limits. That is
+the way to close the cases that remain, which need a crafted file (memory
+through `dict` and `def`, stacked Flate filters, content of only white space
+that ignores the deadline), and it would close the whole class. Until it is
+built, several ways a crafted PDF could hang or crash the server are closed, and
+not all of them.
+
 ### The database as the queue
 
 There is no queue library and no separate queue table. `documents.status`

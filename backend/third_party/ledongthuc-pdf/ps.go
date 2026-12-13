@@ -18,7 +18,15 @@ func (stk *Stack) Len() int {
 	return len(stk.stack)
 }
 
+// maxStackDepth caps the operand stack (Helmcentral patch 6, README): a stream
+// of "1 1 1 ..." pushed one value per two bytes without limit. Content
+// operators pop their operands at once; a CMap section holds a few hundred.
+const maxStackDepth = 1 << 18
+
 func (stk *Stack) Push(v Value) {
+	if len(stk.stack) >= maxStackDepth {
+		panic(limitError{"operand stack over its limit"})
+	}
 	stk.stack = append(stk.stack, v)
 }
 
@@ -58,11 +66,14 @@ func Interpret(strm Value, do func(stk *Stack, op string)) {
 	var dicts []dict
 	var rd io.Reader
 	if strm.Kind() == Array {
-		readers := make([]io.Reader, 0, strm.Len())
-		for i := 0; i < strm.Len(); i++ {
-			readers = append(readers, strm.Index(i).Reader())
-		}
-		rd = io.MultiReader(readers...)
+		// A newline between the streams (Helmcentral patch 8, README): a
+		// "Tj" at the end of one and an "ET" at the start of the next were one
+		// word. The PDF spec lets a division fall only between tokens.
+		// Each stream is opened when the one before it ends, and the whole
+		// array shares one decoded-bytes cap (Helmcentral patch 10).
+		ca := &contentsArray{arr: strm}
+		defer ca.Close()
+		rd = &limitedReader{r: ca, left: maxStreamBytes}
 	} else {
 		rd = strm.Reader()
 	}
@@ -90,6 +101,15 @@ Reading:
 					}
 				}
 				do(&stk, string(kw))
+				if kw == "ID" { // Helmcentral patch 4
+					// "EI!" is an EI the data did not set apart: a guess at the end.
+					switch b.skipInlineImage() {
+					case imageEnded:
+						do(&stk, "EI")
+					case imageEndGuessed:
+						do(&stk, "EI!")
+					}
+				}
 				continue
 			case "dict":
 				stk.Pop()
@@ -151,6 +171,66 @@ Reading:
 	}
 }
 
+// contentsArray reads the streams of a /Contents array one after the other, with
+// a newline between them, opening each only when the one before it has ended
+// (Helmcentral patch 10): an array of thousands of entries held a decoder for each
+// at once. A stream that cannot be opened panics as it did when all were opened
+// first, and does so again on every read after.
+type contentsArray struct {
+	arr     Value
+	next    int           // the entry to open next
+	cur     io.ReadCloser // the entry being read, nil between entries
+	pending bool          // a newline is owed before the next entry
+	failed  interface{}
+}
+
+func (c *contentsArray) Read(p []byte) (int, error) {
+	if c.failed != nil {
+		panic(c.failed)
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for {
+		if c.cur == nil {
+			if c.next >= c.arr.Len() {
+				return 0, io.EOF
+			}
+			if c.pending {
+				c.pending = false
+				p[0] = '\n'
+				return 1, nil
+			}
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						c.failed = r
+						panic(r)
+					}
+				}()
+				c.cur = c.arr.Index(c.next).Reader()
+			}()
+			c.next++
+		}
+		n, err := c.cur.Read(p)
+		if err == io.EOF {
+			c.cur.Close()
+			c.cur, c.pending = nil, true
+			err = nil
+		}
+		if n > 0 || err != nil {
+			return n, err
+		}
+	}
+}
+
+func (c *contentsArray) Close() error {
+	if c.cur != nil {
+		return c.cur.Close()
+	}
+	return nil
+}
+
 // readObjectRecover reads one object, recovering a panic from malformed
 // input rather than letting it escape Interpret.
 //
@@ -172,6 +252,10 @@ func readObjectRecover(b *buffer) (obj object, ok bool) {
 			// deref, index out of range, ...) is a genuine bug and must not
 			// be silently swallowed as malformed input.
 			if _, isRuntime := r.(runtime.Error); isRuntime {
+				panic(r)
+			}
+			// A breached limit is not a malformed operand: the caller fails.
+			if _, isLimit := r.(limitError); isLimit {
 				panic(r)
 			}
 			obj, ok = nil, false

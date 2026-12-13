@@ -251,7 +251,9 @@ saying plainly:
 - Only the text of a PDF: Helmcentral takes the words out of the PDF on the boat
   and sends those, never the PDF itself. A photo of an invoice and a scanned PDF
   with no text in it are never sent, because there's no way to read them without
-  sending the picture.
+  sending the picture. A PDF whose text Helmcentral can't read reliably isn't
+  sent either, because the long numbers can only be taken out of text that was
+  read properly. None of that PDF goes, and the form says so.
 - Long numbers are removed first: Before anything is sent, Helmcentral takes out
   every number of six or more digits that isn't a date or an amount, and replaces
   it with "[removed]". It doesn't matter what the number is labelled. That
@@ -457,7 +459,9 @@ you tap **Log a service**, before you've picked the item. Here's what you see:
 - Photos and scans: A photo of the paper, or a PDF with no text in it, isn't sent
   to Mate at all. The form says which file wasn't read and why, such as "invoice.jpg
   is a photo. Mate reads only invoices saved as a PDF with text, so it wasn't sent."
-  Type the entry yourself.
+  A PDF with text that can't be read reliably gets the same treatment: "invoice.pdf
+  has text Helmcentral can't read reliably, so it wasn't sent." Type the entry
+  yourself.
 - Reopening a saved entry: Picking the same item again after a failed attach
   reopens the entry you saved and doesn't ask Mate again.
 

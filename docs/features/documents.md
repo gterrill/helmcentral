@@ -40,12 +40,15 @@ back, have their own page: [Notes and the manual](notes-and-the-manual.md).
 Text files, and PDFs with a real text layer (the kind you can select and copy
 text from), are read on the boat the moment they're uploaded. That needs no
 internet connection and no OpenRouter account, and it happens whether or not
-Mate is switched on.
+Mate is switched on. That covers PDFs saved from a web browser, from Word and
+from accounting tools, so search finds the words inside an invoice or a quote
+as well as a manual.
 
 With Mate on, anything uploaded (or reindexed, see below) also gets:
 
 - OCR for a scanned PDF or a photo: the actual words on the page, not a guess
-  from a thin or missing text layer.
+  from a thin or missing text layer. A PDF whose text Helmcentral can't read on
+  the boat counts as a scan too, so it goes to OCR as well.
 - A short summary, two or three sentences.
 - A handful of suggested tags.
 
@@ -297,7 +300,9 @@ A document is one of three things:
 
 **Reindex** re-reads a document from the beginning. Reading on the boat runs
 again. If Mate is on right now, OCR and enrichment run again too, whether or
-not they ran, or succeeded, the first time.
+not they ran, or succeeded, the first time. If Mate is off, only the boat's own
+reading runs. That's free, and it suits a PDF with a real text layer. Don't do it
+to a scan or a photo, because it takes away text Mate read from it earlier.
 
 Reindex is also how a scan longer than 200 pages gets past the automatic cost
 cap. A document that size is turned away the first time, with its page count

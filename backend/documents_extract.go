@@ -153,6 +153,14 @@ type extractedDocument struct {
 	// firstErr, already page-numbered and path-qualified). Empty exactly
 	// when FailedPages is empty.
 	FirstPageErr string
+
+	// UndecodedPages holds the 1-indexed pages where a shown code had no
+	// Unicode mapping, or where the text holds U+FFFD or a control character
+	// other than tab and line breaks. The text on those pages may be missing
+	// or wrong, so they are the pages a later OCR pass should read instead.
+	// The Inbox invoice read sends none of a PDF that has any. Empty for every
+	// non-PDF source.
+	UndecodedPages []int
 }
 
 // extractDocumentText extracts whatever local, non-paid text it can from the
@@ -268,38 +276,69 @@ func extractPDF(ctx context.Context, path string) (extractedDocument, error) {
 		return extractedDocument{}, fmt.Errorf("pdf declares %d pages, over the %d page cap", numPages, maxPDFPages)
 	}
 
-	fonts := make(map[string]*pdf.Font)
-	pages := make([]extractedPage, 0, numPages)
+	fonts := newPDFFontCache()
+	pages := make([]extractedPage, 0, min(numPages, 4096))
 	var firstErr error
-	var failedPages []int
+	var failedPages, undecodedPages []int
 	// extractedTextBudget is a running total of extracted-text bytes shared
-	// across every iteration of the loop below (extractPDFPage takes a
-	// pointer to it) - a document-wide cap, not a per-page one, because
-	// /Contents can be one indirect object several pages share, and a
-	// per-page-only cap would let the same bomb detonate again on every page
-	// that references it.
+	// across every page below (extractPDFPage takes a pointer to it) - a
+	// document-wide cap, not a per-page one, because /Contents can be one
+	// indirect object several pages share, and a per-page-only cap would let
+	// the same bomb detonate again on every page that references it.
 	var extractedTextBudget int64
 
-	for i := 1; i <= numPages; i++ {
+	// readPage reads page i, which the walk hands over as it reaches it. A
+	// page the walk gave no page for is a failed page with pageErr's reason.
+	// It returns an error only to stop the whole document.
+	readPage := func(i int, page pdf.Page, pageErr error) error {
 		if err := ctx.Err(); err != nil {
-			return extractedDocument{}, fmt.Errorf("extract pdf: %w", err)
+			return fmt.Errorf("extract pdf: %w", err)
 		}
-
-		text, pageErr := extractPDFPage(reader, i, fonts, &extractedTextBudget)
+		var text string
+		var undecoded bool
+		if pageErr == nil {
+			text, undecoded, pageErr = extractPDFPage(ctx, page, fonts, &extractedTextBudget)
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("extract pdf: %w", err)
+		}
 		if pageErr != nil {
 			if errors.Is(pageErr, errPDFTextBudgetExceeded) {
 				// Not an ordinary single-page failure: the document-wide
 				// budget is blown, so there's no point (and no safe way,
 				// memory-wise) to keep going into the remaining pages.
-				return extractedDocument{}, fmt.Errorf("%w (stopped at page %d of %d declared pages)", pageErr, i, numPages)
+				return fmt.Errorf("%w (stopped at page %d of %d declared pages)", pageErr, i, numPages)
 			}
 			failedPages = append(failedPages, i)
 			if firstErr == nil {
 				firstErr = fmt.Errorf("pdf page %d: %w", i, pageErr)
 			}
-			continue
+			return nil
 		}
 		pages = append(pages, extractedPage{Number: i, Text: text})
+		if undecoded {
+			undecodedPages = append(undecodedPages, i)
+		}
+		return nil
+	}
+
+	var stopErr error
+	reached, walkErr := walkPDFPages(ctx, reader, numPages, func(i int, page pdf.Page, pageErr error) error {
+		stopErr = readPage(i, page, pageErr)
+		return stopErr
+	})
+	if stopErr != nil {
+		return extractedDocument{}, stopErr
+	}
+	if err := ctx.Err(); err != nil {
+		return extractedDocument{}, fmt.Errorf("extract pdf: %w", err)
+	}
+	// A page the walk did not reach is blank, as one Reader.Page cannot find
+	// is, unless the walk failed: then it is a failed page.
+	for i := reached + 1; i <= numPages; i++ {
+		if err := readPage(i, pdf.Page{}, walkErr); err != nil {
+			return extractedDocument{}, err
+		}
 	}
 
 	if numPages > 0 && len(failedPages) == numPages {
@@ -310,14 +349,9 @@ func extractPDF(ctx context.Context, path string) (extractedDocument, error) {
 	var totalChars int
 	for i, p := range pages {
 		mdParts[i] = p.Text
-		totalChars += len(strings.TrimSpace(p.Text))
+		totalChars += pdfReadableChars(p.Text)
 	}
-
-	var needsOCR bool
-	if numPages > 0 {
-		avg := float64(totalChars) / float64(numPages)
-		needsOCR = avg < pdfNeedsOCRAvgCharsPerPage
-	}
+	needsOCR := pdfTextIsThin(totalChars, numPages)
 
 	var firstPageErr string
 	if firstErr != nil {
@@ -331,6 +365,8 @@ func extractPDF(ctx context.Context, path string) (extractedDocument, error) {
 		NeedsOCR:     needsOCR,
 		FailedPages:  failedPages,
 		FirstPageErr: firstPageErr,
+
+		UndecodedPages: undecodedPages,
 	}, nil
 }
 
@@ -396,10 +432,10 @@ func readPDFPageCount(reader *pdf.Reader) (numPages int, err error) {
 // errPDFTextBudgetExceeded is returned as-is, not rewrapped into the generic
 // "panic: %v" error below, so extractPDF's loop can recognise it with
 // errors.Is and treat it differently from an ordinary page failure.
-func extractPDFPage(reader *pdf.Reader, num int, fonts map[string]*pdf.Font, budget *int64) (text string, err error) {
+func extractPDFPage(ctx context.Context, page pdf.Page, fonts *pdfFontCache, budget *int64) (text string, undecoded bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			text = ""
+			text, undecoded = "", false
 			if r == errPDFTextBudgetExceeded {
 				err = errPDFTextBudgetExceeded
 				return
@@ -407,8 +443,123 @@ func extractPDFPage(reader *pdf.Reader, num int, fonts map[string]*pdf.Font, bud
 			err = fmt.Errorf("panic: %v", r)
 		}
 	}()
-	page := reader.Page(num)
-	return extractPageText(page, fonts, budget)
+	return extractPageText(ctx, page, fonts, budget)
+}
+
+// maxPDFTreeNodes caps the nodes walkPDFPages visits: a tree whose nodes list
+// the same child twice doubles at every level without holding a page.
+const maxPDFTreeNodes = 4 * maxPDFPages
+
+// walkPDFPages walks the page tree once, in order, and hands each of up to want
+// pages to emit as the walk reaches it, with its number from 1: the page, or the
+// reason the tree could not give one. It keeps none, so a tree that lists one
+// large page object thousands of times costs one page of memory at a time.
+// emit's error stops the walk and is returned. reached is the last number
+// handed out. It does not use the inner /Count values, which Reader.Page trusts
+// to skip subtrees, except to number a subtree it cannot read.
+//
+// A kid that panics when read is handed on as failed with its reason and its
+// siblings are still read, so later pages keep their numbers. An unreadable kid
+// takes one number, since nothing says what it was. An unreadable subtree
+// takes its /Count numbers when that is a whole number from 1 to the pages still
+// wanted, and one otherwise: a forged count cannot push the later pages out of
+// place, but a wrong one that passes shifts them, and nothing in the file can say
+// which. A Pages node counts as unreadable when its /Kids is not an array (the
+// object is missing, a name, damaged), when its /Kids or depth fails, or when it
+// yields no page though its /Count is at least 1; a node that did give pages
+// takes only the numbers it gave, or, when it fails part way, what is left of its
+// count. A kid with no /Type that is Page or Pages takes one number as a failed
+// page. On the node cap, a cancelled context or a panic reading the root, it
+// returns the pages handed out so far and an error the caller applies to every
+// page after them.
+func walkPDFPages(ctx context.Context, reader *pdf.Reader, want int, emit func(n int, page pdf.Page, err error) error) (reached int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	root := reader.Trailer().Key("Root").Key("Pages")
+	if want <= 0 || root.Key("Type").Name() != "Pages" {
+		return 0, nil
+	}
+	nodes := 0
+	give := func(page pdf.Page, reason error) error {
+		reached++
+		return emit(reached, page, reason)
+	}
+	fail := func(count int, reason error) error {
+		for ; count > 0 && reached < want; count-- {
+			if err := give(pdf.Page{}, reason); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var walkNode func(node pdf.Value, count int, declared int64, depth int) error
+	// visit reads kid i of kids. Only a stop or the node cap comes back as an error.
+	visit := func(kids pdf.Value, i, depth int) (abort error) {
+		count, start := 1, reached
+		defer func() {
+			if r := recover(); r != nil {
+				abort = fail(count-(reached-start), fmt.Errorf("page tree node: panic: %v", r))
+			}
+		}()
+		kid := kids.Index(i)
+		switch kid.Key("Type").Name() {
+		case "Pages":
+			declared := kid.Key("Count").Int64()
+			if declared >= 1 && declared <= int64(want-reached) {
+				count = int(declared)
+			}
+			if depth+1 > maxPDFTreeDepth {
+				return fail(count, fmt.Errorf("page tree deeper than %d levels", maxPDFTreeDepth))
+			}
+			return walkNode(kid, count, declared, depth+1)
+		case "Page":
+			return give(pdf.Page{V: kid}, nil)
+		default:
+			return fail(1, errors.New("page tree entry is not a page"))
+		}
+	}
+	walkNode = func(node pdf.Value, count int, declared int64, depth int) error {
+		kids := node.Key("Kids") // a panic here is the caller's visit
+		if kids.Kind() != pdf.Array {
+			return fail(count, errors.New("page tree node has no /Kids array"))
+		}
+		start := reached
+		for i := 0; i < kids.Len() && reached < want; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if nodes++; nodes > maxPDFTreeNodes {
+				return fmt.Errorf("page tree over %d nodes", maxPDFTreeNodes)
+			}
+			if err := visit(kids, i, depth); err != nil {
+				return err
+			}
+		}
+		if reached == start && declared >= 1 {
+			return fail(count, errors.New("page tree node holds no pages"))
+		}
+		return nil
+	}
+	err = walkNode(root, want, int64(want), 0)
+	return reached, err
+}
+
+// pdfReadableChars counts the bytes of s, trimmed, that are not U+FFFD: a
+// replacement character stands for text that could not be read, so a page of
+// them is no more text than an empty one.
+func pdfReadableChars(s string) int {
+	return len(strings.TrimSpace(strings.ReplaceAll(s, "�", "")))
+}
+
+// pdfTextIsThin reports whether the text layer is too thin to trust: readable
+// bytes over pages, as pdfReadableChars counts them, average under
+// pdfNeedsOCRAvgCharsPerPage. A document with no pages is not thin; callers that
+// read it as a scan say so themselves (documentNeedsOCR).
+func pdfTextIsThin(readableChars, pages int) bool {
+	return pages > 0 && float64(readableChars)/float64(pages) < pdfNeedsOCRAvgCharsPerPage
 }
 
 // extractPageText re-implements github.com/ledongthuc/pdf's own
@@ -432,23 +583,17 @@ func extractPDFPage(reader *pdf.Reader, num int, fonts map[string]*pdf.Font, bud
 // unwinds immediately and no further bytes of the stream are decompressed at
 // all - checked as text accumulates, not only noticed after the fact once
 // the damage is already allocated. extractPDFPage's own recover (wrapping
-// this call) is what turns that panic into a returned error.
-func extractPageText(page pdf.Page, fonts map[string]*pdf.Font, budget *int64) (result string, err error) {
-	// Mirrors GetPlainText's own "empty content" short-circuit exactly - a
-	// page with no /Contents at all is not malformed, just blank.
+// this call) is what turns that panic into a returned error. Fonts are
+// resolved per page at each Tf and decoded by documents_pdf_fonts.go.
+func extractPageText(ctx context.Context, page pdf.Page, fonts *pdfFontCache, budget *int64) (result string, undecoded bool, err error) {
+	// A page with no /Contents at all is not malformed, just blank.
 	if page.V.IsNull() || page.V.Key("Contents").Kind() == pdf.Null {
-		return "", nil
+		return "", false, nil
 	}
 	strm := page.V.Key("Contents")
-	var enc pdf.TextEncoding = pdfNopEncoding{}
-
-	// GetPlainText falls back to p.fontCache() when fonts is nil, but that
-	// method is unexported - unreachable from this package. Unlike that
-	// fallback, this isn't a behaviour gap in practice: extractPDF always
-	// constructs a non-nil (if possibly empty) map before calling in here,
-	// and a lookup on a nil map in Go reads as "not found" rather than
-	// panicking, so an empty or nil fonts map both just mean every operator
-	// falls back to pdfNopEncoding below, same as upstream's own nopEncoder.
+	pageFonts := fonts.forPage(page)
+	cur := pdfPlainFont
+	var stack fontStack // q and Q save and restore the font
 
 	var textBuilder strings.Builder
 	appendText := func(s string) {
@@ -458,34 +603,64 @@ func extractPageText(page pdf.Page, fonts map[string]*pdf.Font, budget *int64) (
 		}
 		textBuilder.WriteString(s)
 	}
-	showText := func(s string) { appendText(s) }
-	showEncodedText := func(s string) { appendText(decodePDFText(enc, s)) }
+	// Each decoded code goes through appendText, so the budget holds in the
+	// middle of a string. The decoder says which codes make the page undecoded.
+	showEncodedText := func(raw string) {
+		cur.decode(raw, func(s string, bad bool) {
+			undecoded = undecoded || bad
+			appendText(s)
+		})
+	}
 
+	ops := 0
+	// Interpret reads the data of an inline image past without tokenising it and
+	// reports the EI that ends it. A BI never closed by an EI means the page ended
+	// inside an image, with operators the reader never saw.
+	inImage := false
 	pdf.Interpret(strm, func(stk *pdf.Stack, op string) {
 		args := popPDFArgs(stk)
+		// A page is read operator by operator, so a long one still sees a
+		// cancelled context at this interval.
+		if ops++; ops%1024 == 0 {
+			if err := ctx.Err(); err != nil {
+				panic(err)
+			}
+		}
 
 		switch op {
+		case "BI":
+			inImage = true
+		case "EI":
+			inImage = false
+		case "EI!": // an EI with no white space before it: the end is a guess
+			inImage = false
+			undecoded = true
 		default:
-			// Easier debug - kept to match upstream GetPlainText's own
-			// structure, not because this package ever wants the noise.
 			return
+		case "gs": // a graphics state may set the font; it is not followed
+			if len(args) != 1 || pageFonts.gsSetsFont(args[0].Name()) {
+				undecoded = true
+			}
+		case "q":
+			stack.push(cur)
+		case "Q":
+			cur = stack.pop(cur)
 		case "BT": // add a space between text objects
-			showText("\n")
+			appendText("\n")
 		case "T*": // move to start of next line
-			showEncodedText("\n")
+			appendText("\n")
 		case "Tf": // set text font and size
 			if len(args) != 2 {
 				panic("bad TL")
 			}
-			if font, ok := fonts[args[0].Name()]; ok {
-				enc = font.Encoder()
-			} else {
-				enc = pdfNopEncoding{}
+			if cur = pageFonts.lookup(args[0].Name()); cur == nil {
+				cur = pdfMissingFont
 			}
 		case "\"": // set spacing, move to next line, and show text
 			if len(args) != 3 {
 				panic("bad \" operator")
 			}
+			args = args[2:]
 			fallthrough
 		case "'": // move to next line and show text
 			if len(args) != 1 {
@@ -498,6 +673,9 @@ func extractPageText(page pdf.Page, fonts map[string]*pdf.Font, budget *int64) (
 			}
 			showEncodedText(args[0].RawString())
 		case "TJ": // show text, allowing individual glyph positioning
+			if len(args) != 1 {
+				panic("bad TJ operator")
+			}
 			v := args[0]
 			for i := 0; i < v.Len(); i++ {
 				x := v.Index(i)
@@ -507,7 +685,8 @@ func extractPageText(page pdf.Page, fonts map[string]*pdf.Font, budget *int64) (
 			}
 		}
 	})
-	return textBuilder.String(), nil
+	// A page that ends inside an image has operators the reader never saw.
+	return textBuilder.String(), undecoded || inImage, nil
 }
 
 // popPDFArgs pops every value currently on stk and returns them with the
@@ -524,26 +703,3 @@ func popPDFArgs(stk *pdf.Stack) []pdf.Value {
 	}
 	return args
 }
-
-// decodePDFText mirrors github.com/ledongthuc/pdf's own (unexported)
-// decodeText: decode raw through enc, then round-trip the result rune by
-// rune through a strings.Builder - how that library sanitises whatever
-// TextEncoding.Decode returns into valid UTF-8 (WriteRune substitutes
-// U+FFFD for anything that isn't a valid rune) before the text reaches the
-// rest of this file.
-func decodePDFText(enc pdf.TextEncoding, raw string) string {
-	var b strings.Builder
-	for _, ch := range enc.Decode(raw) {
-		b.WriteRune(ch)
-	}
-	return b.String()
-}
-
-// pdfNopEncoding mirrors github.com/ledongthuc/pdf's own (unexported)
-// nopEncoder: the default TextEncoding used before any Tf operator has named
-// an embedded font, and used again whenever an operator names a font
-// extractPageText's own fonts map has no entry for - it passes raw bytes
-// through unchanged.
-type pdfNopEncoding struct{}
-
-func (pdfNopEncoding) Decode(raw string) string { return raw }

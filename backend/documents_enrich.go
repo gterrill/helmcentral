@@ -159,8 +159,7 @@ func documentNeedsOCR(doc document) bool {
 	if doc.PageCount <= 0 {
 		return true
 	}
-	avg := float64(len(strings.TrimSpace(doc.Markdown))) / float64(doc.PageCount)
-	return avg < pdfNeedsOCRAvgCharsPerPage
+	return pdfTextIsThin(pdfReadableChars(doc.Markdown), doc.PageCount)
 }
 
 // withChunkSource returns a copy of chunks with Source overwritten - used
