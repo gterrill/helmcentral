@@ -30,7 +30,8 @@ interface Held {
   pickerStatus: ReactNode | ((seeded: boolean) => ReactNode)
 }
 
-const lines = (texts: readonly string[]) => <>{texts.map((t) => <p key={t}>{t}</p>)}</>
+// A line said twice (two files with one name) is shown once, which also keeps each key its own.
+const lines = (texts: readonly string[]) => <>{[...new Set(texts)].map((t) => <p key={t}>{t}</p>)}</>
 const pickerLine = (text: string) => <p role="status" className="text-xs text-muted-foreground">{text}</p>
 
 const reading = (): Held => ({

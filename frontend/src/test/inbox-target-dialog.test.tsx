@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { InboxTargetDialog, type InboxTargetKind } from '@/components/passages/inbox-target-dialog'
 
@@ -9,11 +9,16 @@ const env = vi.hoisted(() => ({
   equipmentError: null as string | null,
   equipmentFilters: [] as unknown[],
   jobFilters: [] as unknown[],
+  // When set, the list follows the query the box was asked, as the real one does.
+  equipmentFor: null as null | ((q: string) => unknown[]),
 }))
 
 vi.mock('@/hooks/use-inventory', async (orig) => ({
   ...(await orig<typeof import('@/hooks/use-inventory')>()),
-  useEquipment: (filter: unknown) => (env.equipmentFilters.push(filter), { items: env.equipment, loading: false, error: env.equipmentError, refresh: vi.fn() }),
+  useEquipment: (filter: { q?: string }) => (env.equipmentFilters.push(filter), {
+    items: env.equipmentFor ? env.equipmentFor(filter.q ?? '') : env.equipment,
+    loading: false, error: env.equipmentError, refresh: vi.fn(),
+  }),
 }))
 vi.mock('@/hooks/use-open-jobs', async (orig) => ({
   ...(await orig<typeof import('@/hooks/use-open-jobs')>()),
@@ -31,6 +36,7 @@ beforeEach(() => {
   env.equipment = [gear('e1', 'Bilge pump', { manufacturer: 'Rule' }), gear('e2', 'Anchor windlass', { manufacturer: 'Lewmar' }), gear('e3', 'Spare impeller', { status: 'stored' })]
   env.jobs = [job('j1', 'Leaking hose', 'Port engine'), job('j2', 'Chafe on the main sheet')]
   env.equipmentError = null
+  env.equipmentFor = null
   env.equipmentFilters = []
   env.jobFilters = []
 })
@@ -121,6 +127,69 @@ describe('InboxTargetDialog for equipment', () => {
   it('says one photo in the singular', () => {
     open('equipment')
     expect(screen.getByText('Add 1 photo to equipment')).toBeInTheDocument()
+  })
+})
+
+describe('InboxTargetDialog with a seed that arrives late', () => {
+  const props = { kind: 'equipment' as const, count: 1, lastId: null, onClose: vi.fn() }
+  const search = (q: string) => env.equipment.filter((e) => JSON.stringify(e).toLowerCase().includes(q.toLowerCase()))
+
+  beforeEach(() => { vi.useFakeTimers(); env.equipmentFor = search })
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps a pick made while the list is still the older search, once the debounce passes', () => {
+    const onPick = vi.fn()
+    const status = vi.fn(() => null)
+    const { rerender } = render(<InboxTargetDialog {...props} onPick={onPick} status={status} />)
+    // The hint arrives; the list on show is still the search for nothing.
+    rerender(<InboxTargetDialog {...props} onPick={onPick} seedQuery="Lewmar" status={status} />)
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    fireEvent.click(screen.getByRole('radio', { name: /Bilge pump/ }))
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByRole('searchbox', { name: 'Search equipment' })).toHaveValue('')
+    expect(status).toHaveBeenLastCalledWith(false) // the seed is not in the box
+    fireEvent.click(screen.getByRole('button', { name: 'Add here' }))
+    expect(onPick).toHaveBeenCalledWith('e1', 'Bilge pump')
+  })
+
+  it('keeps the highlighted item when it is tapped while the hint arrives', () => {
+    const onPick = vi.fn()
+    const { rerender } = render(<InboxTargetDialog {...props} lastId="e1" onPick={onPick} />)
+    rerender(<InboxTargetDialog {...props} lastId="e1" onPick={onPick} seedQuery="Lewmar" />)
+    // It is checked already, so tapping it fires no change event.
+    fireEvent.click(screen.getByRole('radio', { name: /Bilge pump/ }))
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getAllByRole('radio')).toHaveLength(3)
+    expect(screen.getByRole('radio', { name: /Bilge pump/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Add here' }))
+    expect(onPick).toHaveBeenCalledWith('e1', 'Bilge pump')
+  })
+
+  it('keeps the seed in the box when the list on show is already its search', () => {
+    const onPick = vi.fn()
+    const status = vi.fn(() => null)
+    const { rerender } = render(<InboxTargetDialog {...props} onPick={onPick} status={status} />)
+    rerender(<InboxTargetDialog {...props} onPick={onPick} seedQuery="Lewmar" status={status} />)
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getAllByRole('radio')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('radio', { name: /Anchor windlass/ }))
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getByRole('searchbox', { name: 'Search equipment' })).toHaveValue('Lewmar')
+    expect(status).toHaveBeenLastCalledWith(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Add here' }))
+    expect(onPick).toHaveBeenCalledWith('e2', 'Anchor windlass')
+  })
+
+  it('leaves what the operator typed alone when they pick', () => {
+    const { rerender } = render(<InboxTargetDialog {...props} onPick={vi.fn()} />)
+    rerender(<InboxTargetDialog {...props} onPick={vi.fn()} seedQuery="Lewmar" />)
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search equipment' }), { target: { value: 'pump' } })
+    act(() => { vi.advanceTimersByTime(1000) })
+    fireEvent.click(screen.getByRole('radio', { name: /Bilge pump/ }))
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getByRole('searchbox', { name: 'Search equipment' })).toHaveValue('pump')
+    expect(screen.getByRole('button', { name: 'Add here' })).toBeEnabled()
   })
 })
 

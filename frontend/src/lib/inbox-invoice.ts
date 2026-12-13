@@ -74,8 +74,9 @@ const SERVER_FIELD: Record<SuggestField, string> = {
 }
 
 /** "The cost: no total on the page." The box's reasons often name the field already; then it is not named twice. */
-function reasonSentence(field: SuggestField, reason: string): string {
+function reasonSentence(field: SuggestField, why: string): string {
   const word = SUGGEST_FIELD_WORDS[field]
+  const reason = why.replace(/[.\s]+$/, '') // the sentence ends in one full stop, whether or not the box wrote one
   const text = reason.charAt(0).toUpperCase() + reason.slice(1)
   return `${reason.toLowerCase().includes(word.replace(/^the /, '')) ? text : `${word.charAt(0).toUpperCase()}${word.slice(1)}: ${reason}`}.`
 }

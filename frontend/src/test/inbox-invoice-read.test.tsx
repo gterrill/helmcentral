@@ -175,6 +175,48 @@ describe('the picker', () => {
     expect(search().value).toBe('')
   })
 
+  it('leaves the search box and the pick alone when the hint arrives after the operator has picked', async () => {
+    env.items = [pdf()]
+    const d = pendingRead()
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    fireEvent.click(screen.getByRole('radio', { name: /Port engine/ }))
+    await act(async () => { d.resolve(answer()) })
+    expect(search().value).toBe('')
+    expect(screen.getByRole('radio', { name: /Port engine/ })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Choose' })).toBeEnabled()
+    expect(screen.queryByText(/Mate read “/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the hint in the box, and says so, when the operator picks after it arrived', async () => {
+    env.items = [pdf()]
+    const d = pendingRead()
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    await act(async () => { d.resolve(answer()) })
+    // The list follows the hint once the search debounce has passed.
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    fireEvent.click(screen.getByRole('radio', { name: /Port engine/ }))
+    expect(search().value).toBe('Yanmar 4JH57')
+    expect(screen.getByText(/Mate read “Yanmar 4JH57” on the invoice/)).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Port engine/ })).toBeChecked()
+  })
+
+  it('drops the hint, and says nothing of it, when the pick comes before the list has followed it', async () => {
+    env.items = [pdf()]
+    const d = pendingRead()
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    await act(async () => { d.resolve(answer()) })
+    fireEvent.click(screen.getByRole('radio', { name: /Port engine/ }))
+    expect(search().value).toBe('')
+    expect(screen.queryByText(/Mate read “/)).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Port engine/ })).toBeChecked()
+  })
+
   it('drops the mark when the operator edits the hint', async () => {
     env.items = [pdf()]
     const d = pendingRead()
@@ -534,6 +576,33 @@ describe('the words made from an answer', () => {
   it('shows the box\'s nothing-to-fill-in message when only the equipment hint was found', () => {
     const read = answer({ fields: {}, equipment_hint: 'Yanmar 4JH57', message: 'Mate found nothing to fill in.' })
     expect(invoiceStatusLines(read, { filled: [], kept: [] })).toEqual(['Mate found nothing to fill in.'])
+  })
+
+  it('ends a reason with one full stop, whether or not the box wrote one', () => {
+    const none = { filled: [], kept: [] }
+    for (const reason of ['no total on the page', 'no total on the page.', 'no total on the page..']) {
+      const lines = invoiceStatusLines(answer({ fields: { who: 'Yard' }, missing: { cost: reason } }), none)
+      expect(lines[0]).toContain('The cost: no total on the page.')
+      expect(lines[0]).not.toContain('..')
+    }
+    const named = invoiceStatusLines(answer({ fields: { who: 'Yard' }, missing: { cost: "the cost wasn't a plain number." } }), none)
+    expect(named[0]).toContain("The cost wasn't a plain number.")
+    expect(named[0]).not.toContain('..')
+  })
+
+  it('shows two identical lines once, with no duplicate key warning', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const reason = 'invoice.pdf is long, so Mate only read the first part of it.'
+    env.items = [pdf()]
+    const d = pendingRead()
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    await act(async () => { d.resolve(answer({ fields: {}, equipment_hint: '', not_read: [{ id: 'a', name: 'invoice.pdf', reason }, { id: 'b', name: 'invoice.pdf', reason }] })) })
+    await pick()
+    expect(screen.getAllByText(reason)).toHaveLength(1)
+    expect(error.mock.calls.flat().join(' ')).not.toMatch(/same key/)
+    error.mockRestore()
   })
 
   it('lists fields the way a person would, with no comma before the and', () => {

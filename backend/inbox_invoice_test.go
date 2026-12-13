@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // Mate reads an Inbox invoice (ADR 0318): the text of a text PDF, redacted on
@@ -181,12 +182,12 @@ func TestReadInvoiceSendsRedactedTextOnlyAndNoFileOrPlugin(t *testing.T) {
 		t.Fatalf("calls %d", doer.calls())
 	}
 	sent := doer.body(0)
-	for _, secret := range []string{"062-000", "1234 5678", "4111 1111 1111 1111"} {
+	for _, secret := range []string{"062-000", "1234 5678", "4111 1111 1111 1111", "51 824 753 556"} {
 		if strings.Contains(sent, secret) {
 			t.Errorf("%q left the boat", secret)
 		}
 	}
-	for _, want := range []string{"[removed]", "raw water impeller", "620.00", "10432", "03/04/26", "51 824 753 556"} {
+	for _, want := range []string{"[removed]", "raw water impeller", "620.00", "10432", "03/04/26"} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("%q should be in what Mate read", want)
 		}
@@ -636,4 +637,88 @@ func TestReadInvoiceRoutesAreWriteTier(t *testing.T) {
 		}
 	}
 	t.Error("no read-invoice route")
+}
+
+// ── long invoices ────────────────────────────────────────────────────────
+
+func longInvoiceLines(prefix string, n int) []string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("%s line %d of the work done", prefix, i)
+	}
+	return lines
+}
+
+func TestInvoiceMessageTextSharesTheCapFairly(t *testing.T) {
+	short := strings.Repeat("a", 100)
+	long := strings.Repeat("b ", 20000)
+	msg, cut := invoiceMessageText([]invoiceFile{{name: "one", text: short}, {name: "two", text: long}, {name: "three", text: long}})
+	if n := utf8.RuneCountInString(msg); n > documentsEnrichMarkdownCapRunes {
+		t.Errorf("%d runes, over the cap", n)
+	}
+	if !reflect.DeepEqual(cut, []int{1, 2}) {
+		t.Errorf("cut %v", cut)
+	}
+	if !strings.Contains(msg, short) {
+		t.Error("the short file was cut")
+	}
+	if got := strings.Count(msg, invoiceCutNotice); got != 2 {
+		t.Errorf("%d notices", got)
+	}
+	// What the short file did not use goes to the others: each long one gets
+	// well over a third of the cap.
+	parts := strings.Split(msg, "--- file ")
+	for _, p := range parts[2:] {
+		if n := utf8.RuneCountInString(p); n < documentsEnrichMarkdownCapRunes*45/100 {
+			t.Errorf("a long file got only %d runes", n)
+		}
+	}
+}
+
+func TestInvoiceMessageTextCutsNothingThatFits(t *testing.T) {
+	a, b := strings.Repeat("a ", 3000), strings.Repeat("b ", 8000)
+	msg, cut := invoiceMessageText([]invoiceFile{{text: a}, {text: b}})
+	if len(cut) != 0 || strings.Contains(msg, invoiceCutNotice) || !strings.Contains(msg, strings.TrimSpace(b)) || !strings.Contains(msg, strings.TrimSpace(a)) {
+		t.Errorf("cut %v, notice %v", cut, strings.Contains(msg, invoiceCutNotice))
+	}
+	if msg, cut := invoiceMessageText([]invoiceFile{{text: "Total $620.00"}}); msg != "Total $620.00" || len(cut) != 0 {
+		t.Errorf("%q %v", msg, cut)
+	}
+	big := strings.Repeat("c ", 30000)
+	msg, cut = invoiceMessageText([]invoiceFile{{text: big}})
+	if len(cut) != 1 || utf8.RuneCountInString(msg) > documentsEnrichMarkdownCapRunes || !strings.HasSuffix(msg, invoiceCutNotice) {
+		t.Errorf("one long file: cut %v, %d runes", cut, utf8.RuneCountInString(msg))
+	}
+}
+
+func TestInvoiceMessageTextRedactsBeforeItCuts(t *testing.T) {
+	big := strings.Repeat("x ", 11960) + "Acc 12345678 and more " + strings.Repeat("y ", 20000)
+	for pad := 0; pad < 40; pad++ { // the number lands on the cut at one of these
+		msg, _ := invoiceMessageText([]invoiceFile{{text: strings.Repeat("z", pad) + big}})
+		if strings.Contains(msg, "1234") || strings.Contains(msg, "5678") {
+			t.Errorf("pad %d: digits of the number were left at the cut", pad)
+		}
+	}
+}
+
+func TestReadInvoiceLongFileIsCutAndTheOperatorAndMateAreTold(t *testing.T) {
+	newInboxWorld(t)
+	withBoatDay(t, "2026-12-12")
+	doer := replyWith(goodInvoiceReply)
+	withInboxMate(t, doer)
+	long := uploadTextInvoice(t, "long.pdf", longInvoiceLines("Part", 1800))
+	code, body := readInvoice(t, long)
+	if code != 200 || doer.calls() != 1 {
+		t.Fatal(code, body, doer.calls())
+	}
+	if !strings.Contains(doer.body(0), "This file is cut short") {
+		t.Error("Mate was not told")
+	}
+	notRead, _ := body["not_read"].([]any)
+	if len(notRead) != 1 || notRead[0].(map[string]any)["reason"] != "long.pdf is long, so Mate only read the first part of it." || notRead[0].(map[string]any)["id"] != long {
+		t.Errorf("not_read %v", body["not_read"])
+	}
+	if fieldsOf(body)["who"] != "Hamilton Island Marine Services" {
+		t.Errorf("a partly read file was treated as unread: %v", body)
+	}
 }

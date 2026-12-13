@@ -74,8 +74,14 @@ currency and the description, but only the fields you haven't typed in. Each say
 "From the invoice", and you can change any of them. Look them over before you
 **Save**, because Mate can misread a total or take the invoice date for the day
 the work was done. Mate doesn't read photos or scanned PDFs, and the form says so.
-Only the text of the PDF is sent, with account, card, IBAN and SWIFT details
-removed first. See [Mate in the Inbox](../features/inbox.md#mate-in-the-inbox).
+Only the text of the PDF is sent, with every long number that isn't a date or an
+amount with its cents removed first, along with IBANs and SWIFT codes. A
+whole-dollar total of six digits or more, or a row of whole-dollar amounts, is
+removed too, so type the cost yourself when Mate leaves it blank. A number
+written oddly, such as split over two lines, can still get through, so look at
+an invoice with unusual payment details before you use it. A very long invoice
+is cut, and the form says when Mate only read the first part. See
+[Mate in the Inbox](../features/inbox.md#mate-in-the-inbox).
 
 Tapping **Cancel** before **Save** sends nothing, and the invoice stays in the
 Inbox. To use the same invoice on a second entry later, pick the same file again

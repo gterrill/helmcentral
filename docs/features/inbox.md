@@ -252,17 +252,50 @@ saying plainly:
   and sends those, never the PDF itself. A photo of an invoice and a scanned PDF
   with no text in it are never sent, because there's no way to read them without
   sending the picture.
-- Payment details are removed first: Before anything is sent, Helmcentral takes out
-  a BSB or account number written after "BSB", "Account", "Acc" or "A/C" (however
-  the digits are spaced or grouped), an IBAN, a SWIFT or BIC code written after its
-  label, and card numbers. Each is replaced
-  with "[removed]". Invoice numbers, part numbers, totals, dates, ABN and GST
-  figures and phone numbers are left as they are, because Mate needs the first
-  four to read the invoice, and a phone number on an invoice is the business's
-  own line.
-- This is best effort: Payment details written some other way, such as an account
-  number with no label beside it or a PayID, aren't recognised and would be sent.
-  Look at an invoice with unusual payment details before you use this.
+- Long numbers are removed first: Before anything is sent, Helmcentral takes out
+  every number of six or more digits that isn't a date or an amount, and replaces
+  it with "[removed]". It doesn't matter what the number is labelled. That
+  catches card, account and BSB numbers, but also invoice numbers, ABNs, phone
+  numbers and long part numbers, so Mate doesn't see those either. IBANs and
+  SWIFT or BIC codes are taken out as well, however they're laid out beside
+  their label. Dates and totals stay, even beside a number that goes, and so do
+  short numbers such as quantities, because Mate needs them. Two times side by
+  side, such as 08:00 to 12:30, add up to enough digits that they go too. A
+  number counts as one number however its groups are split, by spaces, tabs,
+  dashes, slashes, colons, brackets or dots. An IBAN after its label goes
+  whatever separates its groups, on the same line. One with no label goes too
+  if its check digits come out.
+- What stays as a date or an amount: A date only stays if its year is from the
+  last 20 years up to next year, so a sort code such as 20-12-45 doesn't pass as
+  one. Dates written day first, year first, with a month's name, or month first
+  with slashes (11/28/2026) all stay, and so does a range of two dates such as
+  01/11/2026-30/11/2026. A date printed hard against an amount, such as
+  28/11/2026513.04, is shown to Mate as the two with a space between. An amount
+  stays only with its cents, such as "$1,613.04" or "1.234,50". A whole-dollar
+  amount is never kept, because a whole number beside a currency sign or code
+  can't be told from an account number. So a whole-dollar total of six digits
+  or more, such as "$125,000", and a row of whole-dollar amounts, such as "$500
+  $50 $550", are removed, and Mate leaves the cost blank so that you type it. A
+  total under six digits on its own, such as "$1250", stays. A row of totals the
+  PDF runs together with no spaces, such as 330.0033.00363.00, is split only when
+  the last one is the sum of the others. Otherwise it's taken for a long number
+  and removed, so that row may go missing, and Mate leaves the cost blank if it
+  can't read it.
+- What can still get through: Payment details written without digits, such as a
+  PayID email address or name, or a bank's name. A number split over two lines,
+  or with letters between its groups, such as "4111 x 1111". A number whose
+  groups look like a date or an amount, such as 1234.56. A number spaced or
+  split in some other unusual way. A date or an amount
+  written hard up against the first or last group of a number can also pass it
+  off as a date or an amount. A SWIFT code with no digit in it after only the
+  word "SWIFT", such as "SWIFT DEUTDEFF", is taken for a word and stays. After
+  "BIC", the word "code", or a colon, bar, equals sign or bracket, a code is
+  removed whatever it holds. Look at an invoice with
+  unusual payment details before you use this.
+- A long invoice is cut: Mate reads up to about 24,000 characters of the
+  invoice text, shared out between the files. A short file takes only what it
+  needs and the longer ones share the rest. When a file is cut, Mate is told, and
+  the form says "invoice.pdf is long, so Mate only read the first part of it."
 - Your equipment list stays on the boat: Mate gets the invoice text and nothing
   about what's on your boat. It names the equipment as the invoice prints it,
   Helmcentral puts that in the search box, and you pick the item.
