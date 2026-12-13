@@ -36,6 +36,33 @@ type keyword string
 // a recoverable panic instead of a fatal process crash.
 const maxObjectDepth = 1000
 
+// Helmcentral patch 6 (README): limits on what one object may hold, so a file
+// cannot take the process's memory with a short stream.
+const (
+	// maxTokenBytes is the longest string, name or keyword.
+	maxTokenBytes = 4 << 20
+	// maxObjectElems is the most array elements and dictionary entries, with
+	// strings counted at one per 16 bytes, one top-level object may hold in all.
+	maxObjectElems = 1 << 20
+)
+
+// limitError is the panic for a breached limit. Unlike a parse error it is not
+// swallowed by readObjectRecover, so the caller's page fails.
+type limitError struct{ what string }
+
+func (e limitError) Error() string { return "malformed PDF: " + e.what }
+
+func (b *buffer) limit(what string) {
+	panic(limitError{what})
+}
+
+// charge counts n elements against the top-level object being read.
+func (b *buffer) charge(n int) {
+	if b.size += n; b.size > maxObjectElems {
+		b.limit(fmt.Sprintf("object holds more than %d elements", maxObjectElems))
+	}
+}
+
 // A buffer holds buffered input bytes from the PDF file.
 type buffer struct {
 	r           io.Reader // source of data
@@ -52,6 +79,7 @@ type buffer struct {
 	useAES      bool
 	objptr      objptr
 	depth       int // current object nesting depth
+	size        int // elements read so far in the top-level object (charge)
 }
 
 // newBuffer returns a new buffer reading from r at the given offset.
@@ -117,6 +145,79 @@ func (b *buffer) unreadByte() {
 	if b.pos > 0 {
 		b.pos--
 	}
+}
+
+// peek returns up to n of the next bytes without reading them, fewer at the end
+// of the data. A read error is left for the next real read to report.
+func (b *buffer) peek(n int) []byte {
+	for len(b.buf)-b.pos < n && !b.eof {
+		scratch := make([]byte, 4096)
+		m, _ := b.r.Read(scratch)
+		if m == 0 {
+			break
+		}
+		b.buf = append(b.buf[b.pos:len(b.buf):len(b.buf)], scratch[:m]...)
+		b.pos = 0
+		b.offset += int64(m)
+	}
+	rest := b.buf[b.pos:]
+	if len(rest) > n {
+		rest = rest[:n]
+	}
+	return rest
+}
+
+// skipInlineImage reads past the data of an inline image, which follows the ID
+// operator (Helmcentral patch 4, README). The data is binary, so it is never
+// read as tokens: a "(" in it would swallow the text after it. It ends at an EI
+// that has white space before it and white space or the end of the data after
+// it, and whose next bytes read as content rather than binary, as other readers
+// do. An EI with no white space before it, that passes the other two tests, also
+// ends the image, but only as a guess (some producers write one): the result says
+// so. It reports whether it found an EI; the EI itself is read.
+func (b *buffer) skipInlineImage() imageEnd {
+	if p := b.peek(1); len(p) == 1 && isSpace(p[0]) { // one white space follows ID
+		b.pos++
+	}
+	prev := byte(' ') // the byte before the data counts as white space
+	for {
+		c := b.readByte()
+		if b.eof {
+			return imageNotEnded
+		}
+		if c == 'E' {
+			// Look at the I, the byte after it and ten more.
+			p := b.peek(12)
+			if len(p) >= 1 && p[0] == 'I' && (len(p) == 1 || isSpace(p[1])) && looksLikeContent(p[min(2, len(p)):]) {
+				b.pos++ // the I
+				if isSpace(prev) {
+					return imageEnded
+				}
+				return imageEndGuessed
+			}
+		}
+		prev = c
+	}
+}
+
+// imageEnd says how skipInlineImage ended.
+type imageEnd int
+
+const (
+	imageNotEnded   imageEnd = iota // no EI before the end of the data
+	imageEnded                      // an EI set apart by white space
+	imageEndGuessed                 // an EI with no white space before it
+)
+
+// looksLikeContent reports whether p could be the start of a content stream: no
+// byte above 0x7F and no control character other than white space.
+func looksLikeContent(p []byte) bool {
+	for _, c := range p {
+		if c > 0x7F || (c < ' ' && !isSpace(c)) {
+			return false
+		}
+	}
+	return true
 }
 
 func (b *buffer) unreadToken(t token) {
@@ -186,7 +287,9 @@ func (b *buffer) readHexString() token {
 	for {
 	Loop:
 		c := b.readByte()
-		if c == '>' {
+		// Helmcentral patch 7: the end of the data ends the string. At the end
+		// readByte gives a white space for ever, which looped here.
+		if c == '>' || b.eof {
 			break
 		}
 		if isSpace(c) {
@@ -194,8 +297,13 @@ func (b *buffer) readHexString() token {
 		}
 	Loop2:
 		c2 := b.readByte()
-		if isSpace(c2) {
+		if b.eof {
+			c2 = '0' // an odd last digit reads as if padded with 0
+		} else if isSpace(c2) {
 			goto Loop2
+		}
+		if len(tmp) >= maxTokenBytes {
+			b.limit("string too long")
 		}
 		x := unhex(c)<<4 | unhex(c2)
 		if x < 0 {
@@ -225,6 +333,9 @@ func (b *buffer) readLiteralString() token {
 	depth := 1
 Loop:
 	for !b.eof {
+		if len(tmp) > maxTokenBytes {
+			b.limit("string too long")
+		}
 		c := b.readByte()
 		switch c {
 		default:
@@ -300,6 +411,9 @@ func (b *buffer) readName() token {
 			b.unreadByte()
 			break
 		}
+		if len(tmp) > maxTokenBytes {
+			b.limit("name too long")
+		}
 		if c == '#' {
 			x := unhex(b.readByte())<<4 | unhex(b.readByte())
 			if x < 0 {
@@ -321,6 +435,9 @@ func (b *buffer) readKeyword() token {
 		if isDelim(c) || isSpace(c) {
 			b.unreadByte()
 			break
+		}
+		if len(tmp) > maxTokenBytes {
+			b.limit("keyword too long")
 		}
 		tmp = append(tmp, c)
 	}
@@ -421,6 +538,9 @@ type objdef struct {
 func (b *buffer) readObject() object {
 	b.depth++
 	defer func() { b.depth-- }()
+	if b.depth == 1 {
+		b.size = 0
+	}
 	if b.depth > maxObjectDepth {
 		b.errorf("object nesting exceeds maximum depth %d", maxObjectDepth)
 		return nil
@@ -443,8 +563,11 @@ func (b *buffer) readObject() object {
 		return nil
 	}
 
-	if str, ok := tok.(string); ok && b.key != nil && b.objptr.id != 0 {
-		tok = decryptString(b.key, b.useAES, b.objptr, str)
+	if str, ok := tok.(string); ok {
+		b.charge(1 + len(str)/16)
+		if b.key != nil && b.objptr.id != 0 {
+			tok = decryptString(b.key, b.useAES, b.objptr, str)
+		}
 	}
 
 	if !b.allowObjptr {
@@ -492,6 +615,7 @@ func (b *buffer) readArray() object {
 			break
 		}
 		b.unreadToken(tok)
+		b.charge(1)
 		x = append(x, b.readObject())
 	}
 	return x
@@ -515,6 +639,7 @@ func (b *buffer) readDict() object {
 			b.errorf("unexpected non-name key %T(%v) parsing dictionary", tok, tok)
 			continue
 		}
+		b.charge(1)
 		x[n] = b.readObject()
 	}
 

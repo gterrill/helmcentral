@@ -351,6 +351,80 @@ func TestReadInvoiceOfAPDFThatCannotBeReadFailsNamingItAndSendsNothing(t *testin
 	}
 }
 
+// fontInvoicePDF is a one-page PDF shown through an Identity-H font whose
+// ToUnicode is cmap ("" for none), then, when page2 is not empty, a second page.
+func fontInvoicePDF(cmap, page1, page2 string) []byte {
+	font := identityHFont(4)
+	extra := []testPDFObj{{4, testPDFStream("", cmap)}}
+	if cmap == "" {
+		font = "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Arial /Encoding /Identity-H /DescendantFonts [] >>"
+		extra = nil
+	}
+	pages := []testPDFPage{{resources: "<< /Font << /F1 3 0 R >> >>", content: "BT /F1 12 Tf " + page1 + " Tj ET"}}
+	if page2 != "" {
+		pages = append(pages, testPDFPage{resources: "<< /Font << /F1 3 0 R >> >>", content: "BT /F1 12 Tf " + page2 + " Tj ET"})
+	}
+	return fontTestPDF("", pages, append([]testPDFObj{{3, font}}, extra...)...)
+}
+
+// longEmbeddedInvoiceText is long enough that two pages of it, or one, are not
+// taken for a scan.
+const longEmbeddedInvoiceText = "Account 12345678 total 620.00 for the impeller service, with the port engine raw water pump, the fuel filters and the belts checked and replaced by the yard on the day of the invoice. Thank you for your business."
+
+func uploadPDFBytes(t *testing.T, name string, raw []byte) string {
+	t.Helper()
+	code, body := inboxUpload(t, raw, name, nil)
+	if code != http.StatusCreated {
+		t.Fatal(code, body)
+	}
+	return body["item"].(map[string]any)["id"].(string)
+}
+
+func TestReadInvoiceReadsAnEmbeddedFontPDFWithAToUnicodeAndRemovesTheAccount(t *testing.T) {
+	newInboxWorld(t)
+	withBoatDay(t, "2026-12-12")
+	doer := replyWith(goodInvoiceReply)
+	withInboxMate(t, doer)
+	bf, hex := identityHText(longEmbeddedInvoiceText)
+	id := uploadPDFBytes(t, "embedded.pdf", fontInvoicePDF(testCMap("<0000> <FFFF>", bf), hex, ""))
+	code, body := readInvoice(t, id)
+	if code != 200 || doer.calls() != 1 {
+		t.Fatalf("%d %v calls %d", code, body, doer.calls())
+	}
+	sent := doer.body(0)
+	if strings.Contains(sent, "12345678") || !strings.Contains(sent, "[removed]") || !strings.Contains(sent, "impeller") {
+		t.Errorf("sent: %s", sent)
+	}
+}
+
+func TestReadInvoiceDoesNotSendAPDFWithTextItCannotReadReliably(t *testing.T) {
+	bf, hex := identityHText(longEmbeddedInvoiceText)
+	cmap := testCMap("<0000> <FFFF>", bf)
+	cases := map[string][]byte{
+		"no ToUnicode":                 fontInvoicePDF("", hex, ""),
+		"one undecoded code on 2 of 2": fontInvoicePDF(cmap, hex, "<0FFF>"),
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			newInboxWorld(t)
+			doer := replyWith(goodInvoiceReply)
+			withInboxMate(t, doer)
+			code, body := readInvoice(t, uploadPDFBytes(t, "embedded.pdf", raw))
+			if code != 200 || doer.calls() != 0 {
+				t.Fatalf("%d %v calls %d", code, body, doer.calls())
+			}
+			notRead, _ := body["not_read"].([]any)
+			if len(notRead) != 1 {
+				t.Fatalf("%v", body)
+			}
+			reason := fmt.Sprint(notRead[0].(map[string]any)["reason"])
+			if !strings.Contains(reason, "embedded.pdf") || !strings.Contains(reason, "can't read reliably") || !strings.Contains(reason, "wasn't sent") {
+				t.Errorf("reason: %s", reason)
+			}
+		})
+	}
+}
+
 func TestReadInvoiceChangesNothingInTheInbox(t *testing.T) {
 	w := newInboxWorld(t)
 	withBoatDay(t, "2026-12-12")

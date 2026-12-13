@@ -287,8 +287,8 @@ type inboxInvoiceResponse struct {
 
 // inboxReadInvoiceHandler answers {"ids": [...]} with what Mate reads from the
 // text PDFs among them. It only reads: the items are not claimed and nothing
-// about them is written. A photo or a scanned PDF is not sent; it comes back in
-// "not_read" with the reason. It is a POST at write tier because it makes a paid
+// about them is written. A photo, a scanned PDF or a PDF with text that did not
+// decode reliably is not sent; it comes back in "not_read" with the reason. It is a POST at write tier because it makes a paid
 // call.
 func inboxReadInvoiceHandler(c echo.Context) error {
 	store, ok := inboxStoreOrError(c)
@@ -364,6 +364,9 @@ func inboxReadInvoiceHandler(c echo.Context) error {
 		case len(doc.FailedPages) > 0:
 			log.Printf("inbox: read invoice %s: %s", it.ID, doc.FirstPageErr)
 			return inboxError(c, http.StatusUnprocessableEntity, fmt.Sprintf("%s has pages that couldn't be read, so the invoice wasn't read", it.Filename))
+		case len(doc.UndecodedPages) > 0: // the blanking can only judge text that decoded; none of it is sent
+			out.NotRead = append(out.NotRead, inboxNotRead{it.ID, it.Filename, fmt.Sprintf("%s has text Helmcentral can't read reliably, so it wasn't sent.", it.Filename)})
+			continue
 		case doc.NeedsOCR || strings.TrimSpace(doc.Markdown) == "":
 			out.NotRead = append(out.NotRead, inboxNotRead{it.ID, it.Filename, fmt.Sprintf("%s is a scanned PDF with no text to read. Mate reads only PDFs with text, so it wasn't sent.", it.Filename)})
 			continue

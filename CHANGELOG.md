@@ -19,6 +19,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   choose another, then reindex any documents that failed. The default is now
   google/gemini-3.1-flash-lite, and Mate says on the photo when OpenRouter can't
   run the model instead of trying again.
+- **Reindex the PDFs you've already filed from a web browser, Word or an
+  accounting tool.** Helmcentral couldn't read the text in many of them, and they
+  stay that way until you reindex them once. It's free with Mate off. Switch off
+  **Enable Mate** in Settings → Mate, tick those PDFs in Documents and tap
+  **Reindex…**. When they're indexed, switch Mate back on. Leave out scans and
+  photos, because reindexing those with Mate off takes away text Mate read from
+  them. If you leave Mate on, every PDF you reindex goes to OpenRouter to be
+  read, at about $0.002 a page. Summaries and tags Mate wrote before stay as they
+  were if you reindex with Mate off.
 - **Assign the generator's AC meter to the generator item.** The **Generator AC
   input** choice under Settings > SignalK > Roles is gone, because an AC meter
   now belongs to an item. Your old choice is ignored, and Helmcentral says so in
@@ -79,8 +88,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   as a PayID email or a bank's name, or a number split over two lines or by
   letters, can still get through, so look at an invoice with unusual payment
   details before you use it. A very long invoice is cut, and the form says when
-  Mate only read the first part. Photos and scanned PDFs are never sent, and the
-  form says so. The equipment list never leaves the boat. With Mate off, nothing
+  Mate only read the first part. Photos, scanned PDFs or a PDF Helmcentral can't
+  read reliably are never sent, and the form says so. The equipment list never leaves the boat. With Mate off, nothing
   is asked and the form works as before.
 - **A service log entry can hold a PDF as well as photos.** Add one from the
   entry's own photo strip, or from the Inbox. It shows as a file tile that opens
@@ -240,6 +249,19 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   and the page asks you to confirm any service jobs that go. You can edit a
   generic profile in Inventory, Profiles, but you can't delete it. Items you
   create from Settings, SignalK start on their kind's generic profile.
+
+### Fixed
+
+- **Text in PDFs from web browsers, Word and accounting tools is now read
+  properly.** Documents used to store many of these as unreadable codes, so a
+  search never found the words inside them and Mate's summary had nothing to go
+  on. Every PDF you upload from now on is read as it was written, and one whose
+  text can't be read is treated as a scan. For the ones you've already filed,
+  see **Breaking**.
+- **Several ways a damaged or deliberately crafted PDF could hang or crash
+  Helmcentral are closed.** The file is refused with an error, and the alarms
+  keep running. This doesn't cover every crafted file. Text that a PDF splits
+  between parts of a page, or places beside a picture, is no longer lost.
 
 ## [0.71.0] - 2026-12-04
 

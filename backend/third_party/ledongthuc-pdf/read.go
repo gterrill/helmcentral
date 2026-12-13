@@ -77,6 +77,10 @@ import (
 // DebugOn is responsible for logging messages into stdout. If problems arise during reading, set it true.
 var DebugOn = false
 
+// maxStreamBytes caps the bytes one stream yields after its filters (README,
+// Patch 6). A var so a test can lower it.
+var maxStreamBytes int64 = 256 << 20
+
 // A Reader is a single PDF file open for reading.
 type Reader struct {
 	f          io.ReaderAt
@@ -86,7 +90,14 @@ type Reader struct {
 	trailerptr objptr
 	key        []byte
 	useAES     bool
+	// readingObjStms: the object streams resolve is reading an object from now
+	// (Helmcentral patch 9).
+	readingObjStms map[uint32]bool
 }
+
+// maxXrefObjects bounds the objects a cross-reference table may hold (about
+// 160 MB at the most); a real file's objects number far fewer.
+const maxXrefObjects = 1 << 22
 
 type xref struct {
 	ptr      objptr
@@ -222,11 +233,16 @@ func readXref(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 // positioned at the start of each previous section and must return that
 // section's own /Prev entry (or nil) to continue the chain.
 func readPrevXrefs(r *Reader, first object, parse func(b *buffer) (object, error)) error {
+	seen := map[int64]bool{} // Helmcentral patch 5: a /Prev chain that loops ends
 	for prev := first; prev != nil; {
 		off, ok := prev.(int64)
 		if !ok {
 			return fmt.Errorf("malformed PDF: xref Prev is not integer: %v", prev)
 		}
+		if seen[off] {
+			return fmt.Errorf("malformed PDF: xref Prev chain loops at offset %d", off)
+		}
+		seen[off] = true
 		b := newBuffer(io.NewSectionReader(r.f, off, r.end-off), off)
 		next, err := parse(b)
 		if err != nil {
@@ -254,6 +270,9 @@ func readXrefStream(r *Reader, b *buffer) ([]xref, objptr, dict, error) {
 	size, ok := strm.hdr["Size"].(int64)
 	if !ok {
 		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref stream missing Size")
+	}
+	if size < 0 || size > maxXrefObjects { // Helmcentral patch 5
+		return nil, objptr{}, nil, fmt.Errorf("malformed PDF: xref stream Size %d out of range", size)
 	}
 	table := make([]xref, size)
 
@@ -325,7 +344,13 @@ func readXrefStreamData(r *Reader, strm stream, table []xref, size int64) ([]xre
 	v := Value{r, objptr{}, strm}
 	wtotal := 0
 	for _, wid := range w {
+		if wid < 0 || wid > 8 { // Helmcentral patch 5
+			return nil, fmt.Errorf("invalid W array %v", objfmt(ww))
+		}
 		wtotal += wid
+	}
+	if wtotal == 0 { // entries of no bytes would loop over /Index for ever
+		return nil, fmt.Errorf("invalid W array %v", objfmt(ww))
 	}
 	buf := make([]byte, wtotal)
 	data := v.Reader()
@@ -383,6 +408,11 @@ func decodeInt(b []byte) int {
 func ensureXrefLen(table []xref, x int) []xref {
 	if x < len(table) {
 		return table
+	}
+	// Helmcentral patch 5: an index taken from the file must not size a table
+	// of terabytes, which the runtime does not let a recover catch.
+	if x < 0 || x >= maxXrefObjects {
+		panic(fmt.Errorf("malformed PDF: xref entry %d out of range", x))
 	}
 	return append(table, make([]xref, x-len(table)+1)...)
 }
@@ -752,9 +782,39 @@ func (r *Reader) resolve(parent objptr, x interface{}) Value {
 		}
 		var obj object
 		if xref.inStream {
+			// Helmcentral patch 5: an object stream is not itself inside one.
+			// The xref said so of a stream listed inside itself, and resolving
+			// it recursed until the stack overflowed.
+			if c := xref.stream.id; c >= uint32(len(r.xref)) || r.xref[c].inStream {
+				panic("object stream stored inside an object stream")
+			}
 			strm := r.resolve(parent, xref.stream)
+			// Helmcentral patch 9: a key of an object stream that is a
+			// reference into that same stream needs the stream read to read
+			// the stream, and recursed until the stack overflowed. The streams
+			// being read are kept on the Reader, and a second visit fails.
+			var entered []uint32
+			defer func() {
+				for _, id := range entered {
+					delete(r.readingObjStms, id)
+				}
+			}()
+			enter := func(id uint32) {
+				if r.readingObjStms[id] {
+					panic(fmt.Errorf("malformed PDF: object stream %d is needed to read itself", id))
+				}
+				if r.readingObjStms == nil {
+					r.readingObjStms = make(map[uint32]bool)
+				}
+				r.readingObjStms[id] = true
+				entered = append(entered, id)
+			}
+			enter(xref.stream.id)
 		Search:
-			for {
+			for hops := 0; ; hops++ {
+				if hops > maxExtendsHops {
+					panic("object stream /Extends chain too long")
+				}
 				if strm.Kind() != Stream {
 					panic("not a stream")
 				}
@@ -766,11 +826,15 @@ func (r *Reader) resolve(parent objptr, x interface{}) Value {
 				if first == 0 {
 					panic("missing First")
 				}
-				b := newBuffer(strm.Reader(), 0)
+				b := newBuffer(&limitedReader{r: strm.Reader(), left: maxObjStmBytes}, 0)
 				b.allowEOF = true
 				for i := 0; i < n; i++ {
-					id, _ := b.readToken().(int64)
-					off, _ := b.readToken().(int64)
+					idTok, offTok := b.readToken(), b.readToken()
+					if idTok == io.EOF || offTok == io.EOF { // /N is taken from the file
+						break
+					}
+					id, _ := idTok.(int64)
+					off, _ := offTok.(int64)
 					if uint32(id) == ptr.id {
 						b.seekForward(first + off)
 						x = b.readObject()
@@ -781,6 +845,7 @@ func (r *Reader) resolve(parent objptr, x interface{}) Value {
 				if ext.Kind() != Stream {
 					panic("cannot find object in stream")
 				}
+				enter(ext.ptr.id)
 				strm = ext
 			}
 		} else {
@@ -852,12 +917,50 @@ func (v Value) Reader() io.ReadCloser {
 	case Name:
 		rd = applyFilter(rd, filter.Name(), param)
 	case Array:
+		if filter.Len() > maxFilters { // Helmcentral patch 5
+			panic(fmt.Errorf("%d filters on one stream", filter.Len()))
+		}
 		for i := 0; i < filter.Len(); i++ {
 			rd = applyFilter(rd, filter.Index(i).Name(), param.Index(i))
 		}
 	}
 
-	return io.NopCloser(rd)
+	// Helmcentral patch 6: what a stream decodes to is capped, whatever its size
+	// in the file.
+	return io.NopCloser(&limitedReader{r: rd, left: maxStreamBytes})
+}
+
+const (
+	maxFilters     = 8        // filters on one stream
+	maxExtendsHops = 32       // /Extends links followed in one object stream search
+	maxObjStmBytes = 32 << 20 // an object stream, decoded, read to find one object
+	maxPredColumns = 1 << 20  // a predictor's /Columns
+)
+
+var errStreamTooLarge = fmt.Errorf("malformed PDF: stream decodes to more than the limit")
+
+// limitedReader reads at most left bytes of r, then fails if there is more: a
+// decoded stream cut short without a word would read as a shorter one.
+type limitedReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.left <= 0 {
+		var one [1]byte
+		if n, err := io.ReadFull(l.r, one[:]); n > 0 {
+			return 0, errStreamTooLarge
+		} else {
+			return 0, err
+		}
+	}
+	if int64(len(p)) > l.left {
+		p = p[:l.left]
+	}
+	n, err := l.r.Read(p)
+	l.left -= int64(n)
+	return n, err
 }
 
 func applyFilter(rd io.Reader, name string, param Value) io.Reader {
@@ -874,6 +977,9 @@ func applyFilter(rd io.Reader, name string, param Value) io.Reader {
 			return zr
 		}
 		columns := param.Key("Columns").Int64()
+		if columns < 0 || columns > maxPredColumns { // Helmcentral patch 5
+			panic(fmt.Errorf("predictor /Columns %d out of range", columns))
+		}
 		switch pred.Int64() {
 		default:
 			if DebugOn {

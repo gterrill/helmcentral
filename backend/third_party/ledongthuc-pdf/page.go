@@ -19,6 +19,9 @@ type Page struct {
 	V Value
 }
 
+// maxPageTreeDepth is how many Pages nodes Page descends through.
+const maxPageTreeDepth = 64
+
 // Page returns the page for the given page number.
 // Page numbers are indexed starting at 1, not 0.
 // If the page is not found, Page returns a Page with p.V.IsNull().
@@ -26,7 +29,11 @@ func (r *Reader) Page(num int) Page {
 	num-- // now 0-indexed
 	page := r.Trailer().Key("Root").Key("Pages")
 Search:
-	for page.Key("Type").Name() == "Pages" {
+	for depth := 0; page.Key("Type").Name() == "Pages"; depth++ {
+		// Helmcentral patch 5: a page tree whose nodes list each other ends.
+		if depth > maxPageTreeDepth {
+			return Page{}
+		}
 		count := int(page.Key("Count").Int64())
 		if count < num {
 			return Page{}
