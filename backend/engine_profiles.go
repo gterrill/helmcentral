@@ -583,6 +583,14 @@ func engineProfilesHandler(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"profiles": profiles, "problems": problems})
 }
 
+// profileKindError is a profile edit refused for the hot water heater's sake.
+type profileKindError struct {
+	Status  int
+	Message string
+}
+
+func (e *profileKindError) Error() string { return e.Message }
+
 func updateProfileHandler(c echo.Context, requiredKind string) error {
 	id, err := parseProfileID(c.Param("id"))
 	if err != nil {
@@ -608,8 +616,18 @@ func updateProfileHandler(c echo.Context, requiredKind string) error {
 	}
 	confirmRemoved := c.QueryParam("confirm_removed") == "1"
 	err = globalProfileStore.inTx(lockProfilesUpdate, func(tx *sql.Tx) error {
-		if _, _, err := getProfileTx(tx, id); errors.Is(err, errProfileNotFound) {
-			return err
+		// The kind comes from its own column, so a profile whose stored body no
+		// longer reads can still be repaired.
+		var storedKind string
+		err := tx.QueryRow(`SELECT kind FROM equipment_profiles WHERE id = ?`, id).Scan(&storedKind)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errProfileNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("read the stored kind of profile %s: %w", id, err)
+		}
+		if refusal := heaterProfileKindRefusal(tx, getEnv("SETTINGS_FILE", "../settings.yaml"), profile, storedKind); refusal != nil {
+			return &profileKindError{Status: refusal.Status, Message: refusal.Message}
 		}
 		if err := guardProfileUpdateTx(tx, profile, confirmRemoved); err != nil {
 			return err
@@ -620,6 +638,10 @@ func updateProfileHandler(c echo.Context, requiredKind string) error {
 		var guard *profileGuardError
 		if errors.As(err, &guard) {
 			return writeProfileGuardError(c, guard)
+		}
+		var kindErr *profileKindError
+		if errors.As(err, &kindErr) {
+			return c.JSON(kindErr.Status, map[string]string{"error": kindErr.Message})
 		}
 		if errors.Is(err, errProfileNotFound) {
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "profile not found"})

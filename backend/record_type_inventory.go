@@ -299,7 +299,11 @@ func updateEquipmentRecord(env changeEnv, before recordSnapshot, given fieldSet)
 	if kind != "" && kind != profileKindPump {
 		item.PumpLimitS = 0
 	}
-	if refusal := heaterGeneratorSaveCheck(getEnv("SETTINGS_FILE", "../settings.yaml"), before.ID, item, kind); refusal != nil {
+	storedKind, err := itemKind(env.tx, stringOf(before.Fields["profile_id"]))
+	if err != nil {
+		return err
+	}
+	if refusal := heaterKindSaveCheck(getEnv("SETTINGS_FILE", "../settings.yaml"), before.ID, item, kind, storedKind); refusal != nil {
 		return fieldErr("profile_id", "%s", refusal.Message)
 	}
 	if _, err := updateEquipmentTx(env.tx, env.now, before.ID, item); err != nil {

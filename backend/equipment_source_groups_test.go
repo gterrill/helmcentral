@@ -557,28 +557,41 @@ func TestASaveNeverMakesTheHeaterItemAGeneratorItem(t *testing.T) {
 	// Adding a generator source to the heater item.
 	withGen := heater
 	withGen.Sources = sourcesMap(hwSwitchSource, acGen)
-	if r := heaterGeneratorSaveCheck(settings, heater.ID, withGen, kindOf(withGen.ProfileID)); r == nil || r.Status != http.StatusBadRequest || !strings.Contains(r.Message, "generator") {
+	if r := heaterKindSaveCheck(settings, heater.ID, withGen, kindOf(withGen.ProfileID), kindOf(heater.ProfileID)); r == nil || r.Status != http.StatusBadRequest || !strings.Contains(r.Message, "generator") {
 		t.Fatalf("a generator source on the heater is refused: %+v", r)
 	}
 	// Changing its profile to the generator kind.
 	asGenProfile := heater
 	asGenProfile.ProfileID = genericProfileID(profileKindGenerator)
-	if r := heaterGeneratorSaveCheck(settings, heater.ID, asGenProfile, kindOf(asGenProfile.ProfileID)); r == nil || r.Status != http.StatusBadRequest {
+	if r := heaterKindSaveCheck(settings, heater.ID, asGenProfile, kindOf(asGenProfile.ProfileID), kindOf(heater.ProfileID)); r == nil || r.Status != http.StatusBadRequest {
 		t.Fatalf("the generator profile on the heater is refused: %+v", r)
+	}
+	// Changing its profile to the pump kind.
+	asPump := heater
+	asPump.ProfileID = genericProfileID(profileKindPump)
+	if r := heaterKindSaveCheck(settings, heater.ID, asPump, kindOf(asPump.ProfileID), kindOf(heater.ProfileID)); r == nil || r.Status != http.StatusBadRequest ||
+		r.Message != "This item is the hot water heater's switch, so it can't become a pump: the hot water rules would keep switching it. Choose another item for the heater under Settings > Hot water first." {
+		t.Fatalf("the pump profile on the heater is refused: %+v", r)
+	}
+	// A pump that is not the heater is accepted.
+	otherPump := plain
+	otherPump.ProfileID = genericProfileID(profileKindPump)
+	if r := heaterKindSaveCheck(settings, plain.ID, otherPump, kindOf(otherPump.ProfileID), kindOf(plain.ProfileID)); r != nil {
+		t.Fatalf("not the heater: %+v", r)
 	}
 	// The same saves on an item that is not the heater are accepted.
 	otherGen := plain
 	otherGen.Sources = sourcesMap("electrical.switches.other", acGen)
-	if r := heaterGeneratorSaveCheck(settings, plain.ID, otherGen, kindOf(otherGen.ProfileID)); r != nil {
+	if r := heaterKindSaveCheck(settings, plain.ID, otherGen, kindOf(otherGen.ProfileID), kindOf(plain.ProfileID)); r != nil {
 		t.Fatalf("not the heater: %+v", r)
 	}
 	otherProfile := plain
 	otherProfile.ProfileID = genericProfileID(profileKindGenerator)
-	if r := heaterGeneratorSaveCheck(settings, plain.ID, otherProfile, kindOf(otherProfile.ProfileID)); r != nil {
+	if r := heaterKindSaveCheck(settings, plain.ID, otherProfile, kindOf(otherProfile.ProfileID), kindOf(plain.ProfileID)); r != nil {
 		t.Fatalf("not the heater: %+v", r)
 	}
 	// An ordinary save of the heater is untouched.
-	if r := heaterGeneratorSaveCheck(settings, heater.ID, heater, kindOf(heater.ProfileID)); r != nil {
+	if r := heaterKindSaveCheck(settings, heater.ID, heater, kindOf(heater.ProfileID), kindOf(heater.ProfileID)); r != nil {
 		t.Fatalf("an ordinary heater save: %+v", r)
 	}
 }

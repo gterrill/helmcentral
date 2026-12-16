@@ -125,14 +125,23 @@ func heaterItemSaveCheck(settingsPath string, admin bool, changes []itemSourceCh
 	return nil
 }
 
-// heaterGeneratorSaveCheck refuses a save, from anyone, that would make the
-// item the hot water role points at a generator item: it adds a generator
-// source, or its profile becomes the generator kind. The GX generator service
-// drives a generator's relay and Helmcentral never writes it, so a heater left
-// on could then never be switched off. kind is the kind of the profile the
-// saved item will have. An item that is not the heater is never judged.
-func heaterGeneratorSaveCheck(settingsPath, id string, item equipmentItem, kind string) *heaterSaveRefusal {
-	if !isGeneratorItem(kind, strings.TrimSpace(sourceOf(item, sourceGenerator)) != "") {
+// heaterPumpKindMessage is why the heater's item can't become a pump.
+const heaterPumpKindMessage = "This item is the hot water heater's switch, so it can't become a pump: the hot water rules would keep switching it. Choose another item for the heater under Settings > Hot water first."
+
+// heaterKindSaveCheck refuses a save, from anyone, that would make the item
+// the hot water role points at a generator item or a pump. A generator item
+// adds a generator source, or its profile becomes the generator kind: the GX
+// generator service drives a generator's relay and Helmcentral never writes it,
+// so a heater left on could then never be switched off. A pump's profile kind
+// is pump: the hot water rules would keep switching it with no time limit, and
+// the pump controller leaves it out. kind is the kind of the profile the saved
+// item will have; storedKind is the kind it has now. An item already a pump was
+// not made one by this save, so only a change to pump is refused. An item that
+// is not the heater is never judged.
+func heaterKindSaveCheck(settingsPath, id string, item equipmentItem, kind, storedKind string) *heaterSaveRefusal {
+	generator := isGeneratorItem(kind, strings.TrimSpace(sourceOf(item, sourceGenerator)) != "")
+	becomesPump := kind == profileKindPump && storedKind != profileKindPump
+	if !generator && !becomesPump {
 		return nil
 	}
 	settings, err := readSettings(settingsPath)
@@ -143,5 +152,42 @@ func heaterGeneratorSaveCheck(settingsPath, id string, item equipmentItem, kind 
 	if heaterRolesFromRaw(settings).HotWaterHeater != id {
 		return nil
 	}
+	if !generator {
+		return &heaterSaveRefusal{http.StatusBadRequest, heaterPumpKindMessage}
+	}
 	return &heaterSaveRefusal{http.StatusBadRequest, "This item is the hot water heater's switch, so it can't become a generator: the GX generator service drives a generator's relay and Helmcentral never switches it. Choose another item for the heater under Settings > Hot water first."}
+}
+
+// heaterProfileKindRefusal refuses editing a profile into the pump or generator
+// kind while the hot water heater's item uses it: that would do to the heater's
+// item what heaterKindSaveCheck refuses, without any save of the item. It
+// judges only a change of kind: storedKind is the kind the profile has now.
+func heaterProfileKindRefusal(q sqlQueryer, settingsPath string, updated engineProfile, storedKind string) *heaterSaveRefusal {
+	if updated.Kind == storedKind || (updated.Kind != profileKindPump && updated.Kind != profileKindGenerator) {
+		return nil
+	}
+	settings, err := readSettings(settingsPath)
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		return &heaterSaveRefusal{http.StatusInternalServerError, "The settings can't be read, so Helmcentral can't tell whether this profile is the hot water heater's. See Settings > Logs."}
+	}
+	heater := heaterRolesFromRaw(settings).HotWaterHeater
+	if heater == "" {
+		return nil
+	}
+	items, err := itemsUsingProfileTx(q, updated.ID)
+	if err != nil {
+		log.Printf("hot water: %v", err)
+		return &heaterSaveRefusal{http.StatusInternalServerError, "The items using this profile can't be read, so Helmcentral can't tell whether it is the hot water heater's. See Settings > Logs."}
+	}
+	for _, it := range items {
+		if it.EquipmentID != heater {
+			continue
+		}
+		if updated.Kind == profileKindGenerator {
+			return &heaterSaveRefusal{http.StatusBadRequest, "The hot water heater's item uses this profile, so it can't become a generator profile: the GX generator service drives a generator's relay and Helmcentral never switches it. Choose another item for the heater under Settings > Hot water first."}
+		}
+		return &heaterSaveRefusal{http.StatusBadRequest, "The hot water heater's item uses this profile, so it can't become a pump profile: the hot water rules would keep switching it. Choose another item for the heater under Settings > Hot water first."}
+	}
+	return nil
 }

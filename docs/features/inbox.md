@@ -249,8 +249,8 @@ What leaves the boat for an invoice is different from a photo, so it's worth
 saying plainly:
 
 - Only the text of a PDF: Helmcentral takes the words out of the PDF on the boat
-  and sends those, never the PDF itself. A photo of an invoice and a scanned PDF
-  with no text in it are never sent, because there's no way to read them without
+  and sends those, not the PDF itself. To fill in the form, a photo of an invoice
+  and a scanned PDF with no text in it aren't sent, because there's no way to read them without
   sending the picture. A PDF whose text Helmcentral can't read reliably isn't
   sent either, because the long numbers can only be taken out of text that was
   read properly. None of that PDF goes, and the form says so.
@@ -298,6 +298,13 @@ saying plainly:
   invoice text, shared out between the files. A short file takes only what it
   needs and the longer ones share the rest. When a file is cut, Mate is told, and
   the form says "invoice.pdf is long, so Mate only read the first part of it."
+- Saving is different: When you tap **Save**, the invoice is also filed in
+  Documents, and with Mate on, Documents sends a new file to OpenRouter to be read,
+  as it does with any file you add. Nothing is taken out first, so account and card
+  numbers go, and so does a photo or a scanned invoice. Switching **Enable Mate**
+  off before you save only holds that back. When Mate is on again, the invoice's
+  text is sent so that search can find it. To keep an invoice on the boat for good,
+  log the service by hand and don't attach the invoice.
 - Your equipment list stays on the boat: Mate gets the invoice text and nothing
   about what's on your boat. It names the equipment as the invoice prints it,
   Helmcentral puts that in the search box, and you pick the item.
@@ -483,7 +490,8 @@ tap **Save**. For what leaves the boat, see [Mate in the Inbox](#mate-in-the-inb
   saved, and **Save** adds the files that are left. Pick a different item and you
   start a new entry.
 - Where the invoice ends up: It shows on the entry in the item's Maintenance block.
-  It's also kept in Documents, with no folder. If you need it on a later entry, pick
+  It's also kept in Documents, with no folder. With Mate on, Documents sends it to
+  OpenRouter to be read, with no numbers removed. If you need it on a later entry, pick
   the same file again on that entry. Helmcentral recognises it and uses the copy
   it already has.
 

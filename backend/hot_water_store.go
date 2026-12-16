@@ -48,7 +48,7 @@ type hwSaved struct {
 	// RelayPath is the switch the rules last ran, so a restart can tell the
 	// wiring changed while the program was stopped.
 	RelayPath string
-	// RelayCircuit says that switch was a circuit's, which is never sent an Off
+	// RelayCircuit says that switch was a circuit's or a pump's, which is never sent an Off
 	// when the heater leaves it, even after a restart.
 	RelayCircuit bool
 }
@@ -64,7 +64,7 @@ func savedOf(st hwState, w hwWriteRecord) hwSaved {
 		MorningDate: st.MorningDate, MorningEnd: unixOrZero(st.MorningEnd),
 		WriteWant: w.Want, WriteAt: unixOrZero(w.At),
 		BackoffUntil: unixOrZero(w.BackoffUntil), BackoffDelay: int64(w.BackoffDelay / time.Second),
-		RelayPath: st.RelayPath, RelayCircuit: st.RelayCircuit,
+		RelayPath: st.RelayPath, RelayCircuit: st.RelayNoOff,
 	}
 }
 
@@ -72,7 +72,7 @@ func (v hwSaved) state() (hwState, hwWriteRecord) {
 	st := hwState{
 		Mode: v.Mode, ModeSource: v.ModeSource, OverrideUntil: timeOrZero(v.OverrideUntil), OverrideMinutes: int(v.OverrideMinutes),
 		OffSawLow: v.OffSawLow, OffOnShore: v.OffOnShore, LastAutoOff: timeOrZero(v.LastAutoOff),
-		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd), RelayPath: v.RelayPath, RelayCircuit: v.RelayCircuit,
+		MorningDate: v.MorningDate, MorningEnd: timeOrZero(v.MorningEnd), RelayPath: v.RelayPath, RelayNoOff: v.RelayCircuit,
 	}
 	wr := hwWriteRecord{
 		Want: v.WriteWant, At: timeOrZero(v.WriteAt),

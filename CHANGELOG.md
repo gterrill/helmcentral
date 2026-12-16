@@ -57,7 +57,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   charge" is gone. The house bank's bands keep working on the path they had when
   you upgraded, but they no longer follow a change of house bank. To make them
   follow it, open each band, set **Watches** to **House bank** and **Reading**
-  to `capacity.stateOfCharge`, and save.
+  to `capacity.stateOfCharge`, and save. Do the bands before you change anything on
+  the battery's own page. Saving that page ties them to that one battery and takes
+  the **Choose its item** mark off, so they'd look finished. If that has happened,
+  open them and change **Watches** all the same.
 - **Removing equipment now deletes its alarms when it has no source left.** When
   you remove equipment that still has a source, its alarms go back to the vessel.
   When it has none, for example the tank that gave its source to another, they
@@ -90,7 +93,7 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   search box, and you still pick the item. The form opens at once and fills in
   the date, who, the cost, the currency and a description when Mate answers. It
   only fills fields you haven't touched, marks each as from the invoice, and
-  saves nothing until you tap **Save**. Only the text of the PDF leaves the boat.
+  saves nothing until you tap **Save**. Only the text of the PDF is sent for this.
   On the boat, every number of six or more digits that isn't a date or an amount
   with its cents is removed first, so Mate doesn't see account, card, invoice,
   ABN or phone numbers, and IBANs and SWIFT codes go too. A whole-dollar total
@@ -100,8 +103,13 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   letters, can still get through, so look at an invoice with unusual payment
   details before you use it. A very long invoice is cut, and the form says when
   Mate only read the first part. Photos, scanned PDFs or a PDF Helmcentral can't
-  read reliably are never sent, and the form says so. The equipment list never leaves the boat. With Mate off, nothing
-  is asked and the form works as before.
+  read reliably aren't sent for this, and the form says so. Saving is different: the
+  invoice is also filed in Documents, and with Mate on, Documents sends
+  its contents to OpenRouter to be read, numbers and all, photos and scans
+  included. Switching Mate off first only holds that back: when Mate is on again,
+  the invoice's text is sent so that search can find it. To keep an invoice on the
+  boat for good, log the service by hand and don't attach the invoice. The equipment list never leaves the boat. With Mate off, nothing is asked and
+  the form works as before.
 - **A service log entry can hold a PDF as well as photos.** Add one from the
   entry's own photo strip, or from the Inbox. It shows as a file tile that opens
   in Documents. Removing a photo or a PDF from an entry, or deleting the entry,
@@ -245,6 +253,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   circuit later, Helmcentral stops sending it commands, raises a "Hot Water
   Heater On A Circuit" alarm and shows the tile as unavailable. Change the item
   back, or choose a switch of its own.
+- **A pump can't be the hot water heater.** The heater can stay on for hours, and
+  a pump left running that long can burn out. Helmcentral now refuses a Pump item
+  as the heater, leaves pumps out of the switch list and won't let you change the
+  heater's item to a pump.
 - **Equipment sources move to new storage on the first start.** Helmcentral
   copies each item's source across by itself, so you've nothing to do and every
   mapping stays as it was. If it can't read an item's source, start-up stops and
@@ -252,7 +264,7 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   restart.
 - **Equipment has a kind, and each kind has a built-in generic profile.** The
   kinds are engine, alternator, generator, battery, heater, tank, solar charger,
-  charger, inverter, circuit and other. Items you made without a profile show as
+  charger, inverter, circuit, pump and other. Items you made without a profile show as
   Other until you choose their kind, and the item's page suggests one from what
   it reports, for example "Reports as a battery: make it a Battery". Nothing
   stops working. The old Profile choice is now two: **Kind**, then **Make and

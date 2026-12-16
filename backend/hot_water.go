@@ -87,6 +87,15 @@ type hwWiring struct {
 	// would switch with everything else on it. The relay path is kept, so the
 	// switch is not let go; the rules just don't write it.
 	OnCircuit bool
+	// OnPump says the heater item has been made a pump. The rules put no time
+	// limit on what they switch, so they don't write a pump's switch either; the
+	// relay path is kept, and when the heater moves to another switch the pump's
+	// is not sent an Off: on some pump switches any press is a toggle, so an Off
+	// sent to a stopped pump would start it.
+	OnPump bool
+	// PumpSwitches is the switch of every pump item. An Off still waiting for one
+	// is dropped, for the same reason (dropPumpOffsLocked).
+	PumpSwitches []string
 }
 
 type hwPending struct {
@@ -241,8 +250,14 @@ func loadHotWaterWiring(settingsPath string) (hwWiring, error) {
 		// A circuit keeps its relay path, so the switch is not let go, but the rules
 		// don't write it (hotWaterCircuitProblem).
 		w.OnCircuit = it.Kind == profileKindCircuit
+		w.OnPump = it.Kind == profileKindPump
 		if src, ok := heaterTemperatureSource(it.ID, items); ok {
 			w.TemperaturePath = src + ".temperature"
+		}
+	}
+	for _, it := range items {
+		if it.Group == sourceSwitch && it.Kind == profileKindPump {
+			w.PumpSwitches = append(w.PumpSwitches, it.Source)
 		}
 	}
 	if id := vessel.Electrical.ShoreChargerInstance; id != "" && alternatorInstanceIDRe.MatchString(id) {
@@ -619,7 +634,7 @@ func (c *hotWaterController) readInput(t telemetryReader, w hwWiring, now time.T
 	in := hwInput{}
 	if w.RelayPath != "" {
 		in.Relay.Set, in.Relay.Path = true, w.RelayPath
-		in.Relay.OnCircuit, in.Relay.Name = w.OnCircuit, w.HeaterName
+		in.Relay.OnCircuit, in.Relay.OnPump, in.Relay.Name = w.OnCircuit, w.OnPump, w.HeaterName
 		in.Relay.SupportsPut, in.Relay.PutUnknown = c.relayWritable(w.RelayPath, now)
 		in.Relay.On, in.Relay.Known = t.Bool(w.RelayPath)
 	}
@@ -711,8 +726,8 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		// like one changed while running. When its Off can't be stored the saved
 		// switch is kept, and the next tick tries again.
 		// A circuit's switch is never sent an Off: it would switch off everything
-		// else on the circuit.
-		if !c.st.RelayCircuit {
+		// else on the circuit. Nor is a pump's, which an Off could start.
+		if !c.st.RelayNoOff {
 			if err := c.queueOffLocked(c.st.RelayPath, now); err != nil {
 				return nil
 			}
@@ -729,7 +744,7 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 			// Whatever it reads, it gets one Off: an On may be in flight, given
 			// up on, or the switch may be unreadable. When the Off can't be stored
 			// nothing changes, and the next tick tries again.
-			if !c.st.RelayCircuit {
+			if !c.st.RelayNoOff {
 				if err := c.queueOffLocked(c.relayPath, now); err != nil {
 					return nil
 				}
@@ -739,11 +754,13 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 			c.forgetRelayLocked()
 		}
 		c.relayPath = w.RelayPath
-		c.st.RelayCircuit = false
+		c.st.RelayNoOff = false
 		// A command of ours to this switch may still land.
 		c.adoptLateLocked(w.RelayPath, now)
 	}
-	c.st.RelayCircuit = w.OnCircuit && w.RelayPath != ""
+	// A circuit's switch is spared its Off because other loads share it, and a
+	// pump's because an Off can be a toggle that starts it (ADR 0319).
+	c.st.RelayNoOff = (w.OnCircuit || w.OnPump) && w.RelayPath != ""
 	if !c.startChecked {
 		c.startChecked = true
 		// An upgrade drops the stored relay path. If the saved state says the
@@ -770,6 +787,7 @@ func (c *hotWaterController) tick(now time.Time) []alarmEvent {
 		}
 	}
 	t := c.read()
+	c.dropPumpOffsLocked(w.PumpSwitches, now)
 	c.retryOffLocked(t, now)
 	in := c.readInput(t, w, now)
 	var loc *time.Location
@@ -994,6 +1012,22 @@ func (c *hotWaterController) savePendingOffLocked() error {
 	}
 	sort.Strings(paths)
 	return c.store.savePendingOff(paths)
+}
+
+// dropPumpOffsLocked forgets a waiting Off for a switch that is a pump's now: on
+// some pump switches any press is a toggle, so the Off could start the pump. It
+// runs before every retry, so none goes out once the item is a pump.
+func (c *hotWaterController) dropPumpOffsLocked(switches []string, now time.Time) {
+	for _, source := range switches {
+		path := source + ".state"
+		if c.pendingOff[path] == nil {
+			continue
+		}
+		delete(c.pendingOff, path)
+		c.pendingOffStale = true // retryOffLocked stores the shorter list
+		c.event(now, "off", "Not switching the heater's old switch off: it's a pump's switch now.")
+		log.Printf("hot water: %s is a pump's switch now, so it is no longer waiting to be switched off", path)
+	}
 }
 
 // retryOffLocked sends Off to every switch still waiting for it, on its own

@@ -55,19 +55,19 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   // GX owns it and Helmcentral never writes it, so it is no heater switch.
   const isGeneratorItem = (item: (typeof items)[number]) => item.kind === 'generator' || itemSource(item, 'generator') !== ''
   const switchItems = items
-    // A circuit's switch carries everything on the circuit, so it can't be the heater.
-    .filter((item) => itemSource(item, 'switch') !== '' && item.kind !== 'circuit' && !isGeneratorItem(item))
+    // A circuit's switch carries everything on the circuit, and a pump must
+    // never run with no time limit, so neither can be the heater.
+    .filter((item) => itemSource(item, 'switch') !== '' && item.kind !== 'circuit' && item.kind !== 'pump' && !isGeneratorItem(item))
     .sort((a, b) => a.name.localeCompare(b.name))
-  const owned = new Set([
-    ...switchItems.map((item) => itemSource(item, 'switch')),
-    ...items.filter(isGeneratorItem).map((item) => itemSource(item, 'switch')),
-  ])
+  // Every switch an item already holds is taken, so none is offered again as one from the boat.
+  const owned = new Set(items.map((item) => itemSource(item, 'switch')).filter((source) => source !== ''))
   // Called empty only once the list has been read.
   const relayListRead = !pathsLoading && !pathsError
-  const boatSwitches = livePaths
+  const reportedSwitches = livePaths
     .map((p) => p.path)
     .filter(isSavableRelayPath)
     .map(switchSourceOfStatePath)
+  const boatSwitches = reportedSwitches
     .filter((source) => !owned.has(source))
     .sort()
   const chosenSource = draft.hot_water_heater_source
@@ -75,9 +75,10 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
   if (chosenSource !== '' && !boatSwitches.includes(chosenSource)) boatSwitches.push(chosenSource)
   const chosenItem = switchItems.find((item) => item.id === draft.hot_water_heater)
   // A saved heater whose item isn't in the list (still loading, or one that lost its switch) stays visible.
-  // A saved heater whose item became a circuit isn't missing: it is listed, with why it can't run.
+  // A saved heater whose item became a circuit or a pump isn't missing: it is listed, with why it can't run.
   const circuitHeater = items.find((item) => item.id === draft.hot_water_heater && item.kind === 'circuit' && itemSource(item, 'switch') !== '')
-  const heaterMissing = draft.hot_water_heater !== '' && chosenItem === undefined && circuitHeater === undefined
+  const pumpHeater = items.find((item) => item.id === draft.hot_water_heater && item.kind === 'pump' && itemSource(item, 'switch') !== '')
+  const heaterMissing = draft.hot_water_heater !== '' && chosenItem === undefined && circuitHeater === undefined && pumpHeater === undefined
   const heaterMissingLabel = savedSetup !== null && savedSetup.hot_water_heater === draft.hot_water_heater && savedSetup.heater_name !== ''
     ? `${savedSetup.heater_name} · ${savedSetup.heater_source}`
     : 'Item no longer assigned'
@@ -150,6 +151,7 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
             <option key={item.id} value={item.id}>{item.name} · {itemSource(item, 'switch')}</option>
           ))}
           {circuitHeater && <option value={circuitHeater.id}>{circuitHeater.name} · {itemSource(circuitHeater, 'switch')}</option>}
+          {pumpHeater && <option value={pumpHeater.id}>{pumpHeater.name} · {itemSource(pumpHeater, 'switch')}</option>}
           {heaterMissing && <option value={draft.hot_water_heater}>{heaterMissingLabel}</option>}
           {boatSwitches.length > 0 && (
             <optgroup label="From the boat">
@@ -164,10 +166,17 @@ export function HotWaterSetupForm({ draft, onChange, errors, serverErrors = {}, 
         </FieldDescription>
         {heaterError && <FieldError>{heaterError}</FieldError>}
         {circuitHeater && <p data-testid="hot-water-circuit" className="text-xs text-amber-600 dark:text-amber-400">{circuitHeater.name} is a circuit; switching it switches everything on it. The heater needs a switch of its own.</p>}
+        {pumpHeater && <p data-testid="hot-water-pump" className="text-xs text-amber-600 dark:text-amber-400">{pumpHeater.name} is a pump. The heater needs a switch of its own.</p>}
         {sensorLine !== null && <p data-testid="hot-water-sensor" className="text-xs text-muted-foreground">{sensorLine}</p>}
         {pathsError && <p role="alert" className="text-xs text-destructive">Couldn&apos;t list the boat&apos;s switches: {pathsError.message}</p>}
-        {switchItems.length === 0 && boatSwitches.length === 0 && relayListRead && !heaterMissing && (
-          <p className="text-xs text-muted-foreground">{discovery.connected ? 'No switches found on the boat.' : "SignalK isn't connected."}</p>
+        {switchItems.length === 0 && boatSwitches.length === 0 && relayListRead && !heaterMissing && !circuitHeater && !pumpHeater && (
+          <p className="text-xs text-muted-foreground">
+            {!discovery.connected
+              ? "SignalK isn't connected."
+              : reportedSwitches.length === 0
+                ? 'No switches found on the boat.'
+                : 'Every switch on the boat already belongs to another item.'}
+          </p>
         )}
       </Field>
 
