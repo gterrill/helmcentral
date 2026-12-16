@@ -250,6 +250,9 @@ func validateEquipmentSource(q sqlQueryer, selfID string, item *equipmentItem) e
 	if err := validateTankOverrides(item, tankGroup); err != nil {
 		return fmt.Errorf("%w: %s", errEquipmentSourceInvalid, err.Error())
 	}
+	if err := validatePumpLimit(q, *item); err != nil {
+		return fmt.Errorf("%w: %s", errEquipmentSourceInvalid, err.Error())
+	}
 	if swSource := sourceOf(*item, sourceSwitch); swSource != "" {
 		if err := checkSwitchOverlap(q, selfID, swSource); err != nil {
 			return err

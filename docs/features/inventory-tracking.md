@@ -49,7 +49,8 @@ the data plate:
   empty for gear the boat doesn't report on. An item can hold one source of each
   kind, so a MultiPlus is one item with its charger and its inverter. A generator
   can hold its AC meter, which is how it gets its power reading, and the relay the
-  GX starts it with, which Helmcentral reads and never switches. A heater can hold
+  GX starts it with, which Helmcentral reads and never switches. A pump holds
+  its switch, which is how Helmcentral starts and stops it. A heater can hold
   a temperature sensor, a GX input such as the one in the hot water tank. A
   source belongs to one item, but you can swap two items' sources or move one in
   a single save. See
@@ -150,7 +151,7 @@ alarm bands and its manufacturer service intervals. They sit here, beside the
 gear that uses them.
 
 Every equipment record has a **Kind**: engine, alternator, generator, battery,
-heater, tank, solar charger, charger, inverter, circuit or other. Choosing a
+heater, tank, solar charger, charger, inverter, circuit, pump or other. Choosing a
 kind puts the record on that kind's generic profile, a built-in, empty profile
 you can edit but not delete. Under **Make and model** you can then pick a profile
 for the actual machine, and the blank manufacturer and model fields fill

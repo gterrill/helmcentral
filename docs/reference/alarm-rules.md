@@ -131,6 +131,7 @@ boat's own normal gap.
 | Impossible sensor reading | Any out-of-range count above 0 | alert |
 | Instrument Silent (titled with the device's name when only one is quiet, for example "Vesper Cortex Silent") | Any silent-source count above 0, for devices no equipment item holds | warn |
 | Equipment Silent (one per item and source, titled for the item, for example "Diesel tank Silent" or "Hot water heater Temperature Sensor Silent") | The device behind that source is quiet for 60 seconds. Not in the rules list, and not editable | warn |
+| Pump Still On, or Pump May Still Be On (one per pump, on the pump's item) | A pump hasn't read off 10 seconds after Helmcentral told it to stop. The second title is for a switch Helmcentral can't read. Clears when the switch has read off for 3 seconds. Not in the rules list, and not editable | alarm |
 | Charging into a full house bank | Full-bank charging level 1 or higher | warn |
 | House bank overcharge risk | Full-bank charging level 2 (switched off until tuned) | alarm |
 | Engine RPM dips (one per engine, titled with its name, for example "Port Engine RPM Dips") | Stumble count of 3 or more, clearing when it falls back to 0 | warn |

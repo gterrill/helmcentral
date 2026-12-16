@@ -72,7 +72,9 @@ import { SOURCE_KIND_NOUNS, hourMeterSourceFor, type SourceKind } from '@/lib/ve
 import { EquipmentSourceSection } from '@/components/inventory/equipment-source-section'
 import { ALARM_VESSEL_ITEM_ID } from '@/hooks/use-alarm-rules'
 import { sourceTakeLabel, sourceTakeMessage, sourceTakePlan, sourceTakeToast } from '@/lib/equipment-source-take'
+import { EquipmentPumpSection } from '@/components/inventory/equipment-pump-section'
 import { EquipmentTankLevelsSection } from '@/components/inventory/equipment-tank-levels-section'
+import { LivePumpControl } from '@/components/pump-control'
 import {
   CHANGE_SOURCE_CONSEQUENCE,
   CLEAR_SOURCE_CONSEQUENCE,
@@ -139,6 +141,7 @@ function draftFromItem(item: EquipmentItem): EquipmentInput {
     tank_warn_percent: item.tank_warn_percent,
     tank_alarm_percent: item.tank_alarm_percent,
     tank_alarms_off: item.tank_alarms_off,
+    ...(item.pump_limit_s !== undefined ? { pump_limit_s: item.pump_limit_s } : {}),
     profile_id: item.profile_id,
     part_of: item.part_of,
     aliases: item.aliases,
@@ -151,6 +154,12 @@ function draftFromItem(item: EquipmentItem): EquipmentInput {
 // draft must not pair the operator's zone with the server's bin. Alias order
 // carries no meaning, so a reordered echo is not an edit.
 const FOLLOW_OPTIONS = { groups: [['zone_id', 'bin_id']], unordered: ['aliases'] } as const satisfies FollowingDraftOptions<EquipmentInput>
+
+/** Only a pump holds a time limit: the server refuses one on any other kind, so a kind changed away from Pump sends 0. A kind that can't be read keeps the limit. */
+function withPumpLimit(draft: EquipmentInput, kind: string): EquipmentInput {
+  const unreadable = kind === 'unknown' || kind === 'loading' || kind === 'unavailable'
+  return kind === 'pump' || unreadable || !draft.pump_limit_s ? draft : { ...draft, pump_limit_s: 0 }
+}
 
 function sameStringArray(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
@@ -184,6 +193,7 @@ function sameDraft(a: EquipmentInput, b: EquipmentInput): boolean {
     && a.tank_warn_percent === b.tank_warn_percent
     && a.tank_alarm_percent === b.tank_alarm_percent
     && a.tank_alarms_off === b.tank_alarms_off
+    && (a.pump_limit_s ?? 0) === (b.pump_limit_s ?? 0)
     && a.profile_id === b.profile_id
     && a.part_of === b.part_of
     && a.verified_aboard === b.verified_aboard
@@ -862,7 +872,7 @@ export function EquipmentEditor(
         }
       }
       if (id === null) {
-        const created = await createEquipment(draft)
+        const created = await createEquipment(withPumpLimit(draft, draftKind))
         onCreated(created.id)
         // ADR 0127: "create the item; upload the photos one at a time, in
         // order; release the object URLs." A failed upload does NOT roll
@@ -901,7 +911,7 @@ export function EquipmentEditor(
         return
       }
       const sentDraft = draft
-      const updated = await update(takePlan ? { ...draft, take_source_mode: takePlan.mode } : draft)
+      const updated = await update(takePlan ? { ...withPumpLimit(draft, draftKind), take_source_mode: takePlan.mode } : withPumpLimit(draft, draftKind))
       if (takePlan) toast.success(sourceTakeToast(takePlan))
       // The change is saved: whichever path got here (Save bar, Save and
       // Continue), its preview and confirmation are spent.
@@ -953,7 +963,7 @@ export function EquipmentEditor(
       }
       throw err
     }
-  }, [id, item, draft, takePlan, setDraft, profilePreview, profilePreviewError, effectiveAdds, effectiveRemoves, localPhotos, setLocalPhotos, uploadPhotosInOrder, recordPhotoOutcome, update, patchLinkedDocuments, reloadDocuments, onCreated, clearProfileChange])
+  }, [id, item, draft, draftKind, takePlan, setDraft, profilePreview, profilePreviewError, effectiveAdds, effectiveRemoves, localPhotos, setLocalPhotos, uploadPhotosInOrder, recordPhotoOutcome, update, patchLinkedDocuments, reloadDocuments, onCreated, clearProfileChange])
 
   // ADR 0171: this editor owns the guard for its draft. An unsaved draft has a
   // Save behind Save and Continue; photos still waiting for Retry have nothing
@@ -1508,6 +1518,20 @@ export function EquipmentEditor(
             discovery={discovery}
             canWrite={canWrite}
             itemKind={draftKind}
+          />
+        )}
+
+        {draftKind === 'pump' && id !== null && (
+          <FormSection title="Pump control">
+            <LivePumpControl itemId={id} readOnly={!canWrite} />
+          </FormSection>
+        )}
+        {draftKind === 'pump' && (
+          <EquipmentPumpSection
+            draft={draft}
+            setDraft={setDraft}
+            canWrite={canWrite}
+            partOfItem={draft.part_of === null ? null : allItems.find((i) => i.id === draft.part_of)}
           />
         )}
 

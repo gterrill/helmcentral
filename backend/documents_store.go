@@ -1004,6 +1004,8 @@ func applyEquipmentSourceColumns(db *sql.DB) error {
 		// be part of the Vessel. Loops are refused by validatePartOfTx, which the
 		// table cannot express.
 		`ALTER TABLE equipment ADD COLUMN part_of TEXT REFERENCES equipment(id) ON DELETE SET NULL CHECK (part_of IS NULL OR (part_of <> id AND id <> 'vessel'))`,
+		// A pump's own time limit in seconds. Zero is blank: the default of 120.
+		`ALTER TABLE equipment ADD COLUMN pump_limit_s INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column name") {

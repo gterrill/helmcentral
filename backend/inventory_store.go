@@ -248,6 +248,11 @@ type equipmentItem struct {
 	TankAlarmPercent float64 `json:"tank_alarm_percent"`
 	TankAlarmsOff    bool    `json:"tank_alarms_off"`
 
+	// PumpLimitS is how long a pump may run once Helmcentral starts it, in
+	// seconds: 0 for the default of 120, otherwise 10 to 600. Only an item of
+	// kind pump may hold one. Mate cannot change it.
+	PumpLimitS int `json:"pump_limit_s"`
+
 	// HourMeterSource is derived from the item's source on every read and
 	// ignored on a write: the source's own runtime counter.
 	HourMeterSource string `json:"hour_meter_source"`
@@ -816,7 +821,7 @@ var equipmentColumns = `e.id, e.name, e.category, e.system, e.manufacturer, e.mo
 	e.part_of,
 	e.verified_aboard, e.notes, e.created_at, e.updated_at,
 	` + equipmentSourcesExpr + `, e.capacity_ah, e.cells, e.warn_voltage, e.high_voltage,
-	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off,
+	e.tank_warn_percent, e.tank_alarm_percent, e.tank_alarms_off, e.pump_limit_s,
 	z.name, b.code,
 	(SELECT COUNT(*) FROM equipment_documents ed WHERE ed.equipment_id = e.id)`
 
@@ -845,7 +850,7 @@ func scanEquipmentRow(row rowScanner) (equipmentItem, error) {
 	}
 	dest = append(dest,
 		&it.CapacityAh, &it.Cells, &it.WarnVoltage, &it.HighVoltage,
-		&it.TankWarnPercent, &it.TankAlarmPercent, &tankAlarmsOff,
+		&it.TankWarnPercent, &it.TankAlarmPercent, &tankAlarmsOff, &it.PumpLimitS,
 		&zoneName, &binCode, &it.LinkCount,
 	)
 	if err := row.Scan(dest...); err != nil {
@@ -1160,13 +1165,13 @@ func createEquipmentTx(tx *sql.Tx, now time.Time, item equipmentItem) (equipment
 			zone_id, bin_id, location_detail, install_date, profile_id,
 			aliases_json, verified_aboard, notes, created_at, updated_at,
 			capacity_ah, cells, warn_voltage, high_voltage,
-			tank_warn_percent, tank_alarm_percent, tank_alarms_off, part_of
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			tank_warn_percent, tank_alarm_percent, tank_alarms_off, part_of, pump_limit_s
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, name, item.Category, system, strings.TrimSpace(item.Manufacturer), strings.TrimSpace(item.Model), strings.TrimSpace(item.Serial), strings.TrimSpace(item.PartNumber), quantity, required, status,
 		nullableString(resolvedZoneID), nullableString(item.BinID), item.LocationDetail, item.InstallDate, item.ProfileID,
 		string(aliasesJSON), boolToInt(item.VerifiedAboard), item.Notes, now.Unix(), now.Unix(),
 		item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
-		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff), nullableString(partOf),
+		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff), nullableString(partOf), item.PumpLimitS,
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("create equipment: %w", err)
 	}
@@ -1274,13 +1279,13 @@ func updateEquipmentTx(tx *sql.Tx, now time.Time, id string, item equipmentItem)
 			zone_id = ?, bin_id = ?, location_detail = ?, install_date = ?, profile_id = ?,
 			aliases_json = ?, verified_aboard = ?, notes = ?, updated_at = ?,
 			capacity_ah = ?, cells = ?, warn_voltage = ?, high_voltage = ?,
-			tank_warn_percent = ?, tank_alarm_percent = ?, tank_alarms_off = ?, part_of = ?
+			tank_warn_percent = ?, tank_alarm_percent = ?, tank_alarms_off = ?, part_of = ?, pump_limit_s = ?
 		WHERE id = ?`,
 		name, item.Category, system, strings.TrimSpace(item.Manufacturer), strings.TrimSpace(item.Model), strings.TrimSpace(item.Serial), strings.TrimSpace(item.PartNumber), quantity, required, status,
 		nullableString(resolvedZoneID), nullableString(item.BinID), item.LocationDetail, item.InstallDate, item.ProfileID,
 		string(aliasesJSON), boolToInt(item.VerifiedAboard), item.Notes, now.Unix(),
 		item.CapacityAh, item.Cells, item.WarnVoltage, item.HighVoltage,
-		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff), nullableString(partOf),
+		item.TankWarnPercent, item.TankAlarmPercent, boolToInt(item.TankAlarmsOff), nullableString(partOf), item.PumpLimitS,
 		id,
 	); err != nil {
 		return equipmentItem{}, fmt.Errorf("update equipment: %w", err)

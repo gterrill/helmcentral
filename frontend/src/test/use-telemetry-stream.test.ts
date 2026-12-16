@@ -319,6 +319,16 @@ describe('use-telemetry-stream replay to a late listener', () => {
     expect(late).toHaveBeenCalledWith('{"alarms":[],"worst":"normal"}', expect.any(Number))
   })
 
+  it('remembers the pumps seed for a reader that mounts later', async () => {
+    const { subscribeTelemetry } = await loadModule()
+    subscribeTelemetry('vessel-state', vi.fn())
+    act(() => { instances[0].emitMessage('pumps-state', '{"pumps":[],"error":""}') })
+
+    const late = vi.fn()
+    subscribeTelemetry('pumps-state', late)
+    expect(late).toHaveBeenCalledWith('{"pumps":[],"error":""}', expect.any(Number))
+  })
+
   it('keeps remembering a seeded event after its last listener leaves', async () => {
     const { subscribeTelemetry } = await loadModule()
     subscribeTelemetry('vessel-state', vi.fn())

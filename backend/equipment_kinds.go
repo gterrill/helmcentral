@@ -20,6 +20,7 @@ import (
 const (
 	profileKindHeater       = "heater"
 	profileKindTank         = "tank"
+	profileKindPump         = "pump"
 	profileKindSolarCharger = "solar_charger"
 	profileKindCharger      = "charger"
 	profileKindInverter     = "inverter"
@@ -54,6 +55,7 @@ var equipmentKinds = []equipmentKindDef{
 	{profileKindBattery, "Battery", true, false},
 	{profileKindHeater, "Heater", true, false},
 	{profileKindTank, "Tank", true, false},
+	{profileKindPump, "Pump", true, false},
 	{profileKindSolarCharger, "Solar charger", true, false},
 	{profileKindCharger, "Charger", true, false},
 	{profileKindInverter, "Inverter", true, false},

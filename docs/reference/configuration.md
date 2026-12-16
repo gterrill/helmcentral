@@ -446,7 +446,7 @@ Registered devices are stored in `backend/data/helmcentral.sqlite`
 ## Security
 
 By default (`auth.mode: none`), Helmcentral has **no authentication** and its
-API can control connected equipment (generator start/stop, the hot water heater).
+API can control connected equipment (generator start/stop, the hot water heater, tank pumps).
 It is designed for a trusted boat LAN in this mode.
 
 - Do not port-forward it to the internet.

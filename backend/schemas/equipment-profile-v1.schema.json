@@ -16,7 +16,7 @@
       "required": ["schema_version", "kind", "id", "name"],
       "properties": {
         "schema_version": { "type": "integer", "const": 1 },
-        "kind": { "type": "string", "enum": ["engine", "alternator", "generator", "heater", "tank", "solar_charger", "charger", "inverter", "circuit", "vessel", "other"] },
+        "kind": { "type": "string", "enum": ["engine", "alternator", "generator", "heater", "tank", "pump", "solar_charger", "charger", "inverter", "circuit", "vessel", "other"] },
         "id": { "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
         "manufacturer": { "type": "string" },
@@ -103,7 +103,7 @@
         { "$ref": "#/definitions/baseProfile" },
         {
           "properties": {
-            "kind": { "enum": ["heater", "tank", "solar_charger", "charger", "inverter", "circuit", "vessel", "other"] },
+            "kind": { "enum": ["heater", "tank", "pump", "solar_charger", "charger", "inverter", "circuit", "vessel", "other"] },
             "gauges": {
               "type": "array",
               "items": {

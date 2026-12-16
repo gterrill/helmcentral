@@ -160,6 +160,8 @@ export interface EquipmentItem {
   tank_alarm_percent: number
   /** Silences this tank's alarms; the tile still colours by its levels. */
   tank_alarms_off: boolean
+  /** A pump's own time limit in seconds: 0 is the default of 120, else 10 to 600. Only a pump holds a non-zero one. Absent reads as 0. */
+  pump_limit_s?: number
   /** The live hour meter derived from the source, such as 'propulsion.port.runTime'; '' when it has none. */
   hour_meter_source: string
   profile_id: string
@@ -221,6 +223,8 @@ export interface EquipmentInput {
   tank_warn_percent: number
   tank_alarm_percent: number
   tank_alarms_off: boolean
+  /** A pump's time limit in seconds, 0 for the default; sent as 0 for any other kind of item. */
+  pump_limit_s?: number
   profile_id: string
   /** The larger item this sits inside, null for none. Sent on every save: an update without it is refused. */
   part_of: string | null
@@ -552,6 +556,7 @@ export function toEquipmentInput(item: EquipmentItem): EquipmentInput {
     tank_warn_percent: item.tank_warn_percent,
     tank_alarm_percent: item.tank_alarm_percent,
     tank_alarms_off: item.tank_alarms_off,
+    ...(item.pump_limit_s !== undefined ? { pump_limit_s: item.pump_limit_s } : {}),
     profile_id: item.profile_id,
     part_of: item.part_of,
     aliases: item.aliases,

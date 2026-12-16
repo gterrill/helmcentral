@@ -43,6 +43,8 @@ type equipmentRef struct {
 	// temperature sensor and any second group such as a MultiPlus's inverter
 	// beside its charger (ADR 0314).
 	Extras map[string]string
+	// PumpLimitS is a pump's time limit in seconds, 0 for the default.
+	PumpLimitS int
 }
 
 // newEquipmentRef is the ref of an item that holds sources, by group.
@@ -185,7 +187,7 @@ func (s *documentStore) EquipmentRefs() ([]equipmentRef, error) {
 // equipmentRefsQ is EquipmentRefs on a queryer the caller already holds the
 // store lock for, such as a transaction.
 func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
-	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourcesExpr + `, e.profile_id, e.part_of, (SELECT p.kind FROM equipment_profiles p WHERE p.id = e.profile_id) FROM equipment e`)
+	rows, err := q.Query(`SELECT e.id, e.name, ` + equipmentSourcesExpr + `, e.profile_id, e.part_of, (SELECT p.kind FROM equipment_profiles p WHERE p.id = e.profile_id), e.pump_limit_s FROM equipment e`)
 	if err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)
 	}
@@ -195,10 +197,13 @@ func equipmentRefsQ(q sqlQueryer) ([]equipmentRef, error) {
 		var id, name, sources, profileID string
 		var kind sql.NullString
 		var partOf sql.NullString
-		if err := rows.Scan(&id, &name, &sources, &profileID, &partOf, &kind); err != nil {
+		var pumpLimitS int
+		if err := rows.Scan(&id, &name, &sources, &profileID, &partOf, &kind, &pumpLimitS); err != nil {
 			return nil, fmt.Errorf("list equipment refs: %w", err)
 		}
-		refs = append(refs, newEquipmentRef(id, name, profileID, partOf.String, kind.String, sourcesFromList(sources)))
+		ref := newEquipmentRef(id, name, profileID, partOf.String, kind.String, sourcesFromList(sources))
+		ref.PumpLimitS = pumpLimitS
+		refs = append(refs, ref)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list equipment refs: %w", err)

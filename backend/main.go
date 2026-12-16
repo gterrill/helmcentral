@@ -169,7 +169,7 @@ func main() {
 	if authMode == authModeNone {
 		log.Printf("WARNING: auth.mode is 'none' — Helmcentral is running without authentication. " +
 			"Any device on this boat's network can read and control everything the API exposes, " +
-			"including starting the generator and switching the hot water heater. " +
+			"including starting the generator, running a tank pump and switching the hot water heater. " +
 			"Set auth.mode: signalk in settings.yaml to require SignalK login (docs/adr/0040-signalk-delegated-authentication.md).")
 	} else {
 		log.Printf("auth.mode is 'signalk' — SignalK login required for read/write/admin API access.")
@@ -311,6 +311,14 @@ func main() {
 		log.Fatalf("failed to open the hot water store: %v", err)
 	}
 	globalHotWater.store = hotWater
+
+	// The tank pumps' open runs and history, in the same file. Nothing runs
+	// until an item of kind pump sits inside a tank and holds a switch.
+	pumpsStore, err := newPumpStore(helmcentralDBPath())
+	if err != nil {
+		log.Fatalf("failed to open the pumps store: %v", err)
+	}
+	globalPumps.store = pumpsStore
 
 	// Offline coastline (ADR 0203): the coverage squares Mate's shelter
 	// estimate reads, in the same file. The worker starts with the others
@@ -682,6 +690,7 @@ func main() {
 	// a little slower every week it runs (backend-perf-audit.md Tier 1 #3).
 	go startVesselContextSweeper(streamCtx, vesselContextSweepInterval)
 	go startAlarmEvaluator(streamCtx, alarmEvaluationInterval)
+	go globalPumps.loop(streamCtx, time.Second)
 	// Watches (ADR 0227): builds and reviews the report of every due scheduled
 	// watch once a minute, and resumes any one-off watch that was running when
 	// Helmcentral stopped.
@@ -815,6 +824,7 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, equipmentKindRoutes()...)
 	routes = append(routes, generatorRoutes()...)
 	routes = append(routes, hotWaterRoutes()...)
+	routes = append(routes, pumpRoutes()...)
 	routes = append(routes, autopilotRoutes()...)
 	routes = append(routes, mapRoutes(tileFetchClient)...)
 	routes = append(routes, assistantRoutes()...)

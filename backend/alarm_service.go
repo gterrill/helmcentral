@@ -207,6 +207,19 @@ func vesselNameForNotifications() string {
 	return fetchSignalKSelfName()
 }
 
+// alarmProducer is a controller that holds its own alarms outside the engine:
+// the standing ones, and the notification paths it publishes.
+type alarmProducer interface {
+	active() []alarmStatus
+	ownedPaths() []string
+}
+
+// alarmProducers lists them, the hot water heater then the pumps. It reads the
+// globals each time, so a controller swapped in by a test is the one asked.
+func alarmProducers() []alarmProducer {
+	return []alarmProducer{globalHotWater, globalPumps}
+}
+
 // activeAlarms merges rule-driven alarms with notifications raised by anything
 // else on the SignalK bus, worst severity first.
 func activeAlarms() []alarmStatus {
@@ -216,7 +229,9 @@ func activeAlarms() []alarmStatus {
 	// Helmcentral's own collision profile alarm lives in its syncer, not in the
 	// engine, and the bus copy is dropped as owned, so it is added here.
 	combined = append(combined, globalCollisionProfileSyncer.active()...)
-	combined = append(combined, globalHotWater.active()...)
+	for _, p := range alarmProducers() {
+		combined = append(combined, p.active()...)
+	}
 	combined = append(combined, attachLoggedOccurrenceTimes(signalKNotifications(globalSignalKSnapshot, helmcentralOwnershipPredicate(), time.Now().UTC()))...)
 
 	// The clock is read here rather than threaded through as a parameter
@@ -651,8 +666,10 @@ func liveAlarmPaths() map[string]bool {
 	for _, status := range globalCollisionProfileSyncer.active() {
 		paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
 	}
-	for _, status := range globalHotWater.active() {
-		paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
+	for _, p := range alarmProducers() {
+		for _, status := range p.active() {
+			paths[strings.TrimPrefix(status.Path, notificationsRoot+".")] = true
+		}
 	}
 	return paths
 }

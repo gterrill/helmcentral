@@ -66,6 +66,17 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Start and stop a tank's pump from the Tanks tile.** Make the pump an
+  equipment item of the new kind **Pump**, give it its switch, and set **Part
+  of** to the tank it empties. Tap the tank's row to open **Start** and **Stop**.
+  The row says PUMPING while the pump draws current. Helmcentral stops every pump
+  you start after 2 minutes, or the **Stop after** time you set on the pump, from
+  10 seconds to 10 minutes, even with the screen closed. It also switches the
+  pump off if it draws no current for 8 seconds. If the pump doesn't stop, you
+  get a "Pump Still On" alarm and Helmcentral keeps trying. The panel lists
+  recent runs with the tank's level before and after. Start doesn't ask you to
+  confirm, so check the seacock first. Stay beside the pump's own switch the
+  first time you try it.
 - **Log a service from an invoice in the Inbox.** Mark the invoice, a PDF or
   photos of the paper, and tap **Log a service**. Pick the equipment item and
   the **Add log entry** form opens with **Kind** set to **Maintenance**. When

@@ -141,6 +141,12 @@ func heaterCircuitRefusal(name string) string {
 	return name + " is a circuit; switching it switches everything on it. The heater needs a switch of its own."
 }
 
+// heaterPumpRefusal is why a pump item can't be the hot water heater: a tank
+// pump is switched from its own tile and its alarm, never by the heater's rules.
+func heaterPumpRefusal(name string) string {
+	return name + " is a pump. The heater needs a switch of its own."
+}
+
 // heaterNoSwitchRefusal is why an item with no switch can't be the hot water
 // heater. Part of means physically inside, so an item on a shared circuit gets
 // no say here: the heater needs a switch of its own (ADR 0314).
@@ -272,6 +278,9 @@ func validateVesselRoles(r vesselRoles, items []sourceItem, current *vesselRoles
 		}
 		if spec.field == "hot_water_heater" && it.Kind == profileKindCircuit {
 			return &settingsValidationError{Field: "roles." + spec.field, Message: heaterCircuitRefusal(it.Name)}
+		}
+		if spec.field == "hot_water_heater" && it.Kind == profileKindPump {
+			return &settingsValidationError{Field: "roles." + spec.field, Message: heaterPumpRefusal(it.Name)}
 		}
 	}
 	if r.PortAlternator != "" && r.PortAlternator != roleNone && r.PortAlternator == r.StarboardAlternator {
