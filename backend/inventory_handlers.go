@@ -512,8 +512,16 @@ func updateEquipmentHandler(c echo.Context) error {
 	if err != nil {
 		return writeDocumentError(c, err)
 	}
-	if refusal := heaterGeneratorSaveCheck(settingsPath, existing.ID, item, newKind); refusal != nil {
-		return c.JSON(refusal.Status, map[string]string{"field": "sources", "message": refusal.Message})
+	storedKind, err := itemKind(globalDocumentStore.db, existing.ProfileID)
+	if err != nil {
+		return writeDocumentError(c, err)
+	}
+	if refusal := heaterKindSaveCheck(settingsPath, existing.ID, item, newKind, storedKind); refusal != nil {
+		field := "sources"
+		if newKind != storedKind {
+			field = "profile_id"
+		}
+		return c.JSON(refusal.Status, map[string]string{"field": field, "message": refusal.Message})
 	}
 
 	var updated equipmentItem

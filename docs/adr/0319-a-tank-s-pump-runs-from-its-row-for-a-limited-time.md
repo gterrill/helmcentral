@@ -47,6 +47,14 @@ seconds and anything else must lie from 10 to 600.
 Helmcentral refuses a generator's switch and the hot water heater's, because
 other controllers own them.
 
+The heater's own rules put no time limit on what they switch, so the refusal runs
+both ways. Helmcentral won't save a pump as the heater, won't turn the heater's
+item or its profile into a pump, and if it meets one anyway it sends nothing and
+raises "Hot Water Heater Is A Pump". It sends nothing when the heater moves to
+another switch either: an Off can be a toggle, and would start a stopped pump. An
+Off still waiting for the heater's old switch is dropped once that switch is a
+pump's.
+
 ### 2. The server owns the run
 
 A controller with its own one-second loop holds at most one run per pump. It

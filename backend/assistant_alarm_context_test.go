@@ -456,6 +456,21 @@ func TestBuiltInAlarmCheckListCoversTheEventBuilders(t *testing.T) {
 	}
 }
 
+// A tank pump's still-on alarm is Helmcentral's own check: Mate is not told its
+// rule was deleted, and the notification does not wait for a chart.
+func TestBuiltInAlarmCheckKnowsTheTankPumpAlarms(t *testing.T) {
+	e := pumpAlarmEvent(alarmEventRaised, "11111111-2222-3333-4444-555555555555", pumpAlarm{label: "Pump still on", body: "x"})
+	if !strings.HasPrefix(e.Rule.ID, pumpStillOnRulePrefix) {
+		t.Fatalf("rule id %q does not use the shared prefix", e.Rule.ID)
+	}
+	if !isBuiltInAlarmCheck(e.Rule.ID) || !isBuiltInAlarmCheck(e.Status.RuleID) {
+		t.Errorf("pump alarm id %q is not a built-in check", e.Rule.ID)
+	}
+	if _, ok := alarmChartSpecFor(e, time.Now()); ok {
+		t.Errorf("a pump alarm has no chart to wait for")
+	}
+}
+
 // A failed read of the first raise is reported, never swapped for a plainer
 // pattern that hides it.
 func TestAlarmRepeatPattern_ReadFailureIsAnError(t *testing.T) {

@@ -152,6 +152,33 @@ describe('Hot water setup form: the heater switch', () => {
     expect(screen.queryByText('No switches found on the boat.')).toBeNull()
   })
 
+  it('says every switch belongs to another item when the boat has switches but all are taken', () => {
+    equipment = [{ ...switchItem('item-c', 'Galley circuit', 'electrical.switches.gx.gxInternalRelay1'), kind: 'circuit' } as ReturnType<typeof switchItem>]
+    paths = [{ path: 'electrical.switches.gx.gxInternalRelay1.state' }]
+    render(<Harness />)
+    expect(screen.getByText('Every switch on the boat already belongs to another item.')).toBeInTheDocument()
+    expect(screen.queryByText('No switches found on the boat.')).toBeNull()
+  })
+
+  it('says no switches when the boat reports none', () => {
+    paths = []
+    render(<Harness />)
+    expect(screen.getByText('No switches found on the boat.')).toBeInTheDocument()
+    expect(screen.queryByText(/already belongs to another item/)).toBeNull()
+  })
+
+  it('says neither under a saved heater that is a circuit or a pump', () => {
+    for (const kind of ['circuit', 'pump']) {
+      equipment = [{ ...switchItem('item-x', 'Thing', 'electrical.switches.gx.gxInternalRelay1'), kind } as ReturnType<typeof switchItem>]
+      paths = [{ path: 'electrical.switches.gx.gxInternalRelay1.state' }]
+      savedView = { ...base, hot_water_heater: 'item-x', heater_name: 'Thing', heater_source: 'electrical.switches.gx.gxInternalRelay1' }
+      const { unmount } = render(<Harness setup={{ ...base, hot_water_heater: 'item-x' }} />)
+      expect(screen.queryByText('No switches found on the boat.')).toBeNull()
+      expect(screen.queryByText(/already belongs to another item/)).toBeNull()
+      unmount()
+    }
+  })
+
   it('shows why the switches could not be listed instead of saying there are none', () => {
     pathsError = new Error('SignalK is not answering.')
     paths = []
@@ -171,6 +198,32 @@ describe('Hot water setup form: circuits and the sensor', () => {
     const select = screen.getByLabelText('Hot water heater switch')
     expect(within(select).getByRole('option', { name: 'Hot water heater · electrical.switches.gx.gxInternalRelay2' })).toBeInTheDocument()
     expect(within(select).queryByRole('option', { name: /Galley circuit/ })).toBeNull()
+  })
+
+  it('does not offer a circuit\'s or a pump\'s switch under From the boat', () => {
+    equipment = [
+      switchItem('item-2', 'Hot water heater', 'electrical.switches.gx.gxInternalRelay2'),
+      { ...switchItem('item-c', 'Galley circuit', 'electrical.switches.gx.gxInternalRelay1'), kind: 'circuit' } as ReturnType<typeof switchItem>,
+      { ...switchItem('item-p', 'Macerator', 'electrical.switches.gx.gxInternalRelay3'), kind: 'pump' } as ReturnType<typeof switchItem>,
+    ]
+    paths = [
+      { path: 'electrical.switches.gx.gxInternalRelay1.state' },
+      { path: 'electrical.switches.gx.gxInternalRelay2.state' },
+      { path: 'electrical.switches.gx.gxInternalRelay3.state' },
+    ]
+    render(<Harness />)
+    const select = screen.getByLabelText('Hot water heater switch')
+    expect(within(select).queryByRole('option', { name: /gxInternalRelay1/ })).toBeNull()
+    expect(within(select).queryByRole('option', { name: /gxInternalRelay3/ })).toBeNull()
+    expect(within(select).queryByRole('option', { name: /Macerator/ })).toBeNull()
+  })
+
+  it('says so when the saved heater\'s item has become a pump, and does not call it missing', () => {
+    equipment = [{ ...switchItem('item-p', 'Macerator', 'electrical.switches.gx.gxInternalRelay1'), kind: 'pump' } as ReturnType<typeof switchItem>]
+    savedView = { ...base, hot_water_heater: 'item-p', heater_name: 'Macerator', heater_source: 'electrical.switches.gx.gxInternalRelay1' }
+    render(<Harness setup={{ ...base, hot_water_heater: 'item-p' }} />)
+    expect(screen.getByTestId('hot-water-pump')).toHaveTextContent('Macerator is a pump. The heater needs a switch of its own.')
+    expect(screen.queryByRole('option', { name: 'Item no longer assigned' })).toBeNull()
   })
 
   it('never offers a switch a generator item holds, as an item or as a switch from the boat', () => {

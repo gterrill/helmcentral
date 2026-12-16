@@ -81,7 +81,14 @@ whole-dollar total of six digits or more, or a row of whole-dollar amounts, is
 removed too, so type the cost yourself when Mate leaves it blank. A number
 written oddly, such as split over two lines, can still get through, so look at
 an invoice with unusual payment details before you use it. A very long invoice
-is cut, and the form says when Mate only read the first part. See
+is cut, and the form says when Mate only read the first part.
+
+Saving the entry also files the invoice in Documents. With Mate on, Documents sends
+its contents to OpenRouter to be read, with the account and card numbers still in
+them. That includes photos and scans. Switching **Enable Mate** off before
+you save only holds that back. When Mate is on again, the invoice's text is sent
+so that search can find it. To keep an invoice on the boat for good, log the
+service by hand and don't attach the invoice. See
 [Mate in the Inbox](../features/inbox.md#mate-in-the-inbox).
 
 Tapping **Cancel** before **Save** sends nothing, and the invoice stays in the

@@ -157,7 +157,60 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 	if roles.HotWaterHeater == id && item.Sources[string(sourceTemperature)] != "" && (only == "" || only == sourceTemperature) {
 		out.Features = append(out.Features, dependantTemperatureFeature)
 	}
+	// A tank pump's control needs its switch and the tank it sits in, so losing
+	// either one ends it (loadPumpConfigs).
+	pumpSide := item.Kind == profileKindPump && (only == "" || only == sourceSwitch)
+	tankSide := only == "" || only == sourceTank
+	if pumpSide || tankSide {
+		refs, err := listEquipmentRefs()
+		if err != nil {
+			return out, err
+		}
+		if (pumpSide && pumpIsControlled(refs, roles.HotWaterHeater, id)) || (tankSide && tankHasControlledPump(refs, roles.HotWaterHeater, id)) {
+			out.Features = append(out.Features, dependantPumpFeature)
+		}
+	}
 	return out, nil
+}
+
+// dependantPumpFeature is the line a tank pump's switch or its tank earns: the
+// Tanks tile stops controlling the pump.
+const dependantPumpFeature = "Pump control on the Tanks tile"
+
+func refsByID(refs []equipmentRef) map[string]equipmentRef {
+	byID := make(map[string]equipmentRef, len(refs))
+	for _, ref := range refs {
+		byID[ref.ID] = ref
+	}
+	return byID
+}
+
+func pumpIsControlled(refs []equipmentRef, heaterID, id string) bool {
+	byID := refsByID(refs)
+	ref, ok := byID[id]
+	if !ok {
+		return false
+	}
+	_, controlled := controlledPumpTank(ref, heaterID, byID)
+	return controlled
+}
+
+// tankHasControlledPump is true when the item holds a tank source and a
+// controllable pump is part of it.
+func tankHasControlledPump(refs []equipmentRef, heaterID, id string) bool {
+	byID := refsByID(refs)
+	if tank, ok := byID[id]; !ok || tank.sourceIn(string(sourceTank)) == "" {
+		return false
+	}
+	for _, ref := range refs {
+		if ref.PartOf != id {
+			continue
+		}
+		if _, controlled := controlledPumpTank(ref, heaterID, byID); controlled {
+			return true
+		}
+	}
+	return false
 }
 
 // collectDependantTiles lists, once each, the tiles that show the item: an

@@ -54,6 +54,10 @@ const (
 	pumpHistoryLimit   = 20
 
 	pumpNotifyBasePath = "notifications.helmcentral.pump."
+	// pumpStillOnRulePrefix starts the rule id of a tank pump's still-on alarm.
+	// isBuiltInAlarmCheck reads it, so Mate and the chart step know the alarm is
+	// Helmcentral's own check.
+	pumpStillOnRulePrefix = "pump-still-on-"
 
 	pumpPhaseStarting = "starting"
 	pumpPhaseRunning  = "running"
@@ -558,6 +562,21 @@ func validatePumpLimit(q sqlQueryer, item equipmentItem) error {
 	return nil
 }
 
+// controlledPumpTank is the test for a controllable pump, shared by
+// loadPumpConfigs and the dependants check: kind pump, not the hot water
+// heater's own item, holding a switch, and sitting inside an item that holds a
+// tank source. It returns that tank item.
+func controlledPumpTank(ref equipmentRef, heaterID string, byID map[string]equipmentRef) (equipmentRef, bool) {
+	if ref.Kind != profileKindPump || ref.ID == heaterID || ref.PartOf == "" || ref.sourceIn(string(sourceSwitch)) == "" {
+		return equipmentRef{}, false
+	}
+	tank, ok := byID[ref.PartOf]
+	if !ok || tank.sourceIn(string(sourceTank)) == "" {
+		return equipmentRef{}, false
+	}
+	return tank, true
+}
+
 // loadPumpConfigs lists the controllable pumps: kind pump, holding a switch,
 // sitting inside an item that holds a tank source, and not the hot water
 // heater's own item.
@@ -576,21 +595,12 @@ func loadPumpConfigs(settingsPath string) ([]pumpConfig, error) {
 	}
 	var out []pumpConfig
 	for _, ref := range refs {
-		if ref.Kind != profileKindPump || ref.ID == roles.HotWaterHeater || ref.PartOf == "" {
-			continue
-		}
-		sw := ref.sourceIn(string(sourceSwitch))
-		if sw == "" {
-			continue
-		}
-		tank, ok := byID[ref.PartOf]
+		tank, ok := controlledPumpTank(ref, roles.HotWaterHeater, byID)
 		if !ok {
 			continue
 		}
+		sw := ref.sourceIn(string(sourceSwitch))
 		tankSource := tank.sourceIn(string(sourceTank))
-		if tankSource == "" {
-			continue
-		}
 		limit := pumpDefaultLimitS
 		if ref.PumpLimitS != 0 {
 			limit = ref.PumpLimitS
@@ -1189,7 +1199,7 @@ func pumpAlarmEvent(kind, itemID string, a pumpAlarm) alarmEvent {
 		phase, state = alarmPhaseNormal, alarmStateNormal
 	}
 	path := pumpNotifyPath(itemID)
-	ruleID := "pump-still-on-" + strings.TrimPrefix(path, pumpNotifyBasePath)
+	ruleID := pumpStillOnRulePrefix + strings.TrimPrefix(path, pumpNotifyBasePath)
 	status := alarmStatus{RuleID: ruleID, Label: a.label, Path: path, Phase: phase, State: state, Message: a.body, ItemID: itemID}
 	if kind != alarmEventCleared {
 		status.RaisedAt = a.raisedAt
