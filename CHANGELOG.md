@@ -11,6 +11,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-17
+
 ### Breaking
 
 - **Choose another document model if OpenRouter has retired yours.** If you've
@@ -4776,7 +4778,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - Everything on a dashboard page is called a tile.
 
-[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.71.0...HEAD
+[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/gterrill/helmcentral/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/gterrill/helmcentral/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/gterrill/helmcentral/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/gterrill/helmcentral/compare/v0.68.0...v0.69.0
