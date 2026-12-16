@@ -98,13 +98,15 @@ type equipmentRequest struct {
 	WarnVoltage    float64 `json:"warn_voltage"`
 	HighVoltage    float64 `json:"high_voltage"`
 	// The tank figures apply to a tank item (ADR 0214); zero is blank.
-	TankWarnPercent  float64  `json:"tank_warn_percent"`
-	TankAlarmPercent float64  `json:"tank_alarm_percent"`
-	TankAlarmsOff    bool     `json:"tank_alarms_off"`
-	ProfileID        string   `json:"profile_id"`
-	Aliases          []string `json:"aliases"`
-	VerifiedAboard   bool     `json:"verified_aboard"`
-	Notes            string   `json:"notes"`
+	TankWarnPercent  float64 `json:"tank_warn_percent"`
+	TankAlarmPercent float64 `json:"tank_alarm_percent"`
+	TankAlarmsOff    bool    `json:"tank_alarms_off"`
+	// PumpLimitS applies to a pump item: 0 for the default, else 10 to 600.
+	PumpLimitS     int      `json:"pump_limit_s"`
+	ProfileID      string   `json:"profile_id"`
+	Aliases        []string `json:"aliases"`
+	VerifiedAboard bool     `json:"verified_aboard"`
+	Notes          string   `json:"notes"`
 }
 
 // trimStringPtr trims *p and collapses it to nil when the result is blank -
@@ -238,6 +240,7 @@ func validateEquipmentInput(req equipmentRequest, existingProfileID string) (equ
 		TankWarnPercent:  req.TankWarnPercent,
 		TankAlarmPercent: req.TankAlarmPercent,
 		TankAlarmsOff:    req.TankAlarmsOff,
+		PumpLimitS:       req.PumpLimitS,
 		ProfileID:        profileID,
 		Aliases:          normalizeAliases(req.Aliases),
 		VerifiedAboard:   req.VerifiedAboard,

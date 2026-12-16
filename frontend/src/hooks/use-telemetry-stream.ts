@@ -78,6 +78,7 @@ const SEEDED_EVENTS = [
   'electrical-state',
   'solar-state',
   'tanks-state',
+  'pumps-state',
   'nearby-vessels',
 ] as const
 

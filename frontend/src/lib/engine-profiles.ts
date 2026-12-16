@@ -51,7 +51,7 @@ export interface BatteryProfileThreshold {
 /** What sort of thing an item is (mirrors backend/equipment_kinds.go). */
 export type EquipmentKindId =
   | 'engine' | 'alternator' | 'generator' | 'battery' | 'heater' | 'tank'
-  | 'solar_charger' | 'charger' | 'inverter' | 'circuit' | 'vessel' | 'other'
+  | 'solar_charger' | 'charger' | 'inverter' | 'circuit' | 'pump' | 'vessel' | 'other'
 
 export interface EngineProfile {
   schema_version?: number

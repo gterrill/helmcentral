@@ -137,11 +137,20 @@ export function splitReadingKey(key: string): { sourceGroup?: string; suffix: st
  * checkSources in backend/equipment_source.go). A switch is left out: Discovery
  * never lists one, so there is nothing to pick. The exception is a generator
  * (pass its kind): it takes the switch that is its start relay, which the GX
- * drives and Helmcentral never writes.
+ * drives and Helmcentral never writes. A pump takes its switch too: the one
+ * Helmcentral presses to start and stop it.
  */
 export function addableGroups(sources: Record<string, string>, itemKind?: string): SourceKind[] {
   const groups = DISCOVERY_KINDS.filter((group) => sources[group] === undefined)
-  return itemKind === 'generator' && sources.switch === undefined ? [...groups, 'switch'] : groups
+  return (itemKind === 'generator' || itemKind === 'pump') && sources.switch === undefined ? [...groups, 'switch'] : groups
+}
+
+/** What a switch row says beneath it, in the words of the item that holds it. */
+export function switchHelp(itemKind?: string): string {
+  if (itemKind === 'pump') {
+    return 'The switch Helmcentral presses to start and stop this pump. If it reports a current, Helmcentral can tell whether the pump is pumping and switch it off when it draws none.'
+  }
+  return "The relay the GX drives to start the generator. Helmcentral reads it and never switches it: start and stop the generator from its tile, or at the panel or the generator's own button."
 }
 
 /**

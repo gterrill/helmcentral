@@ -12,7 +12,7 @@ import (
 // Equipment kinds and generic profiles (ADR 0314, PR 3a).
 
 var wantKindOrder = []string{
-	"engine", "alternator", "generator", "battery", "heater", "tank",
+	"engine", "alternator", "generator", "battery", "heater", "tank", "pump",
 	"solar_charger", "charger", "inverter", "circuit", "vessel", "other",
 }
 

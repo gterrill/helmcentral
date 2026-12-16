@@ -81,7 +81,7 @@ func equipmentRecordType() *recordType {
 			{Name: "install_date", Kind: kindDate, Writable: true, Description: "YYYY-MM-DD or blank"},
 			{Name: "profile_id", Kind: kindString, Writable: true, Description: "the equipment profile it follows: a make-and-model profile, or the kind's generic profile (generic.engine, generic.battery, generic.heater, generic.tank and so on; an empty value means Other)"},
 			{Name: "part_of", Kind: kindID, Writable: true, Nullable: true, Ref: recordTypeEquipment, Description: "the one larger item this sits physically inside, such as the engine a starter battery belongs to; null when none. It may be the Vessel (id vessel). Loops are refused"},
-			{Name: "kind", Kind: kindString, Description: "what sort of thing it is, taken from its profile: engine, alternator, generator, battery, heater, tank, solar_charger, charger, inverter, circuit, vessel (the boat itself, never given to another item) or other; empty when its profile cannot be read. Change it by setting profile_id to the kind's generic profile"},
+			{Name: "kind", Kind: kindString, Description: "what sort of thing it is, taken from its profile: engine, alternator, generator, battery, heater, tank, solar_charger, charger, inverter, circuit, pump, vessel (the boat itself, never given to another item) or other; empty when its profile cannot be read. Change it by setting profile_id to the kind's generic profile"},
 			{Name: "aliases", Kind: kindStringList, Writable: true, Description: "other names it goes by"},
 			{Name: "verified_aboard", Kind: kindBoolean, Writable: true, Description: "whether the operator has checked it is on the boat"},
 			{Name: "notes", Kind: kindString, Writable: true},
@@ -94,6 +94,7 @@ func equipmentRecordType() *recordType {
 			{Name: "tank_warn_percent", Kind: kindNumber, Writable: true, Description: "a tank item's own warn level in percent of full; 0 means the kind's default"},
 			{Name: "tank_alarm_percent", Kind: kindNumber, Writable: true, Description: "a tank item's own alarm level in percent of full; 0 means the kind's default"},
 			{Name: "tank_alarms_off", Kind: kindBoolean, Writable: true, Description: "whether a tank item's level alarms are switched off"},
+			{Name: "pump_limit_s", Kind: kindInteger, Description: "a pump item's time limit in seconds once Helmcentral starts it; 0 means the default of 120. Set on the item page, never by Mate"},
 			{Name: "hour_meter_source", Kind: kindString, Description: "the live hour meter derived from the SignalK source"},
 			{Name: "zone_name", Kind: kindString, Description: "the name of its location"},
 			{Name: "bin_code", Kind: kindString, Description: "the code of its bin"},
@@ -152,7 +153,7 @@ func equipmentSnapshot(it equipmentItem) recordSnapshot {
 			"category": it.Category, "zone_name": it.ZoneName, "bin_code": it.BinCode,
 			"sources": it.Sources, "capacity_ah": it.CapacityAh, "cells": it.Cells,
 			"warn_voltage": it.WarnVoltage, "high_voltage": it.HighVoltage, "tank_warn_percent": it.TankWarnPercent, "tank_alarm_percent": it.TankAlarmPercent, "tank_alarms_off": it.TankAlarmsOff,
-			"hour_meter_source": it.HourMeterSource,
+			"pump_limit_s": it.PumpLimitS, "hour_meter_source": it.HourMeterSource,
 		},
 	}
 }
@@ -291,6 +292,12 @@ func updateEquipmentRecord(env changeEnv, before recordSnapshot, given fieldSet)
 	kind, err := itemKind(env.tx, item.ProfileID)
 	if err != nil {
 		return err
+	}
+	// Mate cannot set or clear a pump's time limit, so a change to another kind
+	// takes the limit with it; the item page still refuses an explicit one. A
+	// kind that cannot be read keeps it.
+	if kind != "" && kind != profileKindPump {
+		item.PumpLimitS = 0
 	}
 	if refusal := heaterGeneratorSaveCheck(getEnv("SETTINGS_FILE", "../settings.yaml"), before.ID, item, kind); refusal != nil {
 		return fieldErr("profile_id", "%s", refusal.Message)

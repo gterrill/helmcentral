@@ -950,6 +950,21 @@ func (s *signalKSnapshot) sourceBusType(context, source string) string {
 	return s.sourceSeen[context+"|"+source].BusType
 }
 
+// sourceHeardAge is how long ago $source last published anything under
+// context, by the declared timestamp of its newest update, and false for a
+// source this process has never heard. A device that publishes only on change
+// (a plain relay) keeps its value's own age for days, so this is the age of
+// the publisher, not of any one value.
+func (s *signalKSnapshot) sourceHeardAge(context, source string, now time.Time) (time.Duration, bool) {
+	s.mu.RLock()
+	entry, ok := s.sourceSeen[context+"|"+source]
+	s.mu.RUnlock()
+	if !ok || entry.Count == 0 {
+		return 0, false
+	}
+	return clampAge(now.Sub(entry.Last)), true
+}
+
 // sourcesFor returns a copy of every $source seen under context, keyed by
 // the bare source id (not "<context>|<$source>"). A copy, like nodeAt's, so
 // a caller (anomaly_sensor_health.go's silentSources) can iterate it without

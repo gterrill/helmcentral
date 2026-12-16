@@ -1197,15 +1197,19 @@ func (c *hotWaterController) doPut(path string, want bool, sent *hwPending, now 
 
 // ----- alarms -----
 
-func hotWaterNotifyPath(id string) string {
-	key := strings.TrimPrefix(id, hotWaterRuleKey)
-	key = strings.Map(func(r rune) rune {
+// notifyKey turns an id into the last part of a notification path: letters and
+// digits stay, anything else becomes an underscore.
+func notifyKey(id string) string {
+	return strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
 			return r
 		}
 		return '_'
-	}, key)
-	return hotWaterNotifyBasePath + key
+	}, id)
+}
+
+func hotWaterNotifyPath(id string) string {
+	return hotWaterNotifyBasePath + notifyKey(strings.TrimPrefix(id, hotWaterRuleKey))
 }
 
 func hotWaterAlarmEvent(kind string, p hwProblem, itemID string, now time.Time) alarmEvent {

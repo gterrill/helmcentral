@@ -227,7 +227,7 @@ describe('TanksTile filling word', () => {
     render(<TanksTile tanks={[water({ level_percent: 5, filling: true, seconds_to_full: 600 })]} loading={false} lastUpdateAgeS={null} />)
 
     expect(screen.queryByText('CRIT')).not.toBeInTheDocument()
-    expect(screen.getByText('10 MIN').closest('p')).toHaveClass('text-muted-foreground')
+    expect(screen.getByText('10 MIN').parentElement).toHaveClass('text-muted-foreground')
   })
 
   it('says what the word means to a screen reader', () => {

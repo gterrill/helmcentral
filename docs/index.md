@@ -46,6 +46,8 @@ Helmcentral suits your boat.
 - [Hot water](features/hot-water.md): the hot water heater runs on shore power
   and spare charge, with a morning run, a floor that protects the house bank,
   and 1 h, 2 h, Off and Auto buttons on its tile.
+- [Tank pumps](features/tank-pumps.md): start and stop a tank's pump from its
+  row on the Tanks tile, with a time limit and an alarm if it doesn't stop.
 - [Documents](features/documents.md): a searchable library for manuals,
   receipts and logs. Once Mate reads a scan or a photo, it adds the text, a
   summary and tags. There's no Documents tile for the dashboard yet.
@@ -78,6 +80,8 @@ Step-by-step instructions for specific jobs.
   the anchor or radius, and raise it.
 - [Set an alarm threshold](how-to/set-an-alarm-threshold.md): create an alarm
   rule directly or from a gauge.
+- [Set up a tank pump](how-to/set-up-a-tank-pump.md): give a tank's pump its
+  switch and its time limit, so you can run it from the Tanks tile.
 - [Change a tank's alarm levels](how-to/change-tank-alarm-levels.md): when a
   tank turns amber or red and raises an alarm, for a kind of tank or for one
   tank.

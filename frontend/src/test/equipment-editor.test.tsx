@@ -121,11 +121,12 @@ const profiles = [
   { schema_version: 1, kind: 'generator', id: 'generic.generator', name: 'Generator' },
   { schema_version: 1, kind: 'battery', id: 'generic.battery', name: 'Battery' },
   { schema_version: 1, kind: 'other', id: 'generic.other', name: 'Other' },
+  { schema_version: 1, kind: 'pump', id: 'generic.pump', name: 'Pump' },
 ]
 
 const KIND_LABELS: Record<string, string> = {
   engine: 'Engine', alternator: 'Alternator', generator: 'Generator', battery: 'Battery', heater: 'Heater', tank: 'Tank',
-  solar_charger: 'Solar charger', charger: 'Charger', inverter: 'Inverter', circuit: 'Circuit', vessel: 'Vessel', other: 'Other',
+  solar_charger: 'Solar charger', charger: 'Charger', inverter: 'Inverter', circuit: 'Circuit', pump: 'Pump', vessel: 'Vessel', other: 'Other',
 }
 const kindsBody = Object.entries(KIND_LABELS).map(([kind, label]) => ({
   kind, label, generic_profile_id: `generic.${kind}`, reserved: kind === 'vessel',
@@ -961,6 +962,47 @@ describe('EquipmentEditor', () => {
       const body = JSON.parse(String((call?.[1] as RequestInit).body))
       expect(body.name).toBe('Onan Generator')
     })
+  })
+
+  it('saves a pump\'s Stop after as pump_limit_s, and is dirty only once it changes', async () => {
+    currentItem = makeItem({ name: 'Macerator', profile_id: 'generic.pump', kind: 'pump', pump_limit_s: 90, sources: { switch: 'electrical.switches.macerator' } })
+    render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Macerator'))
+    const field = await screen.findByLabelText('Stop after')
+    expect(field).toHaveValue('90')
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument()
+
+    fireEvent.change(field, { target: { value: '45' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/inventory/equipment/eq-1') && (init as RequestInit | undefined)?.method === 'PUT')
+      expect(call).toBeDefined()
+      expect(JSON.parse(String((call?.[1] as RequestInit).body)).pump_limit_s).toBe(45)
+    })
+  })
+
+  it('keeps a pump\'s Stop after when its profile cannot be read', async () => {
+    currentItem = makeItem({ name: 'Macerator', profile_id: 'broken.pump', kind: '', pump_limit_s: 90 })
+    render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Macerator'))
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Macerator port' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url, init]) =>
+        String(url).endsWith('/api/inventory/equipment/eq-1') && (init as RequestInit | undefined)?.method === 'PUT')
+      expect(call).toBeDefined()
+      expect(JSON.parse(String((call?.[1] as RequestInit).body)).pump_limit_s).toBe(90)
+    })
+  })
+
+  it('has no Stop after on an item that is not a pump', async () => {
+    render(<EquipmentEditor id="eq-1" onBack={vi.fn()} onCreated={vi.fn()} onDeleted={vi.fn()} onDiscarded={vi.fn()} />)
+    await waitForLoaded()
+    expect(screen.queryByLabelText('Stop after')).not.toBeInTheDocument()
   })
 
   it('POSTs a new item and calls onCreated with the new id', async () => {

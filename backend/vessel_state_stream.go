@@ -128,6 +128,7 @@ func telemetryEmitters() []*streamEmitter {
 		{event: "nearby-vessels", interval: 5 * time.Second, build: buildNearbyVesselsPayload, gateKey: nearbyVesselsGateKey},
 		{event: "solar-state", interval: 10 * time.Second, build: buildSolarStatePayload, gateKey: solarStateGateKey},
 		{event: "tanks-state", interval: 10 * time.Second, build: buildTanksStatePayload, gateKey: tanksStateGateKey},
+		{event: "pumps-state", interval: 1 * time.Second, build: buildPumpsStatePayload},
 		// Unlike SSE comment keepalives, this is observable in EventSource
 		// JavaScript, and must prove liveness on a quiet boat where nothing
 		// else is changing - alwaysSend is what actually guarantees that

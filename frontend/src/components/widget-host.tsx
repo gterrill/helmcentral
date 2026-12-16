@@ -218,7 +218,7 @@ export const WidgetHost = memo(function WidgetHost({
         />
       )
     case 'tanks':
-      return <LiveTanksTile />
+      return <LiveTanksTile interactive={interactive && !editing} readOnly={readOnly} />
     case 'route':
       return <LiveRouteTile />
     case 'nearby-vessels':

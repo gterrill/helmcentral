@@ -6,7 +6,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { sourceOwner } from '@/lib/equipment-source-take'
-import { addableGroups, isExtraGroup, itemSource, ownSource, withGroupSource } from '@/lib/equipment-sources'
+import { addableGroups, isExtraGroup, itemSource, ownSource, switchHelp, withGroupSource } from '@/lib/equipment-sources'
 import { useSignalKPaths } from '@/hooks/use-signalk-paths'
 import { isSavableRelayPath, switchSourceOfStatePath } from '@/lib/hot-water'
 import type { EquipmentInput } from '@/hooks/use-inventory'
@@ -58,7 +58,6 @@ const GROUP_DESCRIPTIONS: Partial<Record<SourceKind, string>> = {
   temperature: "A temperature sensor on a GX input, such as the one in the hot water tank. It does not change what the item's own source is.",
   charger: 'The charger side of this item, as a MultiPlus has beside its inverter. The Shore charger role reads it.',
   inverter: 'The inverter side of this item, as a MultiPlus has beside its charger. The Inverter role reads it.',
-  switch: "The relay the GX drives to start the generator. Helmcentral reads it and never switches it: start and stop the generator from its tile, or at the panel or the generator's own button.",
 }
 
 /**
@@ -80,7 +79,8 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
   // A generator's start relay is held beside the generator, never as its own
   // source: with the generator cleared it keeps its row and the Source row is empty.
   const rawOwn = ownSource(draft, itemKind)
-  const own = itemKind === 'generator' && rawOwn?.group === 'switch' ? null : rawOwn
+  // A pump's switch is held the same way: beside the pump, never as its own source.
+  const own = (itemKind === 'generator' || itemKind === 'pump') && rawOwn?.group === 'switch' ? null : rawOwn
   const draftSource = own?.source ?? ''
   const kind = sourceKindOf(draftSource)
   const timeZone = useVesselStateSelector(selectTimeZone)
@@ -245,7 +245,7 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
                   <option value={held}>{group === 'switch' ? held : `${held} · not reporting now`}</option>
                 )}
               </select>
-              <FieldDescription>{GROUP_DESCRIPTIONS[group]}</FieldDescription>
+              <FieldDescription>{group === 'switch' ? switchHelp(itemKind) : GROUP_DESCRIPTIONS[group]}</FieldDescription>
               {warnings(held)}
             </Field>
           )
@@ -282,7 +282,7 @@ export function EquipmentSourceSection({ id, draft, savedSources = {}, setDraft,
               <option value="">Add a source…</option>
               {addable.map((g) => <option key={g} value={g}>{groupLabel(g)}</option>)}
             </select>
-            <FieldDescription>An item holds one source of each kind: a MultiPlus holds its charger and its inverter, and a generator its AC meter and its start relay.</FieldDescription>
+            <FieldDescription>An item holds one source of each kind: a MultiPlus holds its charger and its inverter, a generator its AC meter and its start relay, and a pump its switch.</FieldDescription>
           </Field>
         )}
 

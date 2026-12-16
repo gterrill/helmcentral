@@ -8,7 +8,7 @@ and the tile and its alarm both follow it.
 
 Every profile has a `kind`, which says what sort of thing the equipment is. The
 kinds are engine, alternator, generator, battery, heater, tank, solar charger,
-charger, inverter, circuit, vessel and other. The vessel kind is kept for the
+charger, inverter, circuit, pump, vessel and other. The vessel kind is kept for the
 vessel itself, so no ordinary item can use it. The first three also decide which
 path suffixes a profile may use:
 

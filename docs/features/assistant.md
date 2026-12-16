@@ -815,7 +815,7 @@ but can't add a second one or remove it. The boat's name, call sign, MMSI and
 draft aren't on it, because they come from the boat's instruments.
 
 Mate never operates the boat. The autopilot, the generator, switching circuits,
-the anchor watch and acknowledging an alarm are not things it can propose. Apart
+tank pumps, the anchor watch and acknowledging an alarm are not things it can propose. Apart
 from the boat's details, neither are your settings or logins.
 
 ### The app itself
