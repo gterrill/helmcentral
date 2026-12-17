@@ -19,6 +19,13 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   the item but left the switch for you to find. Mate only picks switches and
   senders the boat reports, and it doesn't take one that another item already
   has. Giving a pump its switch doesn't start it.
+- **A new help page shows how to reach embed tiles away from the boat.** A tile
+  set to a boat address goes blank once you leave, and a plain `http://`
+  address stays blank whenever you open Helmcentral over `https://`. The page sets the
+  device up with `tailscale serve`, so one `https://` address works aboard and
+  away. It also shows how to check that the page stays on the boat's network
+  when you're aboard. See [Reach embed tiles away from the
+  boat](docs/how-to/reach-embed-tiles-away-from-the-boat.md).
 
 ### Fixed
 

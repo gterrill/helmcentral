@@ -45,7 +45,9 @@ also build six more types yourself, including these:
 
 - **Gauge:** Shows any single reading that has no dedicated tile of its own.
 - **Engine cluster and gauge group:** Each shows one piece of your equipment.
-- **Embed:** Shows a URL, such as a camera feed or a Grafana panel.
+- **Embed:** Shows a URL, such as a camera feed or a Grafana panel. To see it
+  away from the boat, follow [Reach embed tiles away from the
+  boat](../how-to/reach-embed-tiles-away-from-the-boat.md).
 - **Nearby map:** Shows the points of interest around the vessel (see [Nearby
   map](#nearby-map) below).
 
