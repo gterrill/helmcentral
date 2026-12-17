@@ -88,11 +88,17 @@ describe('the pump on its own equipment page', () => {
     expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/api/pumps/pump-1/stop') && init?.method === 'POST')).toBe(true)
   })
 
-  it('says nothing is known before the first event, and when the pump is not listed', () => {
+  it('says nothing is known before the first event', () => {
     render(<LivePumpControl itemId="pump-1" readOnly={false} />)
     expect(screen.getByText('Waiting for the pump state…')).toBeInTheDocument()
+  })
+
+  it('points to the Pump section when the server does not list the pump', () => {
+    render(<LivePumpControl itemId="pump-1" readOnly={false} />)
     stream.emit('pumps-state', { pumps: [], error: '' })
-    expect(screen.getByText("This pump can't be controlled yet. It needs a switch and a tank to empty.")).toBeInTheDocument()
+    expect(screen.getByText("This pump can't be controlled yet. Once it's saved with its switch and as part of its tank, Start appears here.")).toBeInTheDocument()
+    expect(screen.queryByText(/isn't part of a tank/)).toBeNull()
+    expect(screen.queryByText(/has no switch/)).toBeNull()
   })
 
   it('gives the reason the pumps cannot be listed', () => {

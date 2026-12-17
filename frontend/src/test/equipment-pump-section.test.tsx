@@ -15,7 +15,7 @@ function Harness({ initial, parent = tankItem, canWrite = true }: { initial?: Pa
   })
   return (
     <>
-      <EquipmentPumpSection draft={draft} setDraft={setDraft} canWrite={canWrite} partOfItem={parent} />
+      <EquipmentPumpSection draft={draft} setDraft={setDraft} canWrite={canWrite} partOfItem={parent} itemsReady />
       <pre data-testid="draft">{JSON.stringify({ limit: draft.pump_limit_s })}</pre>
     </>
   )
@@ -82,6 +82,16 @@ describe('Pump section of the equipment page', () => {
 
   it('says a pump that is not part of anything needs a tank', () => {
     render(<Harness parent={null} />)
+    expect(screen.getByText("This pump isn't part of a tank. Set Part of to the tank it empties.")).toBeInTheDocument()
+  })
+
+  it('leaves the tank line out while the equipment list has not loaded', () => {
+    render(<EquipmentPumpSection draft={{ ...BLANK_DRAFT, sources: { switch: 'electrical.switches.x' }, part_of: 'tank-item' }} setDraft={() => {}} canWrite partOfItem={undefined} itemsReady={false} />)
+    expect(screen.queryByText(/isn't part of a tank/)).toBeNull()
+  })
+
+  it('says a pump with Part of set to None needs a tank even before the list has loaded', () => {
+    render(<EquipmentPumpSection draft={{ ...BLANK_DRAFT, sources: { switch: 'electrical.switches.x' }, part_of: null }} setDraft={() => {}} canWrite partOfItem={undefined} itemsReady={false} />)
     expect(screen.getByText("This pump isn't part of a tank. Set Part of to the tank it empties.")).toBeInTheDocument()
   })
 

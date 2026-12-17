@@ -375,7 +375,8 @@ source, so an operator sees nothing change.
   arrive", which 4c lifts.
 - **The store keeps one row per item.** `take_source_from` and `take_source_mode`
   are unchanged, and a swap or move reads the one source out of the map.
-- **Mate** shows `sources` on the equipment snapshot and still cannot set it. An
+- **Mate** shows `sources` on the equipment snapshot and still cannot set it
+  ([ADR 0320](0320-mate-can-give-an-item-its-sources.md) lets it). An
   update that leaves it out carries the current value through, as every other
   field does, and a refused source is a field error on `sources`.
 - **Readers ask by group.** `sourceOf(item, group)` returns an item's source in a

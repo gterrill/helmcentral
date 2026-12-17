@@ -2119,6 +2119,27 @@ func TestUploadDeckPlanHandler_RejectsNonImageAndUnknownDeck(t *testing.T) {
 	}
 }
 
+// A create over HTTP of an engine with its source seeds the engine checks at
+// once, as an update does.
+func TestCreateEquipmentHandler_SeedsAnomalyRulesForAnEngine(t *testing.T) {
+	withTestDocumentStore(t)
+	withTempAlarmRules(t)
+	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
+	invalidateSourceItems()
+
+	body := `{"name":"Port engine","sources":{"engine":"propulsion.port"}}`
+	c, rec := newDocumentEchoContext(http.MethodPost, "/api/inventory/equipment", body, "")
+	if err := createEquipmentHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := getAlarmRule(anomalyFrozenRuleID); !ok {
+		t.Fatal("expected the engine's anomaly rules to be seeded on create")
+	}
+}
+
 // A delete over HTTP releases the item's rules and reloads the copy the alarm
 // engine reads, with no help from the test.
 func TestDeleteEquipmentHandler_ReloadsTheAlarmRuleCache(t *testing.T) {

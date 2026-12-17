@@ -232,6 +232,9 @@ func checkRef(ops []changeOp, i int, ref, wantType string) error {
 func normalizeFieldValue(f recordField, v any, ops []changeOp, i int) (any, error) {
 	if v == nil {
 		if !f.Nullable {
+			if f.Kind == kindObject {
+				return nil, errors.New("cannot be null; send {} to give the item none")
+			}
 			return nil, errors.New("cannot be cleared")
 		}
 		return nil, nil

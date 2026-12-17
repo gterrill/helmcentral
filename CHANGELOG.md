@@ -11,6 +11,25 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Added
+
+- **Mate can connect equipment to what the boat reports.** Ask Mate to set up a
+  pump, and its card now gives the pump its switch as well as its tank, so one
+  tap on **Apply** makes it ready to run from the Tanks tile. Before, Mate made
+  the item but left the switch for you to find. Mate only picks switches and
+  senders the boat reports, and it doesn't take one that another item already
+  has. Giving a pump its switch doesn't start it.
+
+### Fixed
+
+- **A pump's page says what it's really missing.** A pump with its tank but no
+  switch used to say it needed both. The Pump section now lists only what's
+  missing, and the panel above it says Start appears once the pump is saved
+  with its switch and its tank.
+- **New engines watch for unusual readings straight away.** An engine or other
+  item created with its source used to wait until its next save or a restart
+  before Helmcentral watched it for unusual readings.
+
 ## [0.72.0] - 2026-12-17
 
 ### Breaking

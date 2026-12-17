@@ -361,3 +361,19 @@ func TestInventory_DeleteEquipmentSaysWhatBecomesOfItsAlarmRules(t *testing.T) {
 		t.Fatalf("with no source the alarms go: got %q, want %q", got, want)
 	}
 }
+
+// An engine item created through a changeset with its source gets the engine
+// checks at once, as a save on the item page does.
+func TestInventory_CreatingAnEngineWithASourceSeedsItsAnomalyRules(t *testing.T) {
+	env := alarmProposalEnv(t)
+	t.Setenv("SETTINGS_FILE", writeTestSettings(t, "127.0.0.1", 3000))
+	withGlobalSnapshot(t, snapshotWithSelfValues(map[string]any{"propulsion.port.revolutions": 20.0}))
+	invalidateSourceItems()
+	env.advance()
+
+	env.applyOK(t, `{"operations":[{"type":"equipment","action":"create","fields":{"name":"Port engine","sources":{"engine":"propulsion.port"}}}]}`)
+
+	if _, ok := getAlarmRule(anomalyFrozenRuleID); !ok {
+		t.Fatal("expected the engine's anomaly rules to be seeded when Mate created the item")
+	}
+}
