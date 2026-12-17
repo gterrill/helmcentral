@@ -596,6 +596,35 @@ func TestASaveNeverMakesTheHeaterItemAGeneratorItem(t *testing.T) {
 	}
 }
 
+func TestTheKindCheckNamesTheFieldAtFault(t *testing.T) {
+	store := storeWithKinds(t)
+	heater := mustCreate(t, store, equipmentItem{Name: "Hot water heater", Sources: oneSource(hwSwitchSource)})
+	settings := heaterRoleSettings(t, heater.ID)
+
+	asPump := heater
+	r := heaterKindSaveCheck(settings, heater.ID, asPump, profileKindPump, profileKindOther)
+	if r == nil || r.FieldName() != "profile_id" {
+		t.Fatalf("a pump kind is the profile's fault: %+v", r)
+	}
+	withGen := heater
+	withGen.Sources = sourcesMap(hwSwitchSource, acGen)
+	r = heaterKindSaveCheck(settings, heater.ID, withGen, profileKindOther, profileKindOther)
+	if r == nil || r.FieldName() != "sources" {
+		t.Fatalf("a generator source is the sources' fault: %+v", r)
+	}
+	// The kind changes to Other and a generator source is added: the source is
+	// what the refusal is about.
+	r = heaterKindSaveCheck(settings, heater.ID, withGen, profileKindOther, profileKindPump)
+	if r == nil || r.FieldName() != "sources" {
+		t.Fatalf("a generator source added with a kind change names sources: %+v", r)
+	}
+	asGenKind := heater
+	r = heaterKindSaveCheck(settings, heater.ID, asGenKind, profileKindGenerator, profileKindOther)
+	if r == nil || r.FieldName() != "profile_id" {
+		t.Fatalf("a generator kind is the profile's fault: %+v", r)
+	}
+}
+
 func TestMateCannotMakeTheHeaterItemAGeneratorByItsProfile(t *testing.T) {
 	holdersTest(t)
 	store := globalDocumentStore

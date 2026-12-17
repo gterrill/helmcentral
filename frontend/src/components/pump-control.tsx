@@ -196,14 +196,17 @@ export function TankPumpsPanel({ tankName, level: tankLevel, pumps, live, readOn
 }
 
 /** The pump on its own equipment page: the same control, so it can be stopped when its tank has left the tile. */
-export const LivePumpControl = memo(function LivePumpControl({ itemId, readOnly }: { itemId: string; readOnly: boolean }) {
+export const LivePumpControl = memo(function LivePumpControl({ itemId, readOnly }: LivePumpControlProps) {
   const { pump, loading, live, error } = usePump(itemId)
   const timeZone = useVesselStateSelector(selectTimeZone)
   if (pump !== null) return <PumpControl pump={pump} live={live} readOnly={readOnly} timeZone={timeZone} />
   if (loading) return <p className="text-sm text-muted-foreground">Waiting for the pump state…</p>
-  return (
-    <p className="text-sm text-muted-foreground">
-      {error ?? "This pump can't be controlled yet. It needs a switch and a tank to empty."}
-    </p>
-  )
+  if (error) return <p className="text-sm text-muted-foreground">{error}</p>
+  // The server does not list this pump: it is not saved with a switch and a tank yet.
+  return <p className="text-sm text-muted-foreground">This pump can&apos;t be controlled yet. Once it&apos;s saved with its switch and as part of its tank, Start appears here.</p>
 })
+
+interface LivePumpControlProps {
+  itemId: string
+  readOnly: boolean
+}

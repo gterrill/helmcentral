@@ -424,11 +424,15 @@ func createEquipmentHandler(c echo.Context) error {
 	}
 
 	created, err := globalDocumentStore.CreateEquipment(item)
-	if errors.Is(err, errAlarmRulesNotReloaded) {
-		return writeEquipmentSavedNotReloaded(c, err, map[string]any{"item": created})
-	}
-	if err != nil {
+	notReloaded := errors.Is(err, errAlarmRulesNotReloaded)
+	if err != nil && !notReloaded {
 		return writeDocumentError(c, err)
+	}
+	// A new engine or house bank needs its anomaly rules and learned normal as
+	// much as a saved one does.
+	reseedAnomalyRulesAfterItemSave(created.ID)
+	if notReloaded {
+		return writeEquipmentSavedNotReloaded(c, err, map[string]any{"item": created})
 	}
 	return c.JSON(http.StatusCreated, map[string]any{"item": created})
 }
@@ -517,11 +521,7 @@ func updateEquipmentHandler(c echo.Context) error {
 		return writeDocumentError(c, err)
 	}
 	if refusal := heaterKindSaveCheck(settingsPath, existing.ID, item, newKind, storedKind); refusal != nil {
-		field := "sources"
-		if newKind != storedKind {
-			field = "profile_id"
-		}
-		return c.JSON(refusal.Status, map[string]string{"field": field, "message": refusal.Message})
+		return c.JSON(refusal.Status, map[string]string{"field": refusal.FieldName(), "message": refusal.Message})
 	}
 
 	var updated equipmentItem

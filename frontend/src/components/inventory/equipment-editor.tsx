@@ -1521,7 +1521,7 @@ export function EquipmentEditor(
           />
         )}
 
-        {draftKind === 'pump' && id !== null && (
+        {draftKind === 'pump' && id !== null && item && (
           <FormSection title="Pump control">
             <LivePumpControl itemId={id} readOnly={!canWrite} />
           </FormSection>
@@ -1532,6 +1532,7 @@ export function EquipmentEditor(
             setDraft={setDraft}
             canWrite={canWrite}
             partOfItem={draft.part_of === null ? null : allItems.find((i) => i.id === draft.part_of)}
+            itemsReady={!allItemsLoading && !allItemsError}
           />
         )}
 

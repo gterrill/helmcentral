@@ -13,6 +13,8 @@ interface EquipmentPumpSectionProps {
   canWrite: boolean
   /** The item this pump is part of, or null when it is part of none (or the list has not loaded). */
   partOfItem: Pick<EquipmentItem, 'sources'> | null | undefined
+  /** The equipment list has loaded; until then (or if it failed) the tank line is left out, as it could be wrong. */
+  itemsReady: boolean
 }
 
 /**
@@ -42,7 +44,7 @@ function limitProblem(value: number): string | null {
  * still missing before it can be started from a tank row. The switch and the
  * tank it is part of are set in their own sections.
  */
-export function EquipmentPumpSection({ draft, setDraft, canWrite, partOfItem }: EquipmentPumpSectionProps) {
+export function EquipmentPumpSection({ draft, setDraft, canWrite, partOfItem, itemsReady }: EquipmentPumpSectionProps) {
   const limit = draft.pump_limit_s ?? 0
   const [text, setText] = useState(asText(limit))
 
@@ -55,7 +57,8 @@ export function EquipmentPumpSection({ draft, setDraft, canWrite, partOfItem }: 
   const missing: string[] = []
   if (itemSource(draft, 'switch') === '') missing.push('This pump has no switch. Add a Switch source under SignalK sources.')
   const partOfTank = partOfItem != null && itemSource(partOfItem, 'tank') !== ''
-  if (!partOfTank) missing.push("This pump isn't part of a tank. Set Part of to the tank it empties.")
+  // With Part of set to None there is nothing to look up; with one set, the line waits for the list.
+  if ((draft.part_of == null || itemsReady) && !partOfTank) missing.push("This pump isn't part of a tank. Set Part of to the tank it empties.")
 
   return (
     <FormSection title="Pump" description="Helmcentral starts and stops this pump from its tank's row on the Tanks tile, and from here.">

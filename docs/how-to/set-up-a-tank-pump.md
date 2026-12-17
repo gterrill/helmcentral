@@ -16,6 +16,12 @@ Then make the pump:
 5. Set **Stop after** to the longest the pump should ever run, in seconds, from 10 to 600. Leave it empty for 120.
 6. Press **Save**.
 
+You can also ask Mate, for example "set up the port macerator as a pump for the
+port black water tank". Its card makes the pump, connects its switch and sets
+**Part of**. Check the switch on the card before you tap **Apply**. Mate can't
+set **Stop after**, so the pump stops after 120 seconds until you change that on
+its page.
+
 The tank's row on the Tanks tile now opens the pump's panel. Stand where you can hear the pump and reach its own switch for the first run. Press **Start**, then **Stop**, and check that the pump really starts and stops.
 
 If one pump is wired to two switches, join them into one switch where your switches connect to SignalK, then pick that one here. Two separate pumps on the same tank are two items, each with its own switch.

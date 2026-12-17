@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -259,6 +260,19 @@ func discoveredInstances(t telemetryReader, paths []signalKPath) map[sourceGroup
 	}
 }
 
+// liveCarried reports whether an instance the tree holds now (inTree) carries
+// its kind's signature.
+func liveCarried(t telemetryReader, group sourceGroup, id string, inTree bool) bool {
+	return inTree && liveCarriesSignature(t, group, sourcePath(group, id))
+}
+
+// sourceListed is the one rule for "the boat reports this source": Discovery
+// lists an instance when it carries its kind's signature now or the record has
+// seen it. It reads no store, so a changeset transaction can call it.
+func sourceListed(t telemetryReader, record sourceRecord, group sourceGroup, id string, inTree bool) bool {
+	return liveCarried(t, group, id, inTree) || slices.Contains(record.seenInstances(group), id)
+}
+
 // sourceMetrics are the live figures shown beside a source; empty when it is
 // not reporting fresh data.
 func sourceMetrics(t telemetryReader, group sourceGroup, instance string) []discoveryMetric {
@@ -345,13 +359,13 @@ func vesselDiscovery(snapshot *signalKSnapshot, vessel vesselView, items []sourc
 		ids := map[string]bool{}
 		for _, id := range live[group] {
 			inTree[id] = true
-			if liveCarriesSignature(telemetry, group, sourcePath(group, id)) {
-				carriedLive[id] = true
+		}
+		candidates := append(slices.Clone(live[group]), record.seenInstances(group)...)
+		for _, id := range candidates {
+			carriedLive[id] = liveCarried(telemetry, group, id, inTree[id])
+			if sourceListed(telemetry, record, group, id, inTree[id]) {
 				ids[id] = true
 			}
-		}
-		for _, id := range record.seenInstances(group) {
-			ids[id] = true
 		}
 		for _, it := range items {
 			if it.Group == group {

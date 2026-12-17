@@ -735,6 +735,23 @@ hold several changes that belong together, such as a new deck and the locations
 moved onto it, and it applies all of them or none. You still tap **Apply**, and
 Mate won't say anything is done until you have.
 
+Mate can also connect an item to what the boat reports about it, such as a
+pump's switch or a tank's level sender. Here is how that works:
+
+- Only what the boat reports: Mate picks a switch that SignalK reports right now,
+  or a sender the boat reports or Helmcentral has seen before, so it can't make
+  up a name. When
+  Helmcentral has no data from SignalK at all, Mate can't connect anything, and
+  you do it on the item's page. A switch that doesn't take commands
+  can still be chosen. Helmcentral then shows when the pump runs, but it has no
+  **Start** button.
+- One item at a time: If another item already has that switch or sender, Mate's
+  card says which item, and you move it on that item's page.
+- The heater's switch stays with an admin: Only an admin can change the hot water
+  heater's switch, by tapping **Apply** or on the item's page.
+- Connecting isn't switching: Giving a pump its switch doesn't start it, and
+  Mate still can't start or stop it.
+
 Mate can't see pictures, so when a card sets a deck's plan, it shows you the
 picture, and you check that it's the right one. A plan has to be a JPEG or PNG.
 If the drawing in your documents is a PDF, Mate asks you to upload a picture of

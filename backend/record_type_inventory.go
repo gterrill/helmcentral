@@ -62,7 +62,7 @@ func equipmentRecordType() *recordType {
 	return &recordType{
 		Name:    recordTypeEquipment,
 		Label:   "equipment item",
-		Summary: "An item in the equipment registry: gear aboard or a spare, with where it lives. Setting bin_id alone files it in that bin's location; setting zone_id alone to a different location takes it out of its old bin. The item with id vessel is the boat itself: it can be renamed and given notes, documents and maintenance, but it can't be deleted, has no SignalK source and keeps its generic.vessel profile. part_of names the one larger item an item sits physically inside, such as the engine a starter battery belongs to; an item may be part of the Vessel, and the Vessel is part of nothing.",
+		Summary: "An item in the equipment registry: gear aboard or a spare, with where it lives. Setting bin_id alone files it in that bin's location; setting zone_id alone to a different location takes it out of its old bin. The item with id vessel is the boat itself: it can be renamed and given notes, documents and maintenance, but it can't be deleted, has no SignalK source and keeps its generic.vessel profile. part_of names the one larger item an item sits physically inside, such as the engine a starter battery belongs to; an item may be part of the Vessel, and the Vessel is part of nothing. A pump that empties a tank needs kind pump (profile generic.pump), part_of the tank item, and its switch in sources; find the switch with a tool first.",
 		Actions: []string{changeCreate, changeUpdate, changeDelete},
 		Filters: map[string]string{"query": "name, maker, model or alias contains this", "system": "one system", "status": "deployed or stored", "zone_id": "in this location", "bin_id": "in this bin"},
 		Fields: []recordField{
@@ -86,7 +86,7 @@ func equipmentRecordType() *recordType {
 			{Name: "verified_aboard", Kind: kindBoolean, Writable: true, Description: "whether the operator has checked it is on the boat"},
 			{Name: "notes", Kind: kindString, Writable: true},
 			{Name: "category", Kind: kindString, Description: "mechanical when it has an hour meter, otherwise general"},
-			{Name: "sources", Kind: kindObject, Description: "the SignalK sources this item owns, keyed by source group, such as {\"engine\": \"propulsion.port\"}; {} when it owns none. Set in Settings, not by Mate"},
+			{Name: "sources", Kind: kindObject, Writable: true, Description: "the SignalK sources this item owns, keyed by source group, such as {\"switch\": \"electrical.switches.czone.macerator-pump-port\", \"tank\": \"tanks.blackWater.1\"}; {} when it owns none. The groups are " + sourceGroupListing() + ", one source each. Give a switch without .state. It replaces the whole map, so list every source the item keeps. Use only a source a tool showed you, never a guessed one: Helmcentral refuses a source the boat doesn't report. A source another item holds is refused; the operator moves it on that item's page. Changing the hot water heater's switch takes an admin"},
 			{Name: "capacity_ah", Kind: kindNumber, Description: "a battery item's bank capacity in amp-hours; set on the item page, not by Mate"},
 			{Name: "cells", Kind: kindInteger, Description: "a battery item's cell count"},
 			{Name: "warn_voltage", Kind: kindNumber, Description: "a battery item's warn voltage override"},
@@ -116,7 +116,7 @@ func equipmentRecordType() *recordType {
 			}
 			// An item written here may have claimed, released or deleted alarm
 			// rules, so the engine's copy is reloaded after every kind of write.
-			if res.Action == changeUpdate {
+			if res.Action == changeUpdate || res.Action == changeCreate {
 				reseedAnomalyRulesAfterItemSave(res.ID)
 			}
 			// A deleted item leaves no role pointing at it, as the delete
@@ -135,6 +135,17 @@ func equipmentRecordType() *recordType {
 			return errors.Join(rolesErr, globalDocumentStore.reloadRulesAfterEquipmentWrite(nil))
 		},
 	}
+}
+
+// sourceGroupListing names every source group in a sentence, "a, b and c", so a
+// new group shows in the sources field's description by itself.
+func sourceGroupListing() string {
+	names := make([]string, len(sourceGroupOrder))
+	for i, g := range sourceGroupOrder {
+		names[i] = string(g)
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func equipmentSnapshot(it equipmentItem) recordSnapshot {
@@ -251,6 +262,9 @@ func mapInventoryError(err error) error {
 }
 
 func createEquipmentRecord(env changeEnv, fields fieldSet) (createdRecord, error) {
+	if v, has := fields["sources"]; has && v == nil {
+		return createdRecord{}, fieldErr("sources", "sources can't be null; send {} to give the item none")
+	}
 	req, err := equipmentRequestFrom(fields)
 	if err != nil {
 		return createdRecord{}, err
@@ -259,9 +273,12 @@ func createEquipmentRecord(env changeEnv, fields fieldSet) (createdRecord, error
 	if verr != nil {
 		return createdRecord{}, verr
 	}
+	if err := mateSourcesSeen(nil, item.Sources); err != nil {
+		return createdRecord{}, err
+	}
 	created, err := createEquipmentTx(env.tx, env.now, item)
 	if err != nil {
-		return createdRecord{}, mapInventoryError(err)
+		return createdRecord{}, mapMateEquipmentError(err)
 	}
 	return createdRecord{ID: created.ID}, nil
 }
@@ -278,6 +295,12 @@ func updateEquipmentRecord(env changeEnv, before recordSnapshot, given fieldSet)
 	}
 	if hasZone && !hasBin && !sameFieldValue(before.Fields["zone_id"], given["zone_id"]) {
 		merged["bin_id"] = nil
+	}
+	if v, has := given["sources"]; has && v == nil {
+		return fieldErr("sources", "sources can't be null; send {} to give the item none")
+	}
+	if _, err := snapshotSources(merged["sources"]); err != nil {
+		return fieldErr("sources", "sources must be a map of group to a SignalK source, such as {\"switch\": \"electrical.switches.x\"}")
 	}
 	req, err := equipmentRequestFrom(merged)
 	if err != nil {
@@ -303,11 +326,25 @@ func updateEquipmentRecord(env changeEnv, before recordSnapshot, given fieldSet)
 	if err != nil {
 		return err
 	}
-	if refusal := heaterKindSaveCheck(getEnv("SETTINGS_FILE", "../settings.yaml"), before.ID, item, kind, storedKind); refusal != nil {
-		return fieldErr("profile_id", "%s", refusal.Message)
+	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
+	if refusal := heaterKindSaveCheck(settingsPath, before.ID, item, kind, storedKind); refusal != nil {
+		return fieldErr(refusal.FieldName(), "%s", refusal.Message)
+	}
+	// Mate gives only sources the boat reports. A change to the hot water
+	// heater's switch (who may make it, and that it takes commands) is judged
+	// only when the changeset is applied (heaterProposalRefusal): that check asks
+	// SignalK, which must not happen while this transaction holds the write lock.
+	if _, hasSources := given["sources"]; hasSources {
+		stored, err := snapshotSources(before.Fields["sources"])
+		if err != nil {
+			return fieldErr("sources", "the item's sources can't be read: %v", err)
+		}
+		if err := mateSourcesSeen(stored, item.Sources); err != nil {
+			return err
+		}
 	}
 	if _, err := updateEquipmentTx(env.tx, env.now, before.ID, item); err != nil {
-		return mapInventoryError(err)
+		return mapMateEquipmentError(err)
 	}
 	return nil
 }
