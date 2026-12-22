@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -8,10 +9,11 @@ import (
 )
 
 // The readings the local tide calibration (ADR 0274) learns from: one row per
-// minute while an anchor watch is set, keyed to the watch's set_at. They are
-// kept after Raise and survive a restart; the fit is rebuilt from them when it
-// is out of date. A new Drop has a new set_at and so starts fresh; an Adjust keeps
-// set_at, so it keeps the readings.
+// minute while an anchor watch is set, or while the boat is anchored or moored
+// with no watch, keyed to the stay: a watch's set_at, or the first stored minute
+// of a docked stay. They are kept after Raise and survive a restart; the fit is
+// rebuilt from them when it is out of date. A new Drop has a new set_at and so
+// starts fresh; an Adjust keeps set_at, so it keeps the readings.
 //
 // The position is the GPS antenna's, with no transducer offset. The depth is the
 // median of the sounder's readings across the minute, taken at the poll tick.
@@ -24,7 +26,7 @@ const tideCalMinSamples = int(tideCalRecordInterval/trackPollInterval) / 2
 func createTideCalibrationSchema(db sqlExecer) error {
 	for _, q := range []string{
 		`CREATE TABLE IF NOT EXISTS tide_calibration_readings (
-			set_at_ms INTEGER NOT NULL,
+			set_at_ms INTEGER NOT NULL, -- the stay's key
 			t_ms INTEGER NOT NULL,
 			lat REAL NOT NULL,
 			lon REAL NOT NULL,
@@ -42,6 +44,14 @@ func createTideCalibrationSchema(db sqlExecer) error {
 			high INTEGER NOT NULL,
 			PRIMARY KEY (set_at_ms, source, t_ms)
 		) WITHOUT ROWID`,
+		// A docked stay has no watch to give it a key or an origin: its key is its
+		// first stored minute (the t_ms of its first reading) and its origin the
+		// boat's median position in that minute.
+		`CREATE TABLE IF NOT EXISTS tide_calibration_docked_stays (
+			set_at_ms INTEGER PRIMARY KEY,
+			origin_lat REAL NOT NULL,
+			origin_lon REAL NOT NULL
+		)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			return fmt.Errorf("create tide calibration schema: %w", err)
@@ -154,9 +164,10 @@ type tideCalRecorder struct {
 	seen               tideCalWatchSeen
 }
 
-// observe takes one sample at now for the watch set at setAt. When the sample
+// observe takes one sample at now for the stream setAt names: the watch's set_at,
+// or tideCalDockedStream for a docked stay. When the sample
 // starts a new minute it returns the minute just finished as a reading, or false when that minute had too few samples. A new
-// setAt discards what was gathered for the old watch.
+// setAt discards what was gathered for the old stream.
 func (r *tideCalRecorder) observe(now, setAt time.Time, depthM, lat, lon float64) (tideCalReading, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -180,12 +191,12 @@ func (r *tideCalRecorder) observe(now, setAt time.Time, depthM, lat, lon float64
 	return done, finished
 }
 
-// noteWatch records the watch and anchor the recorder last saw and says whether
-// they have changed since.
-func (r *tideCalRecorder) noteWatch(w anchorWatchData) bool {
+// noteSubject records the stay and origin the recorder last saw and says
+// whether they have changed since.
+func (r *tideCalRecorder) noteSubject(sub tideCalSubject) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	seen := tideCalWatchSeen{setAtMs: w.SetAt.UnixMilli(), lat: w.Lat, lon: w.Lon, set: true}
+	seen := tideCalWatchSeen{setAtMs: sub.SetAt.UnixMilli(), lat: sub.Lat, lon: sub.Lon, set: true}
 	if r.seen == seen {
 		return false
 	}
@@ -199,7 +210,7 @@ type tideCalWatchSeen struct {
 	set      bool
 }
 
-// reset forgets the minute in hand, when the watch is raised.
+// reset forgets the minute in hand, when nothing is being recorded.
 func (r *tideCalRecorder) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -251,30 +262,46 @@ func liveTideCalChart() (tideCalChart, error) {
 	return out, nil
 }
 
+// tideCalPositionUsable says whether the tick's position can be taken as
+// a sample. A position the receiver flags, or one that has gone quiet, would put
+// the depth in the wrong seabed cell.
+func tideCalPositionUsable(state vesselStateData) bool {
+	posAge, posKnown := secondsAge(state.PositionLastUpdateAge)
+	return !state.GNSSCriticalAlert && posKnown && posAge <= vesselStatusFreshAge && hasUsableVesselPosition(state.Latitude, state.Longitude)
+}
+
+func tideCalDepthUsable(state vesselStateData) bool {
+	age, known := secondsAge(state.DepthLastUpdateAge)
+	return known && age <= vesselStatusFreshAge && finite(state.Depth) && state.Depth > 0
+}
+
 // recordTideCalibrationSample is called on every poll tick. It gathers the depth
-// and position while an anchor watch is set, stores a reading at the end of each
-// minute and wakes the fitting worker for it. Nothing here waits on a fit or the
-// tide chart.
+// and position while an anchor watch is set, or while the boat is anchored or
+// moored with no watch, stores a reading at the end of each minute and wakes the
+// fitting worker for it. Nothing here waits on a fit or the tide chart.
 func recordTideCalibrationSample(state vesselStateData, now time.Time) {
 	watch, active, _ := currentAnchorWatch()
-	if !active {
+	switch {
+	case active:
+		recordWatchSample(watch, state, now)
+	case isAnchoredOrMooredState(state.Status):
+		recordDockedSample(state, now)
+	default:
+		// Under way, or no state: nothing is gathered. A docked stay held in memory
+		// stays held, and ends only when the next anchored or moored tick fails to
+		// resume it.
 		globalTideCalRecorder.reset()
-		return
 	}
+}
+
+func recordWatchSample(watch anchorWatchData, state vesselStateData, now time.Time) {
 	// A new watch or a corrected anchor is asked for at once, once. The worker is
 	// otherwise woken only when a minute is stored, so a provider that is down is
 	// asked at most once a minute and never on every tick.
-	if globalTideCalRecorder.noteWatch(watch) {
+	if globalTideCalRecorder.noteSubject(watchSubject(watch)) {
 		tideCalSignal()
 	}
-	age, known := secondsAge(state.DepthLastUpdateAge)
-	if !known || age > vesselStatusFreshAge || !finite(state.Depth) || state.Depth <= 0 {
-		return
-	}
-	// A position the receiver flags, or one that has gone quiet, would put the
-	// depth in the wrong seabed cell, so the minute is skipped.
-	posAge, posKnown := secondsAge(state.PositionLastUpdateAge)
-	if state.GNSSCriticalAlert || !posKnown || posAge > vesselStatusFreshAge || !hasUsableVesselPosition(state.Latitude, state.Longitude) {
+	if !tideCalDepthUsable(state) || !tideCalPositionUsable(state) {
 		return
 	}
 	reading, done := globalTideCalRecorder.observe(now, watch.SetAt, state.Depth, state.Latitude, state.Longitude)
@@ -290,5 +317,49 @@ func recordTideCalibrationSample(state vesselStateData, now time.Time) {
 		return
 	}
 	tideCalStayAppend(globalPassageStore, watch.SetAt, reading)
+	tideCalSignal()
+}
+
+// recordDockedSample is the tick of a boat anchored or moored with no watch. The
+// stay it records into is the held one if the boat is still where it was and
+// has been recording within the hour; otherwise a new stay starts at the first
+// minute stored.
+func recordDockedSample(state vesselStateData, now time.Time) {
+	if !tideCalPositionUsable(state) {
+		return
+	}
+	store := globalPassageStore
+	if store == nil {
+		tideCalDockedReport(errors.New("track store unavailable, reading not recorded"))
+		return
+	}
+	dropped, err := tideCalDocked.tick(store, now, state.Latitude, state.Longitude)
+	if errors.Is(err, errTideCalDockedWaiting) {
+		return
+	}
+	if err != nil {
+		tideCalDockedReport(err)
+		return
+	}
+	if dropped {
+		globalTideCalRecorder.reset()
+	}
+	if sub, ok := tideCalDocked.subject(store); ok && globalTideCalRecorder.noteSubject(sub) {
+		tideCalSignal()
+	}
+	if !tideCalDepthUsable(state) {
+		return
+	}
+	reading, done := globalTideCalRecorder.observe(now, tideCalDockedStream, state.Depth, state.Latitude, state.Longitude)
+	if !done {
+		return
+	}
+	key, err := tideCalDocked.record(store, reading)
+	if err != nil {
+		tideCalDockedReport(err)
+		return
+	}
+	tideCalDockedReport(nil)
+	tideCalStayAppend(store, key, reading)
 	tideCalSignal()
 }

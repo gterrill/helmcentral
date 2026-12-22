@@ -286,3 +286,39 @@ test('a narrow tile drops the trend, shrinks the figures and stacks High over Lo
   expect(screen.getByText(/trend/i).closest('.\\@max-2xs\\:hidden')).not.toBeNull()
   expect(screen.getByText(/Test Station/)).toHaveClass('truncate')
 })
+
+// The local tide calibration, shown at a berth as under the anchor watch.
+test('shows the calibration line under the tide when the answer carries one', () => {
+  render(
+    <DepthTideTile
+      depth={4}
+      isImperialDistance={false}
+      navigationState="moored"
+      depthTrend={emptyTrend}
+      tide={baseTide}
+      lastUpdateAgeS={null}
+      timeZone="UTC"
+      calibrationText="83% of range · 12 min earlier · 5 h of readings"
+    />,
+  )
+  const line = screen.getByTestId('tide-calibration')
+  expect(line.textContent).toBe('Calibration 83% of range · 12 min earlier · 5 h of readings')
+  expect(line).toHaveClass('truncate')
+  // The narrowest tile has no height to spare, so the line goes there.
+  expect(line.className).toContain('@max-2xs:hidden')
+})
+
+test('shows a calibration still in progress with its ready time', () => {
+  render(
+    <DepthTideTile depth={4} isImperialDistance={false} navigationState="moored" depthTrend={emptyTrend} tide={baseTide} lastUpdateAgeS={null} timeZone="UTC" calibrationText="in progress (ready at ~6.40 PM)" />,
+  )
+  expect(screen.getByTestId('tide-calibration').textContent).toBe('Calibration in progress (ready at ~6.40 PM)')
+})
+
+test('shows no calibration line when there is none', () => {
+  render(
+    <DepthTideTile depth={4} isImperialDistance={false} navigationState="moored" depthTrend={emptyTrend} tide={baseTide} lastUpdateAgeS={null} timeZone="UTC" />,
+  )
+  expect(screen.queryByTestId('tide-calibration')).not.toBeInTheDocument()
+  expect(screen.queryByText('Calibration')).not.toBeInTheDocument()
+})

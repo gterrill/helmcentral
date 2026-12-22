@@ -81,7 +81,7 @@ func TestSoundedCells_PublishedWhileTheTideChartIsDown(t *testing.T) {
 	if got.Status != soundedReady || len(got.Cells) == 0 {
 		t.Fatalf("with the chart down: %+v", got)
 	}
-	if tideCalPublishedFor(watch) {
+	if tideCalPublishedFor(watchSubject(watch)) {
 		t.Error("a fit was published from a chart that failed")
 	}
 }
@@ -125,7 +125,7 @@ func TestSoundedCells_StayKeepsItsCellsAsMinutesArrive(t *testing.T) {
 	if err := store.appendTideCalReading(watch.SetAt, tideCalReading{At: t0, Lat: watch.Lat, Lon: watch.Lon, DepthM: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishSoundedCells(watch, store); err != nil {
+	if err := publishSoundedCells(watchSubject(watch), store); err != nil {
 		t.Fatal(err)
 	}
 	if got := soundedCellsFor(watch, true); len(got.Cells) != 1 {
@@ -139,7 +139,7 @@ func TestSoundedCells_StayKeepsItsCellsAsMinutesArrive(t *testing.T) {
 	if held != 2 {
 		t.Errorf("the stay holds %d cells after an appended minute, want 2", held)
 	}
-	if err := publishSoundedCells(watch, store); err != nil {
+	if err := publishSoundedCells(watchSubject(watch), store); err != nil {
 		t.Fatal(err)
 	}
 	if got := soundedCellsFor(watch, true); len(got.Cells) != 2 {
@@ -148,7 +148,7 @@ func TestSoundedCells_StayKeepsItsCellsAsMinutesArrive(t *testing.T) {
 	// A corrected anchor republishes the same readings from the new origin.
 	moved := watch
 	moved.Lat += 0.0001
-	if err := publishSoundedCells(moved, store); err != nil {
+	if err := publishSoundedCells(watchSubject(moved), store); err != nil {
 		t.Fatal(err)
 	}
 	got := soundedCellsFor(moved, true)

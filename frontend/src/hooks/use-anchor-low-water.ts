@@ -171,11 +171,16 @@ declareQuery(['/api/anchor-watch/low-water'], { structuralSharing: true })
 // `failed` set and `workedOutAt` saying how old it is, so the page can show it
 // marked as not updated. It is a labelled stale display, not a stand-in: before
 // any good answer there is no verdict at all.
-export function useAnchorLowWater(refreshIntervalSeconds = 15) {
+//
+// `enabled` is false for a reader that has no use for the answer yet, such as the
+// Depth & Tide tile while the boat is under way with no watch set: nothing is
+// fetched, and the answer is null.
+export function useAnchorLowWater(refreshIntervalSeconds = 15, enabled = true) {
   const { data, error } = useApiQuery<LowWaterAnswer>({
     queryKey: ['/api/anchor-watch/low-water'],
     path: '/api/anchor-watch/low-water',
     refetchInterval: refreshIntervalSeconds * 1000,
+    enabled,
     select: parse,
   })
   return { lowWater: data?.verdict ?? null, workedOutAt: data?.workedOutAt ?? null, failed: error !== null }

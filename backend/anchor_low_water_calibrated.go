@@ -229,11 +229,11 @@ func stationMatchNote(name string, distanceM *float64, isPoint bool, k float64) 
 	return fmt.Sprintf("The tide here doesn't follow %s%s: it runs %.0f%% of its range.", what, away, k*100)
 }
 
-// publishedCalibrator is the calibrator for the watch that is set. It reads the
+// publishedCalibrator is the calibrator for the stay in hand, a watch or a docked stay. It reads the
 // fit the worker published and predicts from it: no chart, no store, no lock the
 // recorder holds. Before the worker has published a fit for this watch and
 // anchor it says the calibration is being worked out.
-func publishedCalibrator(watch anchorWatchData) lowWaterCalibrator {
+func publishedCalibrator(watch tideCalSubject) lowWaterCalibrator {
 	return func(tide tideTodayResponse, marginM float64, now time.Time) *calibrationResult {
 		res := &calibrationResult{}
 		e := tideCalPublishedEntry(watch)
@@ -270,11 +270,24 @@ func publishedCalibrator(watch anchorWatchData) lowWaterCalibrator {
 	}
 }
 
-// liveLowWaterCalibrator calibrates the watch the caller read, or answers nil when
-// no watch is set.
-func liveLowWaterCalibrator(watch anchorWatchData, active bool) lowWaterCalibrator {
-	if !active {
-		return nil
+// liveLowWaterCalibrator calibrates the watch the caller read, or else the docked
+// stay held, and only if the boat in state is still in that stay: a stay held
+// from another place or an hour ago is not served. With no usable position
+// there is no calibration, and the closure answers nil. Callers reach it only
+// through lowWaterApplies, so a held stay is never offered to a boat that is
+// under way.
+func liveLowWaterCalibrator(state vesselStateData, watch anchorWatchData, active bool) lowWaterCalibrator {
+	if active {
+		return publishedCalibrator(watchSubject(watch))
 	}
-	return publishedCalibrator(watch)
+	return func(tide tideTodayResponse, marginM float64, now time.Time) *calibrationResult {
+		if !tideCalPositionUsable(state) {
+			return nil
+		}
+		sub, ok := tideCalDocked.subjectAt(globalPassageStore, now, state.Latitude, state.Longitude)
+		if !ok {
+			return nil
+		}
+		return publishedCalibrator(sub)(tide, marginM, now)
+	}
 }

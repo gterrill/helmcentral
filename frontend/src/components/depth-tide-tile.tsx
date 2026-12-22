@@ -8,6 +8,10 @@ import { formatDataAge, isStale } from '@/lib/staleness'
 import { isMeanSeaLevel, MEAN_SEA_LEVEL_LABEL } from '@/lib/tide-datum'
 import { estimateDepthAtNextTurn, tideExtremesByTime } from '@/lib/tide-estimate'
 import { FORECAST_REFRESH_SECONDS } from '@/config/app-config'
+import { useAnchorLowWater } from '@/hooks/use-anchor-low-water'
+import { useAnchorWatchSelector } from '@/hooks/use-anchor-watch'
+import { calibrationLineText } from '@/lib/low-water-clearance'
+import { cn } from '@/lib/utils'
 import { useVesselFields, useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { formatTimeOfDay, selectTimeZone } from '@/lib/vessel-time'
 
@@ -29,6 +33,15 @@ export interface DepthTideTileProps {
   lastUpdateAgeS: number | null
   /** The boat's IANA zone; times show as -- until the boat has reported one. */
   timeZone: string | undefined
+  /**
+   * The local tide calibration's line, as the Anchor Watch readings panel words
+   * it ("83% of range · 12 min earlier · 5 h of readings"), or empty when the
+   * low-water answer carries no calibration. It shows under the tide, on one
+   * line, and not on the narrowest tile.
+   */
+  calibrationText?: string
+  /** The calibration line is the last answer, not updated since a failed poll: it is drawn faded. */
+  calibrationStale?: boolean
 }
 
 export const DepthTideTile = memo(function DepthTideTile({
@@ -40,6 +53,8 @@ export const DepthTideTile = memo(function DepthTideTile({
   onOpen,
   lastUpdateAgeS,
   timeZone,
+  calibrationText = '',
+  calibrationStale = false,
 }: DepthTideTileProps) {
   const feedStale = isStale(lastUpdateAgeS)
   const depthValue =
@@ -142,19 +157,37 @@ export const DepthTideTile = memo(function DepthTideTile({
               </p>
             ))}
           </div>
+          {calibrationText !== '' && (
+            <p data-testid="tide-calibration" title={`Calibration ${calibrationText}`} className={cn('mt-1 truncate text-xs @max-2xs:hidden', calibrationStale && 'italic opacity-70')}>
+              <span className="text-muted-foreground">Calibration</span> {calibrationText}
+            </p>
+          )}
         </div>
       </Tile>
     </Wrapper>
   )
 })
 
+const selectWatchActive = (fields: { active: boolean }): boolean => fields.active
+
 const DEPTH_FIELDS = ['depth', 'depthLastUpdateAgeS', 'navigationState'] as const
 
 /** The Depth & Tide tile: depth and navigation state from vessel state, the tide and the three-hour depth trend from their polls. */
-export const LiveDepthTideTile = memo(function LiveDepthTideTile(props: Omit<ComponentProps<typeof DepthTideTile>, 'depth' | 'lastUpdateAgeS' | 'navigationState' | 'tide' | 'depthTrend' | 'timeZone'>) {
+export const LiveDepthTideTile = memo(function LiveDepthTideTile(props: Omit<ComponentProps<typeof DepthTideTile>, 'depth' | 'lastUpdateAgeS' | 'navigationState' | 'tide' | 'depthTrend' | 'timeZone' | 'calibrationText' | 'calibrationStale'>) {
   const { depth, depthLastUpdateAgeS, navigationState } = useVesselFields(DEPTH_FIELDS)
   const timeZone = useVesselStateSelector(selectTimeZone)
   const { tide } = useTideToday(FORECAST_REFRESH_SECONDS)
   const depthTrend = useDepthTrend('3h', 60)
-  return <DepthTideTile {...props} depth={depth} lastUpdateAgeS={depthLastUpdateAgeS} navigationState={navigationState} tide={tide} depthTrend={depthTrend} timeZone={timeZone} />
+  // The same query the Anchor Watch drawer reads, so the two share one poll.
+  // It is asked for only when there is an anchorage to check: the boat is anchored
+  // or moored, or a watch is set. That is the server's own gate.
+  const watchSet = useAnchorWatchSelector(selectWatchActive)
+  const applies = navigationState === 'anchored' || navigationState === 'moored' || watchSet
+  const { lowWater, workedOutAt, failed } = useAnchorLowWater(15, applies)
+  // After a failed poll the last answer stays, marked as not updated since the
+  // time it was worked out, as the Anchor Watch panel marks it.
+  const stale = failed && lowWater !== null
+  const line = calibrationLineText(lowWater, workedOutAt, timeZone)
+  const calibrationText = stale && workedOutAt !== null && line !== '' ? `${line} · not updated since ${formatTimeOfDay(workedOutAt, timeZone)}` : line
+  return <DepthTideTile {...props} depth={depth} lastUpdateAgeS={depthLastUpdateAgeS} navigationState={navigationState} tide={tide} depthTrend={depthTrend} timeZone={timeZone} calibrationText={calibrationText} calibrationStale={stale} />
 })

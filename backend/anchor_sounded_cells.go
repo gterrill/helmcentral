@@ -43,7 +43,7 @@ var soundedPublished atomic.Pointer[soundedEntry]
 
 // publishSoundedCells loads the stay if need be and publishes its cells. It
 // does not depend on the tide chart or the fit.
-func publishSoundedCells(watch anchorWatchData, store *passageStore) error {
+func publishSoundedCells(watch tideCalSubject, store *passageStore) error {
 	st, err := tideCalStayLoaded(watch, store)
 	if err != nil {
 		return err

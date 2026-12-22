@@ -3,6 +3,7 @@
  * worked out on the server (ADR 0272) and arrive through useAnchorLowWater;
  * this file holds the shape they arrive in and the words the page uses.
  */
+import { formatTimeOfDay, weekdayPrefix } from '@/lib/vessel-time'
 
 export type LowWaterClearanceReason =
   | 'no_depth'
@@ -165,6 +166,25 @@ export function calibrationSummaryText(cal: LowWaterCalibration, options: { read
   if (later !== undefined && Math.round(later) !== 0) parts.push(`${Math.abs(Math.round(later))} min ${later > 0 ? 'later' : 'earlier'}`)
   parts.push(`${readingsSpanText(cal.hoursOfReadings)} of readings`)
   return parts.join(' · ')
+}
+
+/**
+ * The Calibration line's text for a verdict, or '' when the answer carries no
+ * calibration. A projected ready time is measured from when the figures were
+ * worked out, so with no such time the line gives the hours of readings so far.
+ * The server sends a ready time only between 10 minutes and a day ahead, so a
+ * weekday is all a time that crosses midnight needs. Shared by the Anchor Watch
+ * readings panel and the Depth & Tide tile.
+ */
+export function calibrationLineText(verdict: LowWaterClearanceResult | null, workedOutAt: string | null, timeZone: string | undefined): string {
+  if (verdict === null || verdict.status === 'unknown' || !verdict.calibration) return ''
+  const { calibration } = verdict
+  const workedOut = workedOutAt !== null ? new Date(workedOutAt) : null
+  const readyAt = calibration.readyAt !== undefined ? new Date(calibration.readyAt) : null
+  const readyText = readyAt === null || workedOut === null
+    ? undefined
+    : `ready at ~${weekdayPrefix(readyAt, workedOut, timeZone)}${formatTimeOfDay(readyAt.getTime(), timeZone)}`
+  return calibrationSummaryText(calibration, { readyText, isPoint: verdict.tideIsPoint === true })
 }
 
 /** What's missing, in the operator's words. Shared by the tile and the drawer. */
