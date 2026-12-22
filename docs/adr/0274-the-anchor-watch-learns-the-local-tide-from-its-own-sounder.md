@@ -8,9 +8,12 @@ anchorage instead of the tide station's prediction. The server still holds the
 one calculation, the page and Mate still read it, and every rule in ADR 0272
 about inputs, staleness, rounding and the gate carries over.
 
-Amended 2026-11-10 (see the last section): the page reads the calibration as one
+Amended 2026-11-10 (see the section below): the page reads the calibration as one
 tide panel and tints the ground the boat has crossed, instead of shading what it
 has not.
+
+Amended 2026-12-22 (see the last section): the calibration runs at a berth too,
+and the Depth & Tide tile shows it.
 
 It builds on position-based tide providers working through the source identity
 below. A provider with no stations, which names its "station" by the boat's
@@ -266,8 +269,10 @@ nearest BoM station. There were 11 low-water estimates.
 
 ## Failure modes
 
-- **No watch:** no recording, no calibration; the station estimate stands with
-  no calibration block.
+- **Under way, or no stay held:** no recording, no calibration; the station
+  estimate stands with no calibration block. (Until 2026-12-22 this read "no
+  watch". A boat anchored or moored without a watch now records into a docked
+  stay; see the last section.)
 - **The store cannot be read, or the tide chart cannot be fetched:** the
   calibration comes back `unavailable` with the cause, and the station estimate
   stays on screen under its own label. Nothing stands in for the missing
@@ -382,3 +387,90 @@ The tint now fills the ground the boat has crossed, in cyan, instead of
 darkening the rest. On satellite imagery the old dark shade was invisible, and
 the gold trail covered the band it left clear. Cyan stands apart from the trail
 and from sand and mud.
+
+## Amendment 2026-12-22: the calibration runs at a berth too
+
+The calibration only learned while an anchor watch was set, so a boat on a mooring
+or alongside a wall gave the operator the station's estimate and nothing more.
+The tide at a berth runs its own share of the station's range as surely as it
+does at anchor, and the operator wants that figure there. The fit itself does not
+change. What changes is which stay it learns from.
+
+### The stay
+
+A stay is the run of minutes one fit learns from, and it has a key and an origin.
+A watch's key is its `set_at` and its origin the anchor. A **docked stay** is the
+run of minutes recorded while the boat is anchored or moored with no watch set.
+Its key is the time of its first stored minute and its origin that minute's median
+position. `tide_calibration_readings` and `tide_calibration_extremes` keep their
+shape, and `set_at_ms` now means "the stay's key". A new table,
+`tide_calibration_docked_stays` (`set_at_ms`, `origin_lat`, `origin_lon`), holds
+each docked stay's origin. The server writes a docked stay together with its first
+minute, so a stay never exists without a reading, and a tick that never stores a
+minute starts nothing.
+
+### Which stay a minute joins
+
+- **A watch is set:** the watch's stay, as before, moored or not.
+- **No watch, and the boat is anchored or moored:** the docked stay the server
+  holds, if it can resume; otherwise a new one starts with the next minute stored.
+  After a restart the server holds none, so it reads the latest docked stay from
+  the store and applies the same test.
+- **Any other state:** nothing is recorded and the minute in hand is dropped. The
+  held stay stays in memory. Nothing ends it explicitly; it ends when the next
+  anchored or moored tick fails the test below.
+
+A docked stay **resumes** when its last stored minute is no more than an hour
+old and the boat is within 100 m of the position of that last minute. The test
+measures from the last minute and not from the stay's origin, because a boat
+swinging on its chain can lie 100 m or more from its first minute, on the far
+side of the swing, and still be at the same berth. The origin stays the frame the
+cells are measured from. A boat that motors for five minutes and returns to the
+same berth keeps its stay. A boat that leaves for the afternoon, or moves to
+another berth, starts a new one, and the old stay's rows stay untouched. A watch
+raised at a berth resumes the docked stay under the same test, measured from the
+stay's last minute before the watch.
+
+### What reads it
+
+The worker fits the watch's stay when a watch is set, else the held docked stay.
+The published fit is served only for the key and origin it was made for, so a fit
+from an ended stay is never served for a new one: the answer says the calibration
+is being worked out until the worker publishes one. The low-water answer and
+Mate's `get_vessel_status` use the same calibrator, still behind the gate that
+asks for an anchored or moored boat or a watch. With no watch, the calibrator
+serves the held stay only if the boat in the answer's own state still passes the
+resume test against it; with no usable position it gives no calibration. Mate's notes say "anchorage or
+berth".
+
+The calibration still waits for a clearance margin, set in Anchor Watch settings.
+With none set it answers `no_clearance_set`, docked or not.
+
+`GET /api/anchor-watch/sounded-cells` stays with the watch and answers `no_watch`
+at a berth. The map tint is not extended.
+
+### The tile
+
+The Depth & Tide tile shows the Calibration line, worded as the Anchor Watch
+panel words it, under the tide, whenever the low-water answer carries a
+calibration block. It reads the same query as the drawer, so the two share one
+poll, and asks for it only while the boat is anchored or moored or a watch is set.
+After a failed poll the line stays, faded and marked "not updated since", as the
+panel marks it. The line is one truncated row, 20 px with its gap. The tile hides
+it below 18rem, where the height floors are unchanged. From the 290 px step up the
+floors rose by 20 px (333, 317 and 297 px became 353, 337 and 317 px), whether or
+not a calibration is showing, so the tile never overflows when one arrives.
+
+### Failure modes
+
+- **Position flagged or stale, or no sounder depth:** no minute is stored, and the
+  stay is neither started nor ended by it.
+- **The store cannot be read:** the docked path logs the failure once and its
+  recovery once, records nothing meanwhile, and asks for the latest stay again
+  no more than once a minute.
+- **Sounder or GPS silent for over an hour at the berth:** the next stored minute
+  starts a new stay.
+- **A mooring that swings more than 100 m:** each wide swing fails the resume
+  test and starts a new stay. The limit separates one berth from the next. Widen
+  it if a mooring turns out to swing further.
+- **A berth for weeks:** the stay grows without pruning, as watches do.

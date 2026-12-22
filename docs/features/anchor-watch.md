@@ -480,6 +480,7 @@ Once Helmcentral has learned how the tide behaves where you are, the calibrated
 figures replace the guess, each with its margin of error.
 
 Helmcentral learns from the moment you press **Drop** until you raise the anchor.
+(It also learns at a berth, as the next section explains.)
 Every minute it notes the depth and where the boat is, and sets them against
 the station's predicted tide. A boat that swings over the same patch of seabed
 at different heights of tide shows how much of the station's range the water
@@ -510,6 +511,34 @@ and the **Calibration** note says why:
 Moving the anchor mark with Adjust keeps the readings, because it's the same
 drop. A new **Drop** starts again from nothing. Readings are kept after you raise
 the anchor, but only the stay you're on is used.
+
+### At a berth
+
+You don't need an anchor watch for any of this. When the boat is anchored or
+moored with no watch set, Helmcentral learns the tide in the same way, from your
+sounder and the station's prediction. The **Depth & Tide** tile shows the same
+**Calibration** line under the tide, for example **Calibration 83% of range ·
+8 min earlier · 12 h of readings**, or **Calibration in progress (ready at ~6.40 PM)**
+while it's still learning. The tile shows nothing extra until there's a
+calibration to show. On the narrowest tile the line is left out to save room.
+
+Helmcentral keeps one stay for as long as the boat stays put:
+
+- **Same berth:** The stay carries on if the boat is still within 100 m of where
+  it was at the last reading and that reading was less than an hour ago, so a boat
+  swinging on its chain keeps its stay. A five minute trip
+  under engine and back to the same berth doesn't start it again.
+- **Somewhere else:** If you come back after more than an hour, or you're more
+  than 100 m from where the last reading was taken, it starts again from nothing. The
+  earlier stay is kept but isn't used.
+- **Under way:** Nothing is learned while the boat is under way.
+- **Anchor watch set:** The watch has its own stay. Raise the watch and the
+  berth stay carries on if you're still inside the hour and the 100 m.
+
+The calibration still waits for the clearance you set in Settings → Anchor Watch.
+If it's zero, the **Calibration** line asks you to set one, at a berth as well as at
+anchor. The tinted ground on the Anchor Watch map follows the watch only, so it
+stays off at a berth. Mate says "anchorage or berth" when it quotes the figures.
 
 A calibrated estimate can only speak for the ground the boat has crossed. So the
 warning is judged on the most cautious of three figures: the depth where the boat

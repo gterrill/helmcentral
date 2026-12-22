@@ -357,6 +357,7 @@ func resetTideCalState(t *testing.T) {
 		tideCalStayMu.Unlock()
 		tideCalPublished.Store(nil)
 		soundedPublished.Store(nil)
+		tideCalDocked.reset()
 	}
 	clear()
 	t.Cleanup(clear)
@@ -367,7 +368,7 @@ func resetTideCalState(t *testing.T) {
 func fitAndPublish(t *testing.T, watch anchorWatchData, store *passageStore) *tideCalFitEntry {
 	t.Helper()
 	chart, _ := keppelChart(t)()
-	e, err := tideCalFitNow(watch, store, chart)
+	e, err := tideCalFitNow(watchSubject(watch), store, chart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,11 +395,11 @@ func TestCalibrationIsRebuiltFromTheStoredMinutesAfterARestart(t *testing.T) {
 
 	// Nothing is published yet: a request says the calibration is being worked
 	// out, and does not fit.
-	if res := publishedCalibrator(keppelWatch())(keppelTide(), keppelMarginM, now); res.Err == nil || res.Err.Code != tideCalWorking {
+	if res := publishedCalibrator(watchSubject(keppelWatch()))(keppelTide(), keppelMarginM, now); res.Err == nil || res.Err.Code != tideCalWorking {
 		t.Fatalf("before the first fit: %+v", res)
 	}
 	fitAndPublish(t, keppelWatch(), store)
-	res := publishedCalibrator(keppelWatch())(keppelTide(), keppelMarginM, now)
+	res := publishedCalibrator(watchSubject(keppelWatch()))(keppelTide(), keppelMarginM, now)
 	if res == nil || res.Err != nil || res.Est == nil {
 		t.Fatalf("%+v", res)
 	}
@@ -424,7 +425,7 @@ func TestCalibrationIsRebuiltFromTheStoredMinutesAfterARestart(t *testing.T) {
 	fresh := keppelWatch()
 	fresh.SetAt = keppelDrop.Add(48 * time.Hour)
 	fitAndPublish(t, fresh, store)
-	res = publishedCalibrator(fresh)(keppelTide(), keppelMarginM, now)
+	res = publishedCalibrator(watchSubject(fresh))(keppelTide(), keppelMarginM, now)
 	if res == nil || res.Err == nil || res.Err.Code != tideCalTooFewReadings || res.HoursOfReadings != 0 {
 		t.Errorf("a new watch: %+v", res)
 	}
@@ -442,22 +443,22 @@ func TestAFitIsOnlyServedForTheWatchAndAnchorItWasMadeFor(t *testing.T) {
 		}
 	}
 	fitAndPublish(t, keppelWatch(), store)
-	if !tideCalPublishedFor(keppelWatch()) {
+	if !tideCalPublishedFor(watchSubject(keppelWatch())) {
 		t.Fatal("the fit was not published")
 	}
 	moved := keppelWatch()
 	moved.Lat += 0.00003
 	other := keppelWatch()
 	other.SetAt = other.SetAt.Add(time.Hour)
-	if tideCalPublishedFor(moved) || tideCalPublishedFor(other) {
+	if tideCalPublishedFor(watchSubject(moved)) || tideCalPublishedFor(watchSubject(other)) {
 		t.Error("a fit was served for another anchor or watch")
 	}
-	if res := publishedCalibrator(moved)(keppelTide(), keppelMarginM, keppelDrop); res.Err == nil || res.Err.Code != tideCalWorking {
+	if res := publishedCalibrator(watchSubject(moved))(keppelTide(), keppelMarginM, keppelDrop); res.Err == nil || res.Err.Code != tideCalWorking {
 		t.Errorf("after an Adjust: %+v", res)
 	}
 	// The corrected anchor cuts the same readings into other cells.
 	e := fitAndPublish(t, moved, store)
-	if e.fit == nil || !tideCalPublishedFor(moved) || tideCalPublishedFor(keppelWatch()) {
+	if e.fit == nil || !tideCalPublishedFor(watchSubject(moved)) || tideCalPublishedFor(watchSubject(keppelWatch())) {
 		t.Errorf("%+v", e)
 	}
 }
@@ -632,7 +633,7 @@ func TestLowWaterEndpointCarriesTheCalibration(t *testing.T) {
 func TestMateGetsTheCalibrationWithItsMethodAndPlusOrMinus(t *testing.T) {
 	d := lowWaterStatusDeps(t)
 	d.displayUnits = func() (string, error) { return "imperial", nil }
-	d.calibrateLowWater = func(anchorWatchData, bool) lowWaterCalibrator {
+	d.calibrateLowWater = func(vesselStateData, anchorWatchData, bool) lowWaterCalibrator {
 		return func(tide tideTodayResponse, _ float64, now time.Time) *calibrationResult {
 			res := readyEstimate(2.4, 0.2, 2.1, 0.2)
 			res.Est.HighHere = &tideCalPrediction{ValueM: 4.0, HalfWidthM: 0.2, At: now.Add(7 * time.Hour)}
@@ -661,7 +662,7 @@ func TestMateGetsTheCalibrationWithItsMethodAndPlusOrMinus(t *testing.T) {
 	}
 
 	// Not ready: the reason in words, and no figures to quote.
-	d.calibrateLowWater = func(anchorWatchData, bool) lowWaterCalibrator {
+	d.calibrateLowWater = func(vesselStateData, anchorWatchData, bool) lowWaterCalibrator {
 		return func(tideTodayResponse, float64, time.Time) *calibrationResult {
 			return &calibrationResult{HoursOfReadings: 1.5, Err: tideCalErr(tideCalTooScattered, "")}
 		}
@@ -928,14 +929,14 @@ func TestAPositionIsASourceAndHasNoStation(t *testing.T) {
 		Source:          "open-meteo/-23.20,150.95",
 		PositionBased:   true,
 	}
-	e, err := tideCalFitNow(keppelWatch(), store, chart)
+	e, err := tideCalFitNow(watchSubject(keppelWatch()), store, chart)
 	if err != nil || e.fit == nil {
 		t.Fatalf("%+v, %v", e, err)
 	}
 	if !e.stationIsPoint || e.stationName != "" || e.stationDistanceM != nil {
 		t.Errorf("a position was given a station: %+v", e)
 	}
-	res := publishedCalibrator(keppelWatch())(keppelTide(), keppelMarginM, keppelDrop.Add(3*time.Hour))
+	res := publishedCalibrator(watchSubject(keppelWatch()))(keppelTide(), keppelMarginM, keppelDrop.Add(3*time.Hour))
 	if res.Err != nil || !res.StationIsPoint {
 		t.Fatalf("%+v", res)
 	}
@@ -982,7 +983,7 @@ func TestAStationListThatComesBackEmptyIsTriedAgainWhenTheChartChanges(t *testin
 		Search:          func() []tideStation { searches++; return nil },
 	}
 	for i := 0; i < 3; i++ {
-		e, err := tideCalFitNow(keppelWatch(), store, chart)
+		e, err := tideCalFitNow(watchSubject(keppelWatch()), store, chart)
 		if err != nil || e.stationDistanceM != nil {
 			t.Fatalf("%+v, %v", e, err)
 		}
@@ -996,7 +997,7 @@ func TestAStationListThatComesBackEmptyIsTriedAgainWhenTheChartChanges(t *testin
 		searches++
 		return []tideStation{{StationID: "no-coords", Lat: -23.08, Lon: 150.9}}
 	}
-	e, _ := tideCalFitNow(keppelWatch(), store, chart)
+	e, _ := tideCalFitNow(watchSubject(keppelWatch()), store, chart)
 	if searches != 2 || e.stationDistanceM == nil || *e.stationDistanceM < 10000 {
 		t.Errorf("after the chart changed: %d searches, distance %v", searches, e.stationDistanceM)
 	}
@@ -1046,7 +1047,7 @@ func TestTheWorkerFitsOffTheTickAndPublishes(t *testing.T) {
 	t0 := time.Date(2026, 11, 8, 1, 0, 0, 0, time.UTC)
 	dropAnchor(t, -23.1847, 150.9322)
 	watch, _, _ := currentAnchorWatch()
-	if tideCalPublishedFor(watch) {
+	if tideCalPublishedFor(watchSubject(watch)) {
 		t.Fatal("a fit was published before any was made")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1055,10 +1056,10 @@ func TestTheWorkerFitsOffTheTickAndPublishes(t *testing.T) {
 
 	feedMinutes(t, t0, 4, 4.0, false)
 	deadline := time.Now().Add(3 * time.Second)
-	for !tideCalPublishedFor(watch) && time.Now().Before(deadline) {
+	for !tideCalPublishedFor(watchSubject(watch)) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !tideCalPublishedFor(watch) {
+	if !tideCalPublishedFor(watchSubject(watch)) {
 		t.Fatal("the worker did not publish a fit")
 	}
 	// Its stored extremes are the chart's, under the chart's source.
@@ -1132,7 +1133,7 @@ func TestNoPluginIsCalledWithTheStayLockHeld(t *testing.T) {
 			return nil
 		},
 	}
-	if _, err := tideCalFitNow(keppelWatch(), store, chart); err != nil {
+	if _, err := tideCalFitNow(watchSubject(keppelWatch()), store, chart); err != nil {
 		t.Fatal(err)
 	}
 	if held {
@@ -1205,7 +1206,7 @@ func TestAMinuteReadBackFromTheStoreIsNotAppendedTwice(t *testing.T) {
 		}
 	}
 	chart, _ := keppelChart(t)()
-	if _, err := tideCalFitNow(keppelWatch(), store, chart); err != nil { // loads the stay, last minute included
+	if _, err := tideCalFitNow(watchSubject(keppelWatch()), store, chart); err != nil { // loads the stay, last minute included
 		t.Fatal(err)
 	}
 	tideCalStayAppend(store, keppelDrop, rs[len(rs)-1])
@@ -1299,7 +1300,7 @@ func TestStationFigureIsForTheSameLowAsTheLocalOne(t *testing.T) {
 	}
 	e.fit.OffsetMin = 20
 
-	res := publishedCalibrator(keppelWatch())(keppelTide(), keppelMarginM, now)
+	res := publishedCalibrator(watchSubject(keppelWatch()))(keppelTide(), keppelMarginM, now)
 	if res == nil || res.Err != nil || res.Est == nil {
 		t.Fatalf("%+v", res)
 	}
@@ -1350,7 +1351,7 @@ func TestAMinuteStoredDuringTheStayLoadIsKeptAndNotBlocked(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { tideCalAfterRead = nil })
-	if _, err := tideCalStayLoaded(keppelWatch(), store); err != nil {
+	if _, err := tideCalStayLoaded(watchSubject(keppelWatch()), store); err != nil {
 		t.Fatal(err)
 	}
 	tideCalAfterRead = nil

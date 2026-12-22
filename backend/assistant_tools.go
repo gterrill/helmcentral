@@ -302,7 +302,7 @@ type assistantToolDeps struct {
 	tileTide func(ctx context.Context, state vesselStateData, now time.Time) (tideTodayResponse, error)
 	// calibrateLowWater lays the local tide calibration (ADR 0274) on the
 	// low-water check. nil is no calibration, so the check is the station's.
-	calibrateLowWater func(watch anchorWatchData, active bool) lowWaterCalibrator
+	calibrateLowWater func(state vesselStateData, watch anchorWatchData, active bool) lowWaterCalibrator
 	// tileDepthTrend is the tile's depth trend, the /api/depth-trend body.
 	tileDepthTrend func(ctx context.Context, window string) depthTrendResponse
 	// hotWater is the heater's status and settings, for hot_water_status. nil

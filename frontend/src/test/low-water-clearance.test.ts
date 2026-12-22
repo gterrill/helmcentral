@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { lowWaterClearanceReasonLabel, underKeelPhrase, underKeelRangePhrase } from '@/lib/low-water-clearance'
+import { calibrationLineText, lowWaterClearanceReasonLabel, underKeelPhrase, underKeelRangePhrase, type LowWaterCalibration, type LowWaterClearanceResult } from '@/lib/low-water-clearance'
 
 // The clearance itself is worked out on the server now (backend/anchor_low_water_test.go
 // holds the rules); these are the words the page puts to it.
@@ -49,5 +49,38 @@ describe('underKeelRangePhrase', () => {
 
   it('shows the range and the bottom when the half width is worth printing', () => {
     expect(underKeelRangePhrase(0.8, 0.4, true, length)).toBe('0.8 m ±0.4 under keel, could be 0.4 m')
+  })
+})
+
+// The Calibration line, as the Anchor Watch panel and the Depth & Tide tile word it.
+describe('calibrationLineText', () => {
+  const verdict = (calibration?: LowWaterCalibration): LowWaterClearanceResult => ({
+    status: 'ok',
+    depthAtLowM: 2.4,
+    clearanceM: 1.2,
+    lowTideTime: '2026-12-22T08:00:00Z',
+    calibration,
+  })
+  const workedOutAt = '2026-12-22T06:00:00Z'
+
+  it('says the share of range, the timing and the hours when ready', () => {
+    const ready: LowWaterCalibration = { ready: true, hoursOfReadings: 5.2, shallowestDiffers: false, k: 0.83, tideMinutesLater: -12, shallowestSounded: { depthM: 2.3, halfWidthM: 0.1 } }
+    expect(calibrationLineText(verdict(ready), workedOutAt, 'UTC')).toBe('83% of range · 12 min earlier · 5 h of readings')
+  })
+
+  it('gives the projected ready time when it is not ready', () => {
+    const notReady: LowWaterCalibration = { ready: false, notReady: 'too_few_readings', hoursOfReadings: 0.5, readyAt: '2026-12-22T18:40:00Z', shallowestDiffers: false }
+    expect(calibrationLineText(verdict(notReady), workedOutAt, 'UTC')).toBe('in progress (ready at ~6.40 PM)')
+  })
+
+  it('gives the hours so far when there is no projection', () => {
+    const notReady: LowWaterCalibration = { ready: false, notReady: 'too_few_readings', hoursOfReadings: 0.5, shallowestDiffers: false }
+    expect(calibrationLineText(verdict(notReady), workedOutAt, 'UTC')).toBe('in progress (30 min of readings so far)')
+  })
+
+  it('is empty when the answer has no calibration', () => {
+    expect(calibrationLineText(verdict(undefined), workedOutAt, 'UTC')).toBe('')
+    expect(calibrationLineText({ status: 'unknown', reason: 'not_anchored' }, workedOutAt, 'UTC')).toBe('')
+    expect(calibrationLineText(null, null, 'UTC')).toBe('')
   })
 })

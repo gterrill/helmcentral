@@ -1,11 +1,11 @@
 import { Fragment, type ReactNode } from 'react'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
-import { formatTimeOfDay, selectTimeZone, weekdayPrefix } from '@/lib/vessel-time'
+import { formatTimeOfDay, selectTimeZone } from '@/lib/vessel-time'
 import { ArrowDown, ArrowUp, Info } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { TideToday } from '@/hooks/use-tide-today'
 import {
-  calibrationSummaryText,
+  calibrationLineText,
   lowWaterClearanceReasonLabel,
   showsHalfWidth,
   tideSourceName,
@@ -239,16 +239,7 @@ export function AnchorWatchReadings({
     const highFirst = verdict.highTideTime !== undefined && Date.parse(verdict.highTideTime) < Date.parse(verdict.lowTideTime)
     tideRows = (highFirst ? [highRow, lowRow] : [lowRow, highRow]).filter((r): r is TideRow => r !== null)
   }
-  // A projected ready time is measured from when the figures were worked out; with
-  // no such time there is nothing to measure it from, so the line gives the hours.
-  const workedOutAt = lowWaterWorkedOutAt !== null ? new Date(lowWaterWorkedOutAt) : null
-  const readyAt = calibration?.readyAt !== undefined ? new Date(calibration.readyAt) : null
-  // The server sends a ready time only between 10 minutes and a day ahead, so a
-  // weekday is all a time that crosses midnight needs.
-  const readyText = readyAt === null || workedOutAt === null
-    ? undefined
-    : `ready at ~${weekdayPrefix(readyAt, workedOutAt, timeZone)}${clockTime(readyAt.getTime(), timeZone)}`
-  const calibrationText = calibration ? calibrationSummaryText(calibration, { readyText, isPoint: verdict?.tideIsPoint === true }) : ''
+  const calibrationText = calibrationLineText(verdict, lowWaterWorkedOutAt, timeZone)
   // The shallowest spot sounded, when it differs from the boat's cell or sets the verdict.
   const shallowestText = calibration?.shallowestDiffers && calibration.shallowestSounded
     ? `Shallowest sounded spot ${withInterval(calibration.shallowestSounded)} at low water`

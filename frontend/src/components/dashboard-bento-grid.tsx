@@ -202,8 +202,13 @@ export const BATTERY_POWER_TILE_H = 464
 export const ALTERNATOR_TILE_H = 310
 export const GENERATOR_TILE_H = 321
 export const HOT_WATER_TILE_H = 176
-/** Depth & Tide at 325px (four columns on a 1280px board) in feet: the 3h trend beside the depth, High over Low. */
-export const DEPTH_TIDE_TILE_H = 333
+/**
+ * Depth & Tide at 325px (four columns on a 1280px board) in feet: the 3h trend
+ * beside the depth, High over Low, and the Calibration line. The line is one
+ * truncated text-xs row (16px) under a 4px gap, 20px in all, and shows from the
+ * 290px step up, so this is the 333px measured without it plus 20.
+ */
+export const DEPTH_TIDE_TILE_H = 353
 
 /*
  * Depth & Tide and Generator reflow on container queries, so a tile that is
@@ -212,7 +217,10 @@ export const DEPTH_TIDE_TILE_H = 333
  * sweeping the cell from 100px to 720px. The queries change at 290px (18rem of
  * tile), 327px and 386px (24rem). Depth & Tide, in feet with the 3h trend,
  * estimate line, datum line, High and Low: 362px at 100px, falling to 258px at
- * 202px, then 333px from 290px, 317px from 327px and 297px from 386px.
+ * 202px, then 353px from 290px, 337px from 327px and 317px from 386px. The
+ * 290px steps and up carry the Calibration line (the tile hides it below
+ * 18rem), measured as 333px, 317px and 297px without it, so they are 20px
+ * taller.
  * Generator, the taller of running (timer, run reason, projected charge) and
  * stopped with the timed run open: 319px at 100px, 321px from 162px, 309px from
  * 243px, 305px from 252px, 275px from 290px and 265px from 387px.
@@ -221,7 +229,7 @@ const WIDTH_FLOORS: Readonly<Record<string, ReadonlyArray<{ fromPx: number; px: 
   'depth-tide': [
     { fromPx: 0, px: 362 }, { fromPx: 118, px: 342 }, { fromPx: 143, px: 326 }, { fromPx: 146, px: 310 },
     { fromPx: 183, px: 290 }, { fromPx: 193, px: 274 }, { fromPx: 202, px: 258 },
-    { fromPx: 290, px: DEPTH_TIDE_TILE_H }, { fromPx: 327, px: 317 }, { fromPx: 386, px: 297 },
+    { fromPx: 290, px: DEPTH_TIDE_TILE_H }, { fromPx: 327, px: 337 }, { fromPx: 386, px: 317 },
   ],
   'generator': [
     { fromPx: 0, px: 319 }, { fromPx: 162, px: GENERATOR_TILE_H }, { fromPx: 243, px: 309 },

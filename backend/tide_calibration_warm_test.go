@@ -111,7 +111,7 @@ func TestTheStoredExtremesAreNotReadAgainWhileTheChartIsUnchanged(t *testing.T) 
 		}
 	}
 	chart, _ := keppelChart(t)()
-	first, err := tideCalFitNow(keppelWatch(), store, chart)
+	first, err := tideCalFitNow(watchSubject(keppelWatch()), store, chart)
 	if err != nil || first.fit == nil {
 		t.Fatalf("first fit: %v %+v", err, first)
 	}
@@ -123,7 +123,7 @@ func TestTheStoredExtremesAreNotReadAgainWhileTheChartIsUnchanged(t *testing.T) 
 		t.Fatal(err)
 	}
 	tideCalStayAppend(store, keppelDrop, next)
-	second, err := tideCalFitNow(keppelWatch(), store, chart)
+	second, err := tideCalFitNow(watchSubject(keppelWatch()), store, chart)
 	if err != nil || second.fit == nil {
 		t.Fatalf("second fit with the table emptied: %v %+v", err, second)
 	}
@@ -135,7 +135,7 @@ func TestTheStoredExtremesAreNotReadAgainWhileTheChartIsUnchanged(t *testing.T) 
 	revised := chart
 	revised.Extremes = append([]tideExtremePoint(nil), chart.Extremes...)
 	revised.Extremes[3].HeightM += 0.05
-	if _, err := tideCalFitNow(keppelWatch(), store, revised); err != nil {
+	if _, err := tideCalFitNow(watchSubject(keppelWatch()), store, revised); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.tideCalExtremes(keppelDrop, chart.Source)

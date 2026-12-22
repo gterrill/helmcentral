@@ -160,7 +160,7 @@ type vesselStatusLowWater struct {
 	LowTideTime string       `json:"low_tide_time,omitempty"`
 	// Method says where depth_at_low comes from: "station" (the station's
 	// prediction applied to the depth now) or "calibrated" (the sounder's own
-	// readings at this anchorage, ADR 0274). It is derived from the calibration
+	// readings at this anchorage or berth, ADR 0274). It is derived from the calibration
 	// being ready. DepthAtLowHalfWidth is the half width of the 95% interval on
 	// a calibrated figure: "2.4 m, plus or minus 0.2". CautiousSource is the
 	// figure the verdict rests on.
@@ -239,7 +239,7 @@ func calibrationWhy(code string, isPoint bool) string {
 	return calibrationNotReadyWhy[code]
 }
 
-const lowWaterStatusNote = "depth_now is the sounder's reading at the boat's own position. depth_at_low is the estimated depth there at the next low tide, less the draft (clearance), compared with the margin the operator set in Settings, Anchor Watch. method says how depth_at_low was worked out: \"station\" is depth_now less the fall the tide station predicts (tide_fall), and has no interval; \"calibrated\" is the depth the sounder's own readings at this anchorage point to, with depth_at_low_half_width the 95% interval, and no tide_fall. Always name the method and give a calibrated figure with its half width. The calibration block has the hours of readings used, the tide here as a percentage of the station's, tide_minutes_later (how many minutes later the tide here runs than the station's, negative if earlier), the shallowest sounded spot, the next high and station_match_note, which you may quote; none of its figures is there until ready is true, and not_ready_why says what is missing. The verdict is too_shallow when the bottom of the interval of the most cautious figure (cautious_source) is under draft plus margin. It is the same check the Anchor Watch page shows. When tide_is_model is true the tide comes from a worldwide tide model that follows the boat, not from a tide station: say \"tide model\", never \"tide station\" or \"station\", and read \"the station\" in the lines above as the tide model."
+const lowWaterStatusNote = "depth_now is the sounder's reading at the boat's own position. depth_at_low is the estimated depth there at the next low tide, less the draft (clearance), compared with the margin the operator set in Settings, Anchor Watch. method says how depth_at_low was worked out: \"station\" is depth_now less the fall the tide station predicts (tide_fall), and has no interval; \"calibrated\" is the depth the sounder's own readings at this anchorage or berth point to, with depth_at_low_half_width the 95% interval, and no tide_fall. Always name the method and give a calibrated figure with its half width. The calibration block has the hours of readings used, the tide here as a percentage of the station's, tide_minutes_later (how many minutes later the tide here runs than the station's, negative if earlier), the shallowest sounded spot, the next high and station_match_note, which you may quote; none of its figures is there until ready is true, and not_ready_why says what is missing. The verdict is too_shallow when the bottom of the interval of the most cautious figure (cautious_source) is under draft plus margin. It is the same check the Anchor Watch page shows. When tide_is_model is true the tide comes from a worldwide tide model that follows the boat, not from a tide station: say \"tide model\", never \"tide station\" or \"station\", and read \"the station\" in the lines above as the tide model."
 
 var lowWaterWhy = map[string]string{
 	lowWaterNoDepth:         "the sounder has no fresh depth reading",
@@ -878,11 +878,11 @@ func lowWaterMethodOf(res lowWaterClearance) string {
 
 // calibratorFor is the calibrator for the watch the caller read, or none when
 // calibration is not wired.
-func (d assistantToolDeps) calibratorFor(watch anchorWatchData, watchSet bool) lowWaterCalibrator {
+func (d assistantToolDeps) calibratorFor(state vesselStateData, watch anchorWatchData, watchSet bool) lowWaterCalibrator {
 	if d.calibrateLowWater == nil {
 		return nil
 	}
-	return d.calibrateLowWater(watch, watchSet)
+	return d.calibrateLowWater(state, watch, watchSet)
 }
 
 // vesselStatusLowWaterFor runs the Anchor Watch's low-water check for the boat's
@@ -896,7 +896,7 @@ func (d assistantToolDeps) vesselStatusLowWaterFor(ctx context.Context, state ve
 		func() (float64, error) {
 			s, err := d.anchorSettings()
 			return s.MinClearanceAtLowM, err
-		}, d.calibratorFor(watch, watchSet), now)
+		}, d.calibratorFor(state, watch, watchSet), now)
 	if err != nil {
 		return nil, "the low-water clearance could not be worked out: " + firstErrorLine(err), nil
 	}

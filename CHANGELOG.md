@@ -13,6 +13,18 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **The tide calibration now works at a berth, and the Depth & Tide tile shows
+  it.** Helmcentral used to learn how the tide runs at your spot only while an
+  anchor watch was set. Now it also learns whenever the boat is anchored or moored
+  with no watch. The tile gets the same **Calibration** line the Anchor Watch page
+  has, such as **83% of range · 8 min earlier · 12 h of readings**, or **in
+  progress** with a ready time while it's still learning. Mate quotes the
+  calibrated low water at a berth too. A stay carries on while the boat stays
+  within 100 m and the last reading is under an hour old, and starts again
+  otherwise. The calibration still needs the low-water clearance in Settings →
+  Anchor Watch before it calls itself ready, at a berth as well as at anchor. The
+  Anchor Watch map tint still follows the watch only. To fit the line, the
+  Depth & Tide tile's smallest height at wider sizes is 20 px taller.
 - **Mate can connect equipment to what the boat reports.** Ask Mate to set up a
   pump, and its card now gives the pump its switch as well as its tank, so one
   tap on **Apply** makes it ready to run from the Tanks tile. Before, Mate made

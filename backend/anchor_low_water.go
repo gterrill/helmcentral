@@ -277,7 +277,15 @@ const lowWaterNotAnchoredWhy = "the boat is not anchored and no anchor watch is 
 func getAnchorLowWater(c echo.Context) error {
 	settingsPath := getEnv("SETTINGS_FILE", "../settings.yaml")
 	watch, active, _ := currentAnchorWatch()
-	return serveAnchorLowWater(c, fetchSignalKVesselState,
+	// The calibrator is asked after the state is read, and judges whether a
+	// docked stay still holds the boat from it.
+	var seen vesselStateData
+	readState := func() (vesselStateData, error) {
+		state, err := fetchSignalKVesselState()
+		seen = state
+		return state, err
+	}
+	return serveAnchorLowWater(c, readState,
 		func() bool { return active },
 		func(state vesselStateData, now time.Time) (tideTodayResponse, error) {
 			resp, _, err := buildTideToday(settingsPath, now, func() tideBoatFix { return tideBoatFixOf(state, nil) })
@@ -286,7 +294,9 @@ func getAnchorLowWater(c echo.Context) error {
 		func() (float64, error) {
 			s, err := anchorSettingsFromSettingsFile(settingsPath)()
 			return s.MinClearanceAtLowM, err
-		}, liveLowWaterCalibrator(watch, active))
+		}, func(tide tideTodayResponse, marginM float64, now time.Time) *calibrationResult {
+			return liveLowWaterCalibrator(seen, watch, active)(tide, marginM, now)
+		})
 }
 
 func serveAnchorLowWater(c echo.Context, vesselState func() (vesselStateData, error), watchSet func() bool, tide func(vesselStateData, time.Time) (tideTodayResponse, error), margin func() (float64, error), calibrate lowWaterCalibrator) error {

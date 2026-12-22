@@ -280,8 +280,8 @@ describe('the width-dependent floors', () => {
   })
 
   test.each([
-    ['depth-tide', 289, 258], ['depth-tide', 290, 333], ['depth-tide', 326, 333], ['depth-tide', 327, 317],
-    ['depth-tide', 385, 317], ['depth-tide', 386, 297], ['depth-tide', 700, 297], ['depth-tide', 202, 258],
+    ['depth-tide', 289, 258], ['depth-tide', 290, 353], ['depth-tide', 326, 353], ['depth-tide', 327, 337],
+    ['depth-tide', 385, 337], ['depth-tide', 386, 317], ['depth-tide', 700, 317], ['depth-tide', 202, 258],
     ['generator', 100, 319], ['generator', 162, 321], ['generator', 242, 321], ['generator', 243, 309],
     ['generator', 252, 305], ['generator', 289, 305], ['generator', 290, 275], ['generator', 386, 275],
     ['generator', 387, 265], ['generator', 700, 265],
@@ -291,20 +291,20 @@ describe('the width-dependent floors', () => {
   })
 
   test('a fraction short of a threshold is drawn in the taller layout', () => {
-    expect(rowsAt('depth-tide', 385.6)).toBe(rowsForHeight(317))
-    expect(rowsAt('depth-tide', 386.2)).toBe(rowsForHeight(297))
+    expect(rowsAt('depth-tide', 385.6)).toBe(rowsForHeight(337))
+    expect(rowsAt('depth-tide', 386.2)).toBe(rowsForHeight(317))
   })
 
   test('a five-column Depth & Tide on a 1280px board lands in the 297px band', () => {
     // The operator's board: 1007px wide, five columns about 403-410px.
     const px = cellWidthPx(1007, 5)
     expect(px).toBeGreaterThan(386)
-    expect(rowsAt('depth-tide', px)).toBe(rowsForHeight(297))
+    expect(rowsAt('depth-tide', px)).toBe(rowsForHeight(317))
     expect(rowsAt('depth-tide', px)).toBeLessThan(WIDGET_CONSTRAINTS['depth-tide']!.minH!)
   })
 
   test('the same tile is lifted on a narrower board', () => {
-    expect(rowsAt('depth-tide', cellWidthPx(751, 5))).toBe(rowsForHeight(333))
+    expect(rowsAt('depth-tide', cellWidthPx(751, 5))).toBe(rowsForHeight(353))
   })
 
   test('with no measured width a tile keeps its narrowest-layout floor', () => {
@@ -317,7 +317,7 @@ describe('the width-dependent floors', () => {
   })
 
   test.each([
-    ['depth-tide', 400, 297], ['depth-tide', 300, 333], ['depth-tide', 330, 317],
+    ['depth-tide', 400, 317], ['depth-tide', 300, 353], ['depth-tide', 330, 337],
     ['generator', 300, 275], ['generator', 400, 265], ['generator', 200, 321],
   ] as const)('on a wall page (8px rows) %s at %ipx holds its %ipx of content', (id, px, content) => {
     const rows = minRowsForPx(id, px, WALL_ROW_MARGIN)!
@@ -332,8 +332,8 @@ describe('the width-dependent floors', () => {
   })
 
   test('a saved tile is lifted to the floor for its own pixel width, and a taller one stays', () => {
-    expect(liftToFloor('depth-tide', 4, 500)).toBe(rowsForHeight(297))
-    expect(liftToFloor('depth-tide', 4, 300)).toBe(rowsForHeight(333))
+    expect(liftToFloor('depth-tide', 4, 500)).toBe(rowsForHeight(317))
+    expect(liftToFloor('depth-tide', 4, 300)).toBe(rowsForHeight(353))
     expect(liftToFloor('generator', 5, 500)).toBe(rowsForHeight(265))
     expect(liftToFloor('generator', 30, 500)).toBe(30)
     expect(liftToFloor('generator', 5)).toBe(WIDGET_CONSTRAINTS.generator!.minH)
@@ -362,7 +362,7 @@ describe('liftResizedItem', () => {
   test('widening lowers minH so the same drag can shorten the tile, and keeps a taller h', () => {
     const item = { i: 'depth-tide', w: 6, h: 12, minH: 8 }
     liftResizedItem(item, null, cellPx)
-    expect(item.minH).toBe(rowsForHeight(297))
+    expect(item.minH).toBe(rowsForHeight(317))
     expect(item.h).toBe(12)
   })
 

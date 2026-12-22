@@ -21,8 +21,8 @@ import (
 // that is down is asked at most once a minute. Nothing calls a plugin (the chart,
 // the station list) while holding the stay's lock: the lock guards memory only.
 
-// tideCalFitEntry is a published fit, or the reason there is none, for one watch
-// at one anchor position. Hours is the one source of the hours of readings the
+// tideCalFitEntry is a published fit, or the reason there is none, for one stay
+// at one origin. Hours is the one source of the hours of readings the
 // fit used.
 type tideCalFitEntry struct {
 	setAtMs  int64
@@ -40,19 +40,20 @@ type tideCalFitEntry struct {
 // tideCalPublished is the latest fit. The worker is its only writer.
 var tideCalPublished atomic.Pointer[tideCalFitEntry]
 
-// tideCalPublishedEntry is the published fit if it is for this watch at its
-// current anchor position, and nil otherwise. It loads the pointer once, so the
+// tideCalPublishedEntry is the published fit if it is for this stay at its
+// current origin, and nil otherwise: a fit from an ended stay is never served for
+// a new one. It loads the pointer once, so the
 // entry it returns is the one it checked.
-func tideCalPublishedEntry(watch anchorWatchData) *tideCalFitEntry {
+func tideCalPublishedEntry(sub tideCalSubject) *tideCalFitEntry {
 	e := tideCalPublished.Load()
-	if e != nil && e.setAtMs == watch.SetAt.UnixMilli() && e.lat == watch.Lat && e.lon == watch.Lon {
+	if e != nil && e.setAtMs == sub.SetAt.UnixMilli() && e.lat == sub.Lat && e.lon == sub.Lon {
 		return e
 	}
 	return nil
 }
 
-// tideCalPublishedFor says whether a fit is published for this watch and anchor.
-func tideCalPublishedFor(watch anchorWatchData) bool { return tideCalPublishedEntry(watch) != nil }
+// tideCalPublishedFor says whether a fit is published for this stay and origin.
+func tideCalPublishedFor(sub tideCalSubject) bool { return tideCalPublishedEntry(sub) != nil }
 
 var tideCalWake = make(chan struct{}, 1)
 
@@ -87,24 +88,27 @@ func startTideCalibrationWorker(ctx context.Context) <-chan struct{} {
 	return done
 }
 
-// tideCalWorkOnce fits the current watch against the current chart, logging a
-// failure once and its recovery once.
+// tideCalWorkOnce fits the current stay, the watch's or else the docked one,
+// against the current chart, logging a failure once and its recovery once.
 func tideCalWorkOnce() {
-	watch, active, _ := currentAnchorWatch()
-	if !active || globalPassageStore == nil {
+	sub, ok := currentTideCalSubject()
+	if !ok || globalPassageStore == nil {
 		return
 	}
 	// Which ground has been crossed needs no tide chart, so it is published first.
-	if err := publishSoundedCells(watch, globalPassageStore); err != nil {
-		if soundedWorkFailing.CompareAndSwap(false, true) {
-			log.Printf("tide calibration: the sounded cells wait: %v", err)
+	// Only the Anchor Watch map shows it, so a docked stay does not publish it.
+	if _, watching, _ := currentAnchorWatch(); watching {
+		if err := publishSoundedCells(sub, globalPassageStore); err != nil {
+			if soundedWorkFailing.CompareAndSwap(false, true) {
+				log.Printf("tide calibration: the sounded cells wait: %v", err)
+			}
+		} else if soundedWorkFailing.CompareAndSwap(true, false) {
+			log.Printf("tide calibration: sounded cells publishing again")
 		}
-	} else if soundedWorkFailing.CompareAndSwap(true, false) {
-		log.Printf("tide calibration: sounded cells publishing again")
 	}
 	chart, err := tideCalChartSource()
 	if err == nil {
-		_, err = tideCalFitNow(watch, globalPassageStore, chart)
+		_, err = tideCalFitNow(sub, globalPassageStore, chart)
 	}
 	if err != nil {
 		if tideCalWorkFailing.CompareAndSwap(false, true) {
@@ -216,7 +220,7 @@ func chartHash(source string, extremes []tideExtremePoint) string {
 // tideCalFitNow brings the stay up to date, files the chart's highs and lows
 // against it, fits the stay on the current source's extremes alone, and
 // publishes the result. It is the worker's job; tests call it directly.
-func tideCalFitNow(watch anchorWatchData, store *passageStore, chart tideCalChart) (*tideCalFitEntry, error) {
+func tideCalFitNow(watch tideCalSubject, store *passageStore, chart tideCalChart) (*tideCalFitEntry, error) {
 	setAtMs := watch.SetAt.UnixMilli()
 	hash := chartHash(chart.Source, chart.Extremes)
 
@@ -321,7 +325,7 @@ var tideCalAfterRead func()
 // tideCalStayLoaded is the stay in memory for this watch, loaded from the store
 // if it is not the one held. The store is read without the lock, which guards
 // memory only, so the recorder's tick is never held up by it.
-func tideCalStayLoaded(watch anchorWatchData, store *passageStore) (*tideCalStay, error) {
+func tideCalStayLoaded(watch tideCalSubject, store *passageStore) (*tideCalStay, error) {
 	setAtMs := watch.SetAt.UnixMilli()
 	for {
 		tideCalStayMu.Lock()
@@ -350,7 +354,7 @@ func tideCalStayLoaded(watch anchorWatchData, store *passageStore) (*tideCalStay
 
 // tideCalRunLoad reads the stay and installs it. A stay installed meanwhile for
 // another watch is left in place; the caller still gets this one to use.
-func tideCalRunLoad(watch anchorWatchData, store *passageStore, load *tideCalLoad, installs int) (*tideCalStay, error) {
+func tideCalRunLoad(watch tideCalSubject, store *passageStore, load *tideCalLoad, installs int) (*tideCalStay, error) {
 	var readings []tideCalReading
 	var err error
 	defer func() {
