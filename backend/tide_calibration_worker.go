@@ -127,6 +127,7 @@ func tideCalWorkOnce() {
 type tideCalStay struct {
 	store      *passageStore
 	setAtMs    int64
+	docked     bool // a docked stay holds only its last window of readings
 	readings   []tideCalReading
 	storedHash string // content of the extremes last stored, with their source
 	// stationFor is the chart content the station lookup was last tried for, and
@@ -192,9 +193,25 @@ func tideCalStayAppend(store *passageStore, setAt time.Time, r tideCalReading) {
 		return
 	}
 	st.readings = append(st.readings, r)
+	if st.docked {
+		st.dropOldReadings()
+	}
 	if st.cells != nil {
 		st.cells[tideCalCellAt(st.cellLat, st.cellLon, r.Lat, r.Lon)] = struct{}{}
 	}
+}
+
+// dropOldReadings lets a docked stay's readings run an hour past the fit window
+// and then copies the window out, so the old backing array can go. The caller holds
+// tideCalStayMu.
+func (st *tideCalStay) dropOldReadings() {
+	n := len(st.readings)
+	if n == 0 || !st.readings[0].At.Before(st.readings[n-1].At.Add(-tideCalDockedFitWindow-tideCalDockedTrimSlack)) {
+		return
+	}
+	cutoff := st.readings[n-1].At.Add(-tideCalDockedFitWindow)
+	i := sort.Search(n, func(i int) bool { return !st.readings[i].At.Before(cutoff) })
+	st.readings = append([]tideCalReading(nil), st.readings[i:]...)
 }
 
 // chartHash is the content of a chart's extremes and its source. A revised
@@ -254,7 +271,7 @@ func tideCalFitNow(watch tideCalSubject, store *passageStore, chart tideCalChart
 			st.stationFor, st.station = hash, found
 		}
 	}
-	readings, station := st.readings, st.station
+	readings, station := watch.windowed(st.readings), st.station
 	extremes, warm := st.extremes, st.warm
 	haveExtremes := st.extremesFor == hash && !needStore
 	tideCalStayMu.Unlock()
@@ -284,6 +301,9 @@ func tideCalFitNow(watch tideCalSubject, store *passageStore, chart tideCalChart
 	var ferr *tideCalError
 	var nextWarm *tideCalWarm
 	e.fit, ferr, nextWarm = fitTideCalibrationWarm(readings, watch.Lat, watch.Lon, newTideCurve(extremes), hash, warm)
+	if e.fit != nil && watch.Docked {
+		e.fit.MaxSpan = tideCalDockedFitWindow
+	}
 	e.err = ferr
 	tideCalStayMu.Lock()
 	if tideCalStayCur == st {
@@ -368,7 +388,11 @@ func tideCalRunLoad(watch tideCalSubject, store *passageStore, load *tideCalLoad
 		tideCalStayMu.Unlock()
 		close(load.done)
 	}()
-	readings, err = store.tideCalReadings(watch.SetAt)
+	if watch.Docked {
+		readings, err = store.tideCalReadingsWithin(watch.SetAt, tideCalDockedFitWindow)
+	} else {
+		readings, err = store.tideCalReadings(watch.SetAt)
+	}
 	if tideCalAfterRead != nil {
 		tideCalAfterRead()
 	}
@@ -384,7 +408,7 @@ func tideCalRunLoad(watch tideCalSubject, store *passageStore, load *tideCalLoad
 			readings = append(readings, r)
 		}
 	}
-	st := &tideCalStay{store: store, setAtMs: load.setAtMs, readings: readings}
+	st := &tideCalStay{store: store, setAtMs: load.setAtMs, docked: watch.Docked, readings: readings}
 	if tideCalInstalls == installs {
 		tideCalStayCur = st
 		tideCalInstalls++

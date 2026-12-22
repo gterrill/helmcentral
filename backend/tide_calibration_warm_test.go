@@ -198,4 +198,14 @@ func BenchmarkRefitAWeekAtAnchor(b *testing.B) {
 			_ = w // each run starts from the same previous fit, as one minute on
 		}
 	})
+	// A full window at a berth: the oldest minute goes as the newest arrives.
+	b.Run("warm_slid", func(b *testing.B) {
+		_, _, warm := fitTideCalibrationWarm(rs[:len(rs)-1], keppelAnchorLat, keppelAnchorLon, curve, "chart", nil)
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			if _, err, _ := fitTideCalibrationWarm(rs[1:], keppelAnchorLat, keppelAnchorLon, curve, "chart", warm); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

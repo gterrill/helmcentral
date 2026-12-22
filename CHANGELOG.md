@@ -22,8 +22,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   calibrated low water at a berth too. A stay carries on while the boat stays
   within 100 m and the last reading is under an hour old, and starts again
   otherwise. The calibration still needs the low-water clearance in Settings →
-  Anchor Watch before it calls itself ready, at a berth as well as at anchor. The
-  Anchor Watch map tint still follows the watch only. To fit the line, the
+  Anchor Watch before it calls itself ready, at a berth as well as at anchor. At a
+  berth it learns from the last week. The Anchor Watch map tint still follows the
+  watch only. To fit the line, the
   Depth & Tide tile's smallest height at wider sizes is 20 px taller.
 - **Mate can connect equipment to what the boat reports.** Ask Mate to set up a
   pump, and its card now gives the pump its switch as well as its tank, so one

@@ -216,6 +216,9 @@ type tideCalFit struct {
 	FirstAt  time.Time
 	LastAt   time.Time
 	Curve    tideCurve
+	// MaxSpan is the most the readings can ever span, zero for no limit. A docked
+	// stay is fitted over its last week, so it never gains more than that.
+	MaxSpan time.Duration
 }
 
 // Hours is how long the readings the fit used span: the hours of readings the
@@ -422,12 +425,55 @@ func fitTideCalibration(readings []tideCalReading, anchorLat, anchorLon float64,
 // forty. The fit it starts is the same optimum a cold fit reaches: the weights
 // only choose where the iteration begins.
 type tideCalWarm struct {
-	key             string // the chart (and so the curve) the weights were found on
-	lat, lon        float64
-	firstAt, lastAt time.Time
-	n               int
-	weights         map[int][]float64 // by offset, minutes
-	heights         map[int][]float64 // the curve's height at each row, by offset
+	key      string // the chart (and so the curve) the weights were found on
+	lat, lon float64
+	ats      []time.Time       // the time of each row the weights and heights follow
+	weights  map[int][]float64 // by offset, minutes
+	heights  map[int][]float64 // the curve's height at each row, by offset
+}
+
+// alignedTo is this warm start for a fit whose rows are some of the old ones: the
+// old rows from some point on, with rows added after them. A docked stay's window
+// slides, so its first rows go as its last arrive. The weights and heights are cut
+// to the rows still there, so they follow the same minutes. It is nil if the rows
+// are not that, and the fit is then cold.
+func (w *tideCalWarm) alignedTo(rows []tideCalRow) *tideCalWarm {
+	if w == nil || len(rows) == 0 || len(w.ats) == 0 {
+		return nil
+	}
+	n := len(w.ats)
+	k := sort.Search(n, func(i int) bool { return !w.ats[i].Before(rows[0].at) })
+	if k == n || !w.ats[k].Equal(rows[0].at) {
+		return nil
+	}
+	kept := n - k
+	if kept > len(rows) {
+		return nil
+	}
+	// Every kept row must be the same minute, not only the first and last: a
+	// minute missing in the middle and one added would shift every weight after it.
+	for i := 0; i < kept; i++ {
+		if !rows[i].at.Equal(w.ats[k+i]) {
+			return nil
+		}
+	}
+	if k == 0 {
+		return w
+	}
+	out := &tideCalWarm{key: w.key, lat: w.lat, lon: w.lon, ats: w.ats[k:], weights: map[int][]float64{}, heights: map[int][]float64{}}
+	for off, ws := range w.weights {
+		if len(ws) != n {
+			return nil
+		}
+		out.weights[off] = ws[k:]
+	}
+	for off, hs := range w.heights {
+		if len(hs) != n {
+			return nil
+		}
+		out.heights[off] = hs[k:]
+	}
+	return out
 }
 
 // startHeights are the heights the previous fit read off the curve at this
@@ -459,7 +505,8 @@ func (w *tideCalWarm) startWeights(offsetMin, rows int) []float64 {
 
 // fitTideCalibrationWarm is fitTideCalibration started from the previous fit's
 // weights when those belong to these readings: same key (the chart), same
-// anchor, and the same readings with minutes added at the end. Otherwise it fits
+// anchor, and the same readings with minutes added at the end, and the oldest
+// minutes dropped from the start when a window slides. Otherwise it fits
 // cold. It returns what the next fit can start from.
 func fitTideCalibrationWarm(readings []tideCalReading, anchorLat, anchorLon float64, curve tideCurve, key string, warm *tideCalWarm) (*tideCalFit, *tideCalError, *tideCalWarm) {
 	if len(readings) == 0 {
@@ -510,11 +557,15 @@ func fitTideCalibrationWarm(readings []tideCalReading, anchorLat, anchorLon floa
 
 	// The previous fit's weights stand only for the same chart, the same anchor
 	// and the same readings with minutes added at the end.
-	if warm != nil && !(warm.key == key && warm.lat == anchorLat && warm.lon == anchorLon &&
-		warm.n > 0 && warm.n <= len(rows) && rows[0].at.Equal(warm.firstAt) && rows[warm.n-1].at.Equal(warm.lastAt)) {
+	if warm != nil && !(warm.key == key && warm.lat == anchorLat && warm.lon == anchorLon) {
 		warm = nil
 	}
-	next := &tideCalWarm{key: key, lat: anchorLat, lon: anchorLon, firstAt: rows[0].at, lastAt: rows[len(rows)-1].at, n: len(rows), weights: map[int][]float64{}, heights: map[int][]float64{}}
+	warm = warm.alignedTo(rows)
+	ats := make([]time.Time, len(rows))
+	for i, r := range rows {
+		ats[i] = r.at
+	}
+	next := &tideCalWarm{key: key, lat: anchorLat, lon: anchorLon, ats: ats, weights: map[int][]float64{}, heights: map[int][]float64{}}
 
 	sc := newTideCalScratch(len(rows), len(cells))
 	base, ok := solveAt(rows, len(cells), curve, 0, floor, sc, warm.startWeights(0, len(rows)), warm.startHeights(0))
@@ -815,6 +866,11 @@ func (f *tideCalFit) projectReady(halfWidthM, staticM, marginM float64, now time
 	more := hours*ratio*ratio - hours
 	// Checked before any conversion to a duration, which overflows past ~2.5e6 h.
 	if !finite(more) || more > tideCalReadyMaxAhead.Hours()+hours+now.Sub(f.LastAt).Hours() {
+		return time.Time{}
+	}
+	// A fit whose readings can never span more than MaxSpan never gains the
+	// readings a longer projection counts on.
+	if f.MaxSpan > 0 && hours+more > f.MaxSpan.Hours() {
 		return time.Time{}
 	}
 	at := f.LastAt.Add(time.Duration(more * float64(time.Hour)))

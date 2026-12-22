@@ -1402,6 +1402,30 @@ func TestReadyProjectionScalesTheShrinkingPartAgainstWhatRoomIsLeft(t *testing.T
 	}
 }
 
+// A docked fit reads only its last week, so it never gains more than a week of
+// readings: a projection that needs more promises a time that never comes.
+func TestReadyProjectionAtABerthNeverPromisesMoreThanTheWindowHolds(t *testing.T) {
+	first := time.Date(2026, 11, 8, 3, 0, 0, 0, time.UTC)
+	week := tideCalDockedFitWindow.Hours()
+
+	full := &tideCalFit{FirstAt: first, LastAt: first.Add(tideCalDockedFitWindow), MaxSpan: tideCalDockedFitWindow}
+	if at := full.projectReady(halfWidthFor(week, 20), 0, 0.4, full.LastAt); !at.IsZero() {
+		t.Errorf("a full window projected %v", at)
+	}
+	nearly := &tideCalFit{FirstAt: first, LastAt: first.Add(tideCalDockedFitWindow - 10*time.Hour), MaxSpan: tideCalDockedFitWindow}
+	if at := nearly.projectReady(halfWidthFor(week-10, 20), 0, 0.4, nearly.LastAt); !at.IsZero() {
+		t.Errorf("a projection past the window projected %v", at)
+	}
+	if at := nearly.projectReady(halfWidthFor(week-10, 5), 0, 0.4, nearly.LastAt); at.IsZero() {
+		t.Error("a projection inside the window gave no time")
+	}
+	// A watch's fit has no window: the same fit still projects.
+	watch := &tideCalFit{FirstAt: first, LastAt: first.Add(tideCalDockedFitWindow)}
+	if at := watch.projectReady(halfWidthFor(week, 20), 0, 0.4, watch.LastAt); at.IsZero() {
+		t.Error("a watch's fit gave no time")
+	}
+}
+
 // halfWidthFor is the half width that puts the projection `more` hours past the
 // fit's last reading, for a fit of `hours` hours, a margin of 0.4 and no floor.
 func halfWidthFor(hours, more float64) float64 {

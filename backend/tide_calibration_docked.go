@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,19 @@ const (
 	// of the swing and still be at the same berth.
 	tideCalDockedResumeAge = time.Hour
 	tideCalDockedResumeM   = 100.0
+
+	// A docked stay is fitted over the last tideCalDockedFitWindow of its readings,
+	// counted back from its latest stored minute (not from the clock, so the window
+	// holds still between fits). A berth stay never ends, and the refit on every
+	// stored minute grows with the readings it fits, so a stay of weeks would fit
+	// more slowly each day for no gain: a week of tide is plenty to learn from, and
+	// the berth's seabed and the way the water runs there can change. A watch's
+	// stay is fitted whole, since it ends when the anchor is raised.
+	tideCalDockedFitWindow = 7 * 24 * time.Hour
+
+	// The stay in memory lets its readings run this far past the window before it
+	// drops the oldest, so it copies them once an hour and not once a minute.
+	tideCalDockedTrimSlack = time.Hour
 
 	// A load of the latest stay that failed is tried again after this long.
 	tideCalDockedRetry = time.Minute
@@ -60,6 +74,20 @@ var tideCalDockedStream = time.Unix(0, 1).UTC()
 type tideCalSubject struct {
 	SetAt    time.Time
 	Lat, Lon float64
+	// Docked is set for a docked stay, which is fitted over its last week only.
+	Docked bool
+}
+
+// windowed is the readings the fit uses: all of them for a watch's stay, and for
+// a docked stay those within tideCalDockedFitWindow of the latest. The readings
+// are in time order.
+func (s tideCalSubject) windowed(readings []tideCalReading) []tideCalReading {
+	if !s.Docked || len(readings) == 0 {
+		return readings
+	}
+	cutoff := readings[len(readings)-1].At.Add(-tideCalDockedFitWindow)
+	i := sort.Search(len(readings), func(i int) bool { return !readings[i].At.Before(cutoff) })
+	return readings[i:]
 }
 
 func watchSubject(w anchorWatchData) tideCalSubject {
@@ -149,7 +177,7 @@ func (h *tideCalDockedHeld) subjectAt(store *passageStore, now time.Time, lat, l
 	if h.store != store || h.stay == nil || !h.stay.resumes(now, lat, lon) {
 		return tideCalSubject{}, false
 	}
-	return tideCalSubject{SetAt: h.stay.key, Lat: h.stay.lat, Lon: h.stay.lon}, true
+	return tideCalSubject{SetAt: h.stay.key, Lat: h.stay.lat, Lon: h.stay.lon, Docked: true}, true
 }
 
 // subject is the held stay, if any, for the store the caller records into.
@@ -159,7 +187,7 @@ func (h *tideCalDockedHeld) subject(store *passageStore) (tideCalSubject, bool) 
 	if h.store != store || h.stay == nil {
 		return tideCalSubject{}, false
 	}
-	return tideCalSubject{SetAt: h.stay.key, Lat: h.stay.lat, Lon: h.stay.lon}, true
+	return tideCalSubject{SetAt: h.stay.key, Lat: h.stay.lat, Lon: h.stay.lon, Docked: true}, true
 }
 
 // record writes a finished minute to the held stay, or starts a new stay with it
@@ -236,4 +264,31 @@ func (s *passageStore) latestTideCalDockedStay() (*tideCalDockedStay, error) {
 	}
 	st.key, st.lastAt = time.UnixMilli(keyMs).UTC(), time.UnixMilli(lastMs).UTC()
 	return &st, nil
+}
+
+// tideCalReadingsWithin are the stored minutes of one stay within window of its
+// latest, oldest first. The bound is in the query, so a stay of months is not read
+// whole.
+func (s *passageStore) tideCalReadingsWithin(setAt time.Time, window time.Duration) ([]tideCalReading, error) {
+	rows, err := s.db.Query(`SELECT t_ms, lat, lon, depth_m FROM tide_calibration_readings
+		WHERE set_at_ms = ? AND t_ms >= (SELECT MAX(t_ms) FROM tide_calibration_readings WHERE set_at_ms = ?) - ?
+		ORDER BY t_ms`, setAt.UnixMilli(), setAt.UnixMilli(), window.Milliseconds())
+	if err != nil {
+		return nil, fmt.Errorf("read tide calibration readings: %w", err)
+	}
+	defer rows.Close()
+	var out []tideCalReading
+	for rows.Next() {
+		var ms int64
+		var r tideCalReading
+		if err := rows.Scan(&ms, &r.Lat, &r.Lon, &r.DepthM); err != nil {
+			return nil, fmt.Errorf("read tide calibration readings: %w", err)
+		}
+		r.At = time.UnixMilli(ms).UTC()
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read tide calibration readings: %w", err)
+	}
+	return out, nil
 }

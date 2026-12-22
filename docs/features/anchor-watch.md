@@ -535,6 +535,13 @@ Helmcentral keeps one stay for as long as the boat stays put:
 - **Anchor watch set:** The watch has its own stay. Raise the watch and the
   berth stay carries on if you're still inside the hour and the 100 m.
 
+At a berth Helmcentral learns from the last 7 days only. A boat can lie in the
+same berth for months, and a week of tides is plenty to learn from, and keeps the
+figures up to date if the seabed or the water changes. The shallowest spot it
+warns about is from that week too, so on a swing mooring a patch you only lay
+over more than a week ago no longer counts. Under an anchor watch it learns from
+the whole stay.
+
 The calibration still waits for the clearance you set in Settings → Anchor Watch.
 If it's zero, the **Calibration** line asks you to set one, at a berth as well as at
 anchor. The tinted ground on the Anchor Watch map follows the watch only, so it

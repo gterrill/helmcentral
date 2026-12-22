@@ -431,6 +431,37 @@ another berth, starts a new one, and the old stay's rows stay untouched. A watch
 raised at a berth resumes the docked stay under the same test, measured from the
 stay's last minute before the watch.
 
+### The week at a berth
+
+A watch's stay ends when the anchor is raised. A docked stay never does, and
+the worker refits it on every stored minute, so a stay of weeks would fit more
+slowly each day for readings that no longer teach it anything new. A docked stay
+is therefore fitted over the last 7 days only, counted back from its latest
+stored minute and not from the clock, so the window holds still between fits. A
+watch's stay is fitted whole, as before.
+
+- **Memory:** the stay in memory drops readings older than the window, once an
+  hour, so it holds a week and an hour at most. A restart reads only the window,
+  with the bound in the query.
+- **Storage:** the rows stay in SQLite, as a watch's do. Nothing deletes them.
+- **Hours of readings:** they count the window's span, 168 h at most, and the
+  ready time is projected from that span. A projection that needs the readings
+  to span more than the window gives no time, because a full window never gains
+  readings: each new minute pushes the oldest out.
+- **Sounded ground:** the seabed cells, and so the shallowest sounded spot that
+  sets a cautious verdict, come from the window's readings too. A patch the boat
+  lay over only more than a week ago no longer counts. On a swing mooring that
+  lies over rare ground in a rare wind, the shallowest spot can grow deeper as
+  that week passes.
+- **Warm start:** the fit keeps the time of each row its weights follow. When the
+  window slides, the first rows go and the weights are cut to the rows still
+  there, so the next fit starts from the same minutes it ended on. Rows that do not
+  line up with the old ones fit cold. A slid window refit takes about as long as an
+  ordinary warm refit (14 ms against 38 ms cold, on a week of minutes).
+- **Extremes:** the stay keeps every extreme it stored. Those from before the window
+  are never read by a fit's rows, so they do no harm, and the chart's earlier
+  extremes still cover the window's start.
+
 ### What reads it
 
 The worker fits the watch's stay when a watch is set, else the held docked stay.
@@ -470,7 +501,8 @@ not a calibration is showing, so the tile never overflows when one arrives.
   no more than once a minute.
 - **Sounder or GPS silent for over an hour at the berth:** the next stored minute
   starts a new stay.
-- **A mooring that swings more than 100 m:** each wide swing fails the resume
-  test and starts a new stay. The limit separates one berth from the next. Widen
-  it if a mooring turns out to swing further.
-- **A berth for weeks:** the stay grows without pruning, as watches do.
+- **A boat that moves more than 100 m in a minute without going under way:** the
+  resume test is measured from the last stored minute, so a swing does not fail
+  it; only a jump that large, or a fix that wanders that far, starts a new stay.
+- **A berth for weeks:** the rows grow without pruning, as a watch's do. The
+  fit and the stay in memory stay bounded by the week's window.
