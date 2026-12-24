@@ -493,7 +493,8 @@ func TestSecurity_ARefusedLoginIsItsOwnAlarmAndStaysRefused(t *testing.T) {
 	r := newSecurityRig(t)
 	r.away()
 	r.up = false
-	r.c.loginRefused()
+	cfg, _ := r.c.recorder()
+	r.c.loginRefused(cfg)
 	if got := kinds(r.step(time.Second)); got != "raised Camera Login Refused" {
 		t.Fatalf("got %q", got)
 	}
@@ -507,6 +508,30 @@ func TestSecurity_ARefusedLoginIsItsOwnAlarmAndStaysRefused(t *testing.T) {
 	}
 	if cfg, ok := r.c.recorder(); !ok || cfg.Password != "new" {
 		t.Fatal("saving the login did not allow it to be tried")
+	}
+}
+
+func TestSecurity_ARefusalOfAnOldLoginDoesNotRefuseANewlySavedOne(t *testing.T) {
+	r := newSecurityRig(t)
+	oldCfg, ok := r.c.recorder()
+	if !ok {
+		t.Fatal("no login to start from")
+	}
+	r.mode(securityOff, testSecurityPIN)
+	if err := r.c.saveSettings(securitySettingsInput{Address: "192.0.2.5", Username: "cam", Password: "new", Cameras: r.c.settings.Cameras}, testSecurityPIN); err != nil {
+		t.Fatal(err)
+	}
+	r.c.loginRefused(oldCfg)
+	if r.c.settings.LoginRefused {
+		t.Fatal("the new login was marked refused without being tried")
+	}
+	current, ok := r.c.recorder()
+	if !ok || current.Password != "new" {
+		t.Fatal("the new login is no longer offered")
+	}
+	r.c.loginRefused(current)
+	if !r.c.settings.LoginRefused {
+		t.Fatal("a refusal of the current login did not stick")
 	}
 }
 
