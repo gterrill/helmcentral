@@ -113,15 +113,38 @@ func securityAlarmAction(c echo.Context, ruleID, action string) error {
 // boat's computer. The alarm stays in the mode it is in, and a new PIN is set
 // in Settings.
 func runResetSecurityPINCommand() int {
-	store, err := newSecretsStore(secretsDBPath(), secretsKeyPath())
+	dbPath, keyPath := secretsDBPath(), secretsKeyPath()
+	err := requireExistingSecretsStore(dbPath, keyPath)
 	if err == nil {
-		globalSecretsStore = store
-		err = newSecurityController().pin.reset()
+		var store *secretsStore
+		store, err = newSecretsStore(dbPath, keyPath)
+		if err == nil {
+			globalSecretsStore = store
+			err = newSecurityController().pin.reset()
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "reset-security-pin: %v\n", err)
 		return 1
 	}
-	fmt.Println("reset-security-pin: the security PIN is cleared. Set a new one in Settings > Security alarm now: until you do, anyone on the boat's network can.")
+	fmt.Printf("reset-security-pin: the security PIN is cleared in %s. Set a new one in Settings > Security alarm now: until you do, anyone on the boat's network can.\n", dbPath)
 	return 0
+}
+
+// requireExistingSecretsStore refuses when the secrets database or its master
+// key is missing. Opening a store creates both, so a command run without the
+// service's environment would reset a new empty store and leave the real PIN
+// alone.
+func requireExistingSecretsStore(dbPath, keyPath string) error {
+	const hint = "run it with the service's environment, for example sudo -u helmcentral HELMCENTRAL_STATE_DIR=/var/lib/helmcentral /usr/local/bin/helmcentral reset-security-pin"
+	if _, err := os.Stat(dbPath); err != nil {
+		return fmt.Errorf("no secrets database at %s (%v): %s", dbPath, err, hint)
+	}
+	if _, set := os.LookupEnv("HELMCENTRAL_MASTER_KEY"); set {
+		return nil
+	}
+	if _, err := os.Stat(keyPath); err != nil {
+		return fmt.Errorf("no master key at %s (%v) and HELMCENTRAL_MASTER_KEY is not set: %s", keyPath, err, hint)
+	}
+	return nil
 }
