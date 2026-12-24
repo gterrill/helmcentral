@@ -50,11 +50,24 @@ and let it run in the background. The alert is sent at the highest priority.
 ## If you forget the PIN
 
 You can't reset it from a web page, so that nobody else can either. On the
-computer Helmcentral runs on, run this with your container's name:
+computer Helmcentral runs on, run the command that matches how you installed it.
+
+If you run Helmcentral in Docker, use your container's name:
 
 ```bash
 docker exec helmcentral ./helmcentral reset-security-pin
 ```
+
+If you installed it with the install script, it runs as a service, so the
+command needs the service's user and data folder:
+
+```bash
+sudo -u helmcentral HELMCENTRAL_STATE_DIR=/var/lib/helmcentral /usr/local/bin/helmcentral reset-security-pin
+```
+
+The command prints the database it cleared. If it says it can't find the
+database or the key, it was looking in the wrong place, and your PIN is still
+set. Run it again with the service's environment, as above.
 
 Then set a new PIN straight away in **Settings → Security alarm**. The alarm
 stays in the mode it was in.
