@@ -394,7 +394,7 @@ func assistantProductionToolDeps(settingsPath string) assistantToolDeps {
 			return fetchSignalKPositionHistory(settingsPath, mmsi, from, to, resolutionSeconds)
 		},
 		signalKDiagnostics:         signalKDiagnosticsFromGlobalSnapshot,
-		activeAlarms:               activeAlarms,
+		activeAlarms:               func() []alarmStatus { return withoutSecurityAlarms(activeAlarms()) },
 		alarmLog:                   func() *alarmLogStore { return globalAlarmLogStore },
 		influxLastRecorded:         queryInfluxLastRecorded,
 		influxPathHistoryStat:      queryInfluxPathStatRange,

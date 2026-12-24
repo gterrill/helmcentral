@@ -4,7 +4,7 @@ import { AnchorSaveDepth } from '@/components/anchor-save-depth'
 import { FORECAST_REFRESH_SECONDS, TRAIL_POLL_MS } from '@/config/app-config'
 import { useAlarmRules } from '@/hooks/use-alarm-rules'
 import { useAssistantStatus } from '@/hooks/use-assistant-status'
-import { acknowledgeAlarm, silenceAlarm, useAisCollisionAlarms, useKnownAlarmList } from '@/hooks/use-alarms'
+import { acknowledgeAlarm, silenceAlarm, useAisCollisionAlarms, useKnownAlarmList, useSecurityStatus } from '@/hooks/use-alarms'
 import { setAnchorHere, useAnchorWatch } from '@/hooks/use-anchor-watch'
 import { useAnchorTrail } from '@/hooks/use-anchor-trail'
 import { useForecastWarnings } from '@/hooks/use-forecast-warnings'
@@ -53,9 +53,10 @@ const selectCollisionTuningUrl = (settings: { signalk?: { address?: string; port
  * address, or settings that could not be read, there is no link.
  */
 export const LiveAlarmsDrawer = memo(function LiveAlarmsDrawer(props: Omit<AlarmsDrawerProps,
-  'alarms' | 'onAcknowledge' | 'onSilence' | 'rules' | 'loading' | 'error' | 'createRule' | 'updateRule' | 'deleteRule'
+  'alarms' | 'security' | 'onAcknowledge' | 'onSilence' | 'rules' | 'loading' | 'error' | 'createRule' | 'updateRule' | 'deleteRule'
   | 'collisionTuningUrl' | 'forecastWarnings' | 'mateOn'>) {
   const alarms = useKnownAlarmList()
+  const security = useSecurityStatus()
   // The "Mate reviews it" switch shows while Mate is on (ADR 0120).
   const mateOn = useAssistantStatus().status?.enabled === true
   const { rules, loading, error, createRule, updateRule, deleteRule } = useAlarmRules()
@@ -65,6 +66,7 @@ export const LiveAlarmsDrawer = memo(function LiveAlarmsDrawer(props: Omit<Alarm
     <AlarmsDrawer
       {...props}
       alarms={alarms}
+      security={security}
       onAcknowledge={acknowledgeAlarm}
       onSilence={silenceAlarm}
       rules={rules}

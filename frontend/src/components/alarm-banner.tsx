@@ -2,7 +2,7 @@ import { Info, OctagonAlert, TriangleAlert } from 'lucide-react'
 import { memo, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { ALARM_STATES, type ActiveAlarm, type AlarmState } from '@/hooks/use-alarms'
+import { ALARM_STATES, isSecurityAlarm, type ActiveAlarm, type AlarmState } from '@/hooks/use-alarms'
 import { forecastWarningDetailsUrl, type ForecastWarnings } from '@/hooks/use-forecast-warnings'
 import { alarmConditionSentence } from '@/lib/alarm-display'
 import { severityBorderClass, severityFieldClass } from '@/lib/severity'
@@ -118,7 +118,15 @@ export const AlarmBanner = memo(function AlarmBanner({ alarms, onOpen, onAcknowl
   // muted "all acknowledged, still live" variant every shown alarm already
   // has phase 'acknowledged', so this is always empty there and no button
   // renders — the same test the drawer's own per-card button uses.
-  const acknowledgeable = shown.filter((alarm) => alarm.can_acknowledge && alarm.phase !== 'acknowledged')
+  const offered = shown.filter((alarm) => alarm.can_acknowledge && alarm.phase !== 'acknowledged')
+  // A security alarm takes the PIN, so it is never swept up with the rest. With
+  // nothing else to acknowledge the button does one; several are done one by
+  // one on the Alarms page (ADR 0321).
+  const ordinary = offered.filter((alarm) => !isSecurityAlarm(alarm.rule_id))
+  const acknowledgeable = ordinary.length > 0 ? ordinary : offered.length === 1 ? offered : []
+  const ackLabel = ordinary.length > 0 && ordinary.length < offered.length
+    ? 'Acknowledge others'
+    : acknowledgeable.length === 1 ? 'Acknowledge' : 'Acknowledge all'
 
   const acknowledge = async () => {
     setAckError(null)
@@ -231,7 +239,7 @@ export const AlarmBanner = memo(function AlarmBanner({ alarms, onOpen, onAcknowl
       <div className="flex shrink-0 items-center gap-2">
         {acknowledgeable.length > 0 && (
           <Button size="sm" variant="outline" className="shrink-0 text-foreground" onClick={() => void acknowledge()} disabled={acking}>
-            {acknowledgeable.length === 1 ? 'Acknowledge' : 'Acknowledge all'}
+            {ackLabel}
           </Button>
         )}
         <Button size="sm" variant="outline" className="shrink-0 text-foreground" onClick={onOpen}>

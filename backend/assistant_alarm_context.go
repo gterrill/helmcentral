@@ -173,7 +173,8 @@ func (d assistantToolDeps) findAlarmContextSubject(id string) (alarmContextSubje
 	if err != nil {
 		return alarmContextSubject{}, fmt.Errorf("get_alarm_context: %w", err)
 	}
-	if !ok {
+	// Security alarms are kept from Mate (ADR 0321), so one is no alarm Mate knows.
+	if !ok || isSecurityRule(entry.RuleID) {
 		return alarmContextSubject{}, fmt.Errorf("get_alarm_context: no alarm, live or logged, has the id %q (get_active_alarms lists the live ones)", id)
 	}
 	sub := alarmContextSubject{

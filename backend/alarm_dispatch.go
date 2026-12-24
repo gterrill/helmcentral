@@ -70,6 +70,9 @@ type alarmDispatcher struct {
 	chartSources watchChartSources
 	boatLocation func() (*time.Location, error)
 
+	// pictures counts the security pictures being sent.
+	pictures sync.WaitGroup
+
 	// queueMu guards queue below. Separate from any lock store or transports
 	// use, since enqueue must never wait on whatever run/dispatch happen to be
 	// doing right now -- that would defeat the point of queueing at all.
@@ -206,6 +209,9 @@ func (d *alarmDispatcher) dispatch(event alarmEvent, vessel string, chartBy time
 	}
 
 	if len(selected) == 0 {
+		if isSecurityRule(event.Rule.ID) {
+			log.Printf("alarm notify: %q went to no phone: ntfy is switched off", event.Rule.Label)
+		}
 		return
 	}
 
@@ -245,7 +251,34 @@ func (d *alarmDispatcher) dispatch(event alarmEvent, vessel string, chartBy time
 	if msg.Charts = waitChart(); len(msg.Charts) > 0 {
 		msg.Charts, msg.pngs = renderChartsForSend(msg.Charts, "alarm notification", nil)
 	}
-	d.sendAll(charted, msg, "alarm notify", supersede, nil)
+	var delivered func(notificationTransport)
+	if event.picture != nil {
+		delivered = func(transport notificationTransport) { d.sendPictureAfter(transport, msg, event.picture) }
+	}
+	d.sendAll(charted, msg, "alarm notify", supersede, delivered)
+}
+
+// sendPictureAfter sends what a camera saw once its alarm's text has gone. It
+// never holds up the queue, and a picture that fails is not tried again: the
+// recorder has the footage (ADR 0321).
+func (d *alarmDispatcher) sendPictureAfter(transport notificationTransport, msg notificationMessage, picture <-chan []byte) {
+	ntfy, ok := transport.(ntfyTransport)
+	if !ok {
+		return
+	}
+	d.pictures.Add(1)
+	go func() {
+		defer d.pictures.Done()
+		data, ok := <-picture
+		if !ok {
+			return // why was logged where it was fetched
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), notifyPictureTimeout)
+		defer cancel()
+		if err := ntfy.sendPicture(ctx, msg, data); err != nil {
+			log.Printf("alarm notify: the picture for %q was not sent: %v", msg.Label, err)
+		}
+	}()
 }
 
 // withoutSignalK drops the SignalK transport from a selection.
@@ -318,27 +351,31 @@ func (d *alarmDispatcher) drain(ctx context.Context) {
 		log.Printf("alarm notify: discarded %d alarm log row(s) older than %s", dropped, alarmLogRetention)
 	}
 
-	due, err := d.store.DueNotifications(now, 20)
+	// Building the channels reads and decrypts their secrets, so not every pass.
+	if any, err := d.store.HasDueNotifications(now); err != nil {
+		log.Printf("alarm notify: could not read queue: %v", err)
+		return
+	} else if !any {
+		return
+	}
+
+	// Only the channels that are on are asked for: a delivery for one switched
+	// off stays queued, so switching it back on delivers it.
+	byID := map[string]notificationTransport{}
+	var ids []string
+	for _, transport := range d.transports() {
+		byID[transport.ID()] = transport
+		ids = append(ids, transport.ID())
+	}
+
+	due, err := d.store.DueNotifications(now, 20, ids...)
 	if err != nil {
 		log.Printf("alarm notify: could not read queue: %v", err)
 		return
 	}
-	if len(due) == 0 {
-		return
-	}
-
-	byID := map[string]notificationTransport{}
-	for _, transport := range d.transports() {
-		byID[transport.ID()] = transport
-	}
 
 	for _, item := range due {
-		transport, ok := byID[item.Transport]
-		if !ok {
-			// The transport was disabled while deliveries were pending. Keep
-			// them queued rather than dropping: re-enabling should deliver.
-			continue
-		}
+		transport := byID[item.Transport]
 
 		var msg notificationMessage
 		if err := json.Unmarshal(item.Payload, &msg); err != nil {
@@ -361,10 +398,10 @@ func (d *alarmDispatcher) drain(ctx context.Context) {
 		d.attachWatchNote(&msg)
 		if err := transport.Send(ctx, msg); err != nil {
 			attempts := item.Attempts + 1
-			next := now.Add(notifyBackoffFor(attempts))
+			backoff := notifyBackoffForRule(msg.RuleID, attempts)
 			log.Printf("alarm notify: %s retry %d failed for %q, next attempt in %s: %v",
-				item.Transport, attempts, msg.Label, notifyBackoffFor(attempts), err)
-			d.store.RescheduleQueued(item.ID, attempts, next, err.Error())
+				item.Transport, attempts, msg.Label, backoff, err)
+			d.store.RescheduleQueued(item.ID, attempts, now.Add(backoff), err.Error())
 			continue
 		}
 
@@ -384,6 +421,16 @@ func notifyBackoffFor(attempts int) time.Duration {
 	backoff := time.Duration(float64(notifyMinBackoff) * math.Pow(2, float64(attempts-1)))
 	if backoff > notifyMaxBackoff || backoff <= 0 {
 		return notifyMaxBackoff
+	}
+	return backoff
+}
+
+// notifyBackoffForRule is notifyBackoffFor, except that a security alert waits
+// no longer than securityMaxBackoff: half an hour late it is no use (ADR 0321).
+func notifyBackoffForRule(ruleID string, attempts int) time.Duration {
+	backoff := notifyBackoffFor(attempts)
+	if isSecurityRule(ruleID) {
+		return min(backoff, securityMaxBackoff)
 	}
 	return backoff
 }

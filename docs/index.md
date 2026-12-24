@@ -22,6 +22,8 @@ Helmcentral suits your boat.
   planner for working out how much to let out.
 - [Alarms](features/alarms.md): alarm rules, how alerts reach you, and why they
   behave the way they do.
+- [Security alarm](features/security-alarm.md): an alert on your phone when one
+  of the boat's cameras sees a person, turned on and off in Helmcentral.
 - [Passages](features/passages.md): the logbook of every leg the boat has run.
   Replay any of them on the chart and see cruise totals for nights, fuel, wind,
   generator, battery and water.
@@ -87,6 +89,8 @@ Step-by-step instructions for specific jobs.
   tank.
 - [Set up alarm notifications](how-to/set-up-alarm-notifications.md): turn on
   a way for alarms to reach you, and check it works.
+- [Set up the security alarm](how-to/set-up-the-security-alarm.md): connect the
+  camera recorder, set the PIN and try it.
 - [Create a dashboard page](how-to/create-a-dashboard-page.md)
 - [Reorder dashboard pages](how-to/reorder-dashboard-pages.md)
 - [Pin an indicator ribbon](how-to/pin-an-indicator-ribbon.md)

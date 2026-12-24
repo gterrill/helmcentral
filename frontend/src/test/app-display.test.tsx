@@ -216,6 +216,8 @@ const { mockAlarmsState } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/hooks/use-alarms', () => ({
+  isSecurityAlarm: () => false,
+  useSecurityStatus: () => null,
   // The shell holds the store; the surfaces read it through these (ADR 0215).
   useAlarmListComparedOn: () => mockAlarmsState.alarms,
   sameShownAlarm: () => true,

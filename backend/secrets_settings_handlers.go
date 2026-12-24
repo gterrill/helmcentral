@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"sort"
 
 	"github.com/labstack/echo/v4"
@@ -34,9 +35,17 @@ func updateSecretsSettingsHandler(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
 	}
 
+	pin := req["security_pin"]
+	delete(req, "security_pin")
 	for key := range req {
 		if !isKnownSecretKey(key) {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown secret key: %s", key)})
+		}
+	}
+
+	if value, sent := req["NTFY_TOKEN"]; sent {
+		if err := checkPINForNtfyToken(value, pin); err != nil {
+			return securityError(c, err)
 		}
 	}
 
@@ -74,11 +83,32 @@ func updateSecretsSettingsHandler(c echo.Context) error {
 	return c.JSON(http.StatusOK, state)
 }
 
+// checkPINForNtfyToken asks for the security PIN when value would replace the
+// saved ntfy token. Security alerts go out by ntfy alone, so changing it could
+// silence them.
+func checkPINForNtfyToken(value, pin string) error {
+	if before, _, err := globalSecretsStore.Get("NTFY_TOKEN"); err == nil && before == value {
+		return nil
+	}
+	return globalSecurity.checkPINIfSet(pin)
+}
+
 // importEnvSecretsHandler is POST /api/settings/secrets/import-env, the
 // one-time migration path from the old backend/.env-based configuration
 // into the encrypted store. Always responds 200, even when nothing was
 // imported (an empty process environment is not an error case).
 func importEnvSecretsHandler(c echo.Context) error {
+	var req struct {
+		SecurityPIN string `json:"security_pin"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+	}
+	if value := os.Getenv("NTFY_TOKEN"); value != "" {
+		if err := checkPINForNtfyToken(value, req.SecurityPIN); err != nil {
+			return securityError(c, err)
+		}
+	}
 	imported, err := globalSecretsStore.ImportFromEnv()
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to import secrets from environment"})

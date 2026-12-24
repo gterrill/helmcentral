@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 
 import { apiRequest, useApiQuery } from '@/lib/api-query'
 import { errorMessage } from '@/lib/errors'
+import { withSecurityPin } from '@/lib/security-pin'
 
 /** Secrets the transports need. Stored encrypted server-side, never echoed back. */
 export const TRANSPORT_SECRET_KEYS = ['NTFY_TOKEN', 'SMTP_PASSWORD'] as const
@@ -93,10 +94,14 @@ export function useAlarmTransports() {
     // Secrets first: saving a transport that needs a token before the token
     // exists would leave a window where it is enabled and cannot authenticate.
     const entries = Object.entries(secrets).filter(([, value]) => value.trim() !== '')
-    if (entries.length > 0) {
-      await apiRequest(SECRETS_PATH, { method: 'POST', json: Object.fromEntries(entries) })
-    }
-    await apiRequest(CONFIG_PATH, { method: 'POST', json: next })
+    // The security alarm's alerts go out by ntfy, so once it has a PIN the
+    // server wants it for a change to ntfy (ADR 0321).
+    await withSecurityPin(async (pin) => {
+      if (entries.length > 0) {
+        await apiRequest(SECRETS_PATH, { method: 'POST', json: { ...Object.fromEntries(entries), security_pin: pin } })
+      }
+      await apiRequest(CONFIG_PATH, { method: 'POST', json: { ...next, security_pin: pin } })
+    })
     await Promise.all([refetchConfig(), refetchSecrets()])
   }, [refetchConfig, refetchSecrets])
 

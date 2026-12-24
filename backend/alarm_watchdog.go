@@ -292,6 +292,10 @@ func (h *heartbeatSender) send(ctx context.Context, now time.Time, activeCount i
 	}
 }
 
+// heartbeatAlarms is what a heartbeat counts. It goes out on every channel, so
+// security alarms, which go to ntfy alone, are left out (ADR 0321).
+func heartbeatAlarms() []alarmStatus { return withoutSecurityAlarms(activeAlarms()) }
+
 func startHeartbeat(ctx context.Context, interval time.Duration) {
 	sender := &heartbeatSender{dispatcher: globalAlarmDispatcher}
 
@@ -311,7 +315,7 @@ func startHeartbeat(ctx context.Context, interval time.Duration) {
 				continue
 			}
 
-			active := activeAlarms()
+			active := heartbeatAlarms()
 			sender.send(ctx, at, len(active), worstAlarmStateOf(active))
 		}
 	}

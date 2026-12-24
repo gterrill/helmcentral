@@ -72,6 +72,7 @@ import { LayoutModeToggle } from '@/components/layout-mode-toggle'
 import { LayoutToolbar } from '@/components/layout-toolbar'
 import { EmptyPagePrompt } from '@/components/empty-page-prompt'
 import type { AddTileMultiInstanceEntry } from '@/components/add-tile-picker'
+import { SecurityPinDialog } from '@/components/security-pin-dialog'
 import { Toaster } from '@/components/ui/sonner'
 import { useDashboardPages, type DashboardPage, type CreatePageInit } from '@/hooks/use-dashboard-pages'
 import { useDashboardRibbon } from '@/hooks/use-dashboard-ribbon'
@@ -2410,6 +2411,7 @@ function AppShell() {
         </LazyBoundary>
       )}
 
+      <SecurityPinDialog />
       <Toaster isDarkTheme={isDarkTheme} />
       <UpdatedToast current={versionWatch.current} />
       <UpdateNotices watch={versionWatch} requestReload={requestReload} />

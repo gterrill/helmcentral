@@ -13,6 +13,7 @@ export type SettingsSectionId =
   | 'anchor-watch'
   | 'hot-water'
   | 'alarms'
+  | 'security-alarm'
   | 'assistant'
   | 'offline-coastline'
   | 'saved-places'
@@ -48,6 +49,7 @@ export const SETTINGS_SECTION_GROUPS: Array<SectionNavGroup<SettingsSectionId>> 
       { id: 'anchor-watch', label: 'Anchor Watch' },
       { id: 'hot-water', label: 'Hot water' },
       { id: 'alarms', label: 'Alarms' },
+      { id: 'security-alarm', label: 'Security alarm' },
       { id: 'assistant', label: 'Mate' },
       { id: 'saved-places', label: 'Saved places' },
       { id: 'offline-coastline', label: 'Offline coastline' },

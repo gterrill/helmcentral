@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/smtp"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -197,6 +198,22 @@ type ntfyAttachmentRefused struct{ reason string }
 
 func (e *ntfyAttachmentRefused) Error() string { return "ntfy refused the attachment: " + e.reason }
 
+// attachmentRequest is ntfy's PUT of a file with its text in the headers. The
+// caller sets the priority and tags.
+func (t ntfyTransport) attachmentRequest(ctx context.Context, filename, title, message string, data []byte) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, t.config.Server+"/"+t.config.Topic, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Filename", filename)
+	request.Header.Set("Message", watchEncodedHeaderText(message))
+	request.Header.Set("Title", watchEncodedHeaderText(title))
+	if t.token != "" {
+		request.Header.Set("Authorization", "Bearer "+t.token)
+	}
+	return request, nil
+}
+
 // watchNtfyMessageChars caps the Message header of a report sent with a chart.
 const watchNtfyMessageChars = 500
 
@@ -209,21 +226,15 @@ func (t ntfyTransport) sendWithChart(ctx context.Context, msg notificationMessag
 		// Left out, and the message says so: it goes as text with the line.
 		return t.sendText(ctx, withChartLeftOut(msg, chart.Problem))
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, t.config.Server+"/"+t.config.Topic, bytes.NewReader(data))
+	request, err := t.attachmentRequest(ctx, watchChartFilename(chart.Title), msg.title(), truncateRunes(watchHeaderText(msg.Message), watchNtfyMessageChars), data)
 	if err != nil {
 		return err
 	}
-	request.Header.Set("Filename", watchChartFilename(chart.Title))
-	request.Header.Set("Message", watchEncodedHeaderText(truncateRunes(watchHeaderText(msg.Message), watchNtfyMessageChars)))
-	request.Header.Set("Title", watchEncodedHeaderText(msg.title()))
 	if msg.Link != "" {
 		request.Header.Set("Click", msg.Link)
 	}
 	request.Header.Set("Priority", ntfyPriorityFor(msg))
 	request.Header.Set("Tags", ntfyTagsFor(msg))
-	if t.token != "" {
-		request.Header.Set("Authorization", "Bearer "+t.token)
-	}
 	response, err := notifyHTTPClient().Do(request)
 	if err != nil {
 		return err
@@ -245,6 +256,46 @@ func (t ntfyTransport) sendWithChart(ctx context.Context, msg notificationMessag
 		return &ntfyAttachmentRefused{reason: fmt.Sprintf("the server answered %d: %s", response.StatusCode, reason)}
 	}
 	return fmt.Errorf("ntfy returned status %d", response.StatusCode)
+}
+
+var errPictureToPublicServer = errors.New("a security picture is never sent to ntfy.sh, only to your own ntfy server")
+
+// notifyPictureTimeout is long enough for a picture on a poor cellular link.
+const notifyPictureTimeout = 2 * time.Minute
+
+func pictureHTTPClient() *http.Client {
+	client := notifyHTTPClient()
+	client.Timeout = notifyPictureTimeout
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client
+}
+
+// sendPicture sends a camera's JPEG as a message of its own, quietly, since the
+// text has already sounded. Never to ntfy.sh, and never on to wherever a server
+// redirects.
+func (t ntfyTransport) sendPicture(ctx context.Context, msg notificationMessage, jpeg []byte) error {
+	server, err := url.Parse(t.config.Server)
+	if err != nil {
+		return err
+	}
+	if host := strings.TrimSuffix(strings.ToLower(server.Hostname()), "."); host == "ntfy.sh" || strings.HasSuffix(host, ".ntfy.sh") {
+		return errPictureToPublicServer
+	}
+	request, err := t.attachmentRequest(ctx, "camera.jpg", msg.title(), watchHeaderText(msg.Message), jpeg)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Priority", "3")
+	request.Header.Set("Tags", "camera")
+	response, err := pictureHTTPClient().Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("ntfy returned status %d", response.StatusCode)
+	}
+	return nil
 }
 
 // watchChartFilename is a title as a file name: "Pressure, last 12 hours" is
@@ -271,6 +322,10 @@ func watchChartFilename(title string) string {
 // ntfyPriorityFor maps SignalK severities onto ntfy's 1-5 scale. An emergency
 // gets max priority so it bypasses the phone's do-not-disturb.
 func ntfyPriorityFor(msg notificationMessage) string {
+	if msg.Kind != alarmEventCleared && (msg.isSecurityNotice() && msg.State == alarmStateAlarm || isSecurityCameraRule(msg.RuleID)) {
+		// Someone may be aboard: it must sound through Do Not Disturb.
+		return "5"
+	}
 	if msg.isReport() {
 		// A report is never urgent: it waits for the operator, an alarm does not.
 		return "3"
@@ -296,6 +351,9 @@ func ntfyTagsFor(msg notificationMessage) string {
 	}
 	if msg.isAlarmReview() {
 		return "speech_balloon"
+	}
+	if msg.isSecurityNotice() {
+		return "lock"
 	}
 	if msg.Kind == alarmEventCleared {
 		return "white_check_mark"

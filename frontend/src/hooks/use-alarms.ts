@@ -2,6 +2,7 @@ import { apiRequest } from '@/lib/api-query'
 import { useMemo } from 'react'
 
 import { alarmConditionSentence } from '@/lib/alarm-display'
+import { withSecurityPin, PinCancelledError } from '@/lib/security-pin'
 import { createTelemetryStore, sameJSON, type TelemetryUpdate } from '@/lib/telemetry-store'
 
 /** SignalK's notification states (ADR 0038), worst last. */
@@ -139,9 +140,24 @@ export interface AlarmMateReview {
   cost_known: boolean
 }
 
+export type SecurityMode = 'off' | 'aboard' | 'away'
+
+/** The security alarm as the server has it (ADR 0321). */
+export interface SecurityStatus {
+  /** At least one camera is set up. */
+  set_up: boolean
+  mode: SecurityMode
+  /** The mode in force: the one before, while Away waits to start. */
+  effective: SecurityMode
+  away_in_seconds: number
+  recorder: 'ok' | 'starting' | 'lost' | 'refused'
+  ntfy_on: boolean
+}
+
 interface AlarmsPayload {
   alarms: ActiveAlarm[]
   worst: AlarmState
+  security?: SecurityStatus
 }
 
 /**
@@ -153,6 +169,7 @@ interface AlarmsPayload {
 export interface AlarmsSnapshot {
   alarms: ActiveAlarm[]
   worst: AlarmState
+  security: SecurityStatus | null
 }
 
 /*
@@ -169,7 +186,7 @@ export interface AlarmsSnapshot {
  * the reading and the live sensors, and all of them move.
  */
 
-const INITIAL: AlarmsSnapshot = { alarms: [], worst: 'normal' }
+const INITIAL: AlarmsSnapshot = { alarms: [], worst: 'normal', security: null }
 
 function applyAlarmsEvent(snapshot: AlarmsSnapshot, data: unknown): TelemetryUpdate<AlarmsSnapshot> | null {
   const payload = data as AlarmsPayload
@@ -181,12 +198,15 @@ function applyAlarmsEvent(snapshot: AlarmsSnapshot, data: unknown): TelemetryUpd
     return prev && sameJSON(prev, alarm) ? prev : alarm
   })
   const worst = payload.worst ?? 'normal'
+  const heard = payload.security ?? null
+  const security = sameJSON(heard, snapshot.security) ? snapshot.security : heard
 
   const unchanged = worst === snapshot.worst
+    && security === snapshot.security
     && alarms.length === snapshot.alarms.length
     && alarms.every((alarm, i) => alarm === snapshot.alarms[i])
   if (unchanged) return null
-  return { state: { alarms, worst } }
+  return { state: { alarms, worst, security } }
 }
 
 // Live on a resting wall page too (ADR 0217): an alarm must sound and show
@@ -239,6 +259,13 @@ export function useKnownAlarmList(): ActiveAlarm[] | null {
   return store.useHeardSelector(selectAlarms)
 }
 
+const selectSecurity = (state: AlarmsSnapshot) => state.security
+
+/** The security alarm's mode and health, or null until the first event. */
+export function useSecurityStatus(): SecurityStatus | null {
+  return useAlarmsSelector(selectSecurity)
+}
+
 /** The worst state on the active list, or null until the first event. */
 export function useWorstAlarmState(): AlarmState | null {
   return store.useHeardSelector(selectWorstState)
@@ -280,13 +307,27 @@ export function useAnchorDragAlarm(): ActiveAlarm | null {
 
 // A refusal is meaningful, not an error to swallow: an emergency cannot be
 // silenced, and SignalK reports per notification which actions it offers.
-async function act(ruleId: string, action: 'acknowledge' | 'silence'): Promise<void> {
-  await apiRequest(`/api/alarms/${encodeURIComponent(ruleId)}/${action}`, { method: 'POST' })
+async function act(ruleId: string, action: 'acknowledge' | 'silence', json?: { pin: string }): Promise<void> {
+  await apiRequest(`/api/alarms/${encodeURIComponent(ruleId)}/${action}`, { method: 'POST', json })
 }
 
-/** Acknowledges one alarm on the server. Stable: it closes over nothing. */
-export function acknowledgeAlarm(ruleId: string): Promise<void> {
-  return act(ruleId, 'acknowledge')
+const SECURITY_ALARM_RULE_PREFIX = 'helmcentral:security:'
+
+/** True for an alarm the security alarm raised: it takes the PIN, and is kept from Mate. */
+export function isSecurityAlarm(ruleId: string): boolean {
+  return ruleId.startsWith(SECURITY_ALARM_RULE_PREFIX)
+}
+
+/**
+ * Acknowledges one alarm on the server. It asks for the PIN if the server wants
+ * one, as it does for a security alarm, and not giving it leaves the alarm as it is. Stable: it closes over nothing.
+ */
+export async function acknowledgeAlarm(ruleId: string): Promise<void> {
+  try {
+    await withSecurityPin((pin) => act(ruleId, 'acknowledge', pin === undefined ? undefined : { pin }))
+  } catch (err) {
+    if (!(err instanceof PinCancelledError)) throw err
+  }
 }
 
 /** Silences one alarm on the server. Stable: it closes over nothing. */
