@@ -307,10 +307,15 @@ func (c *securityController) contact() {
 	c.contactAt = c.clock()
 }
 
-// loginRefused stops the login being tried until it is saved again.
-func (c *securityController) loginRefused() {
+// loginRefused stops the login being tried until it is saved again. It does
+// nothing when the login on file is no longer the refused cfg: a new login
+// saved meanwhile has not been tried.
+func (c *securityController) loginRefused(refused recorderConfig) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if current, _ := c.recorderLocked(); current != refused {
+		return
+	}
 	c.settings.LoginRefused = true
 	if err := c.store.saveState(c.settings); err != nil {
 		log.Printf("security: %v", err)
@@ -778,10 +783,7 @@ func (c *securityController) run(ctx context.Context) {
 		if cfg, ok := c.recorder(); ok {
 			err := c.listenOnce(ctx, cfg)
 			if errors.Is(err, errRecorderRefused) {
-				// Unless a new login was saved meanwhile.
-				if current, _ := c.recorder(); current == cfg {
-					c.loginRefused()
-				}
+				c.loginRefused(cfg)
 			}
 			if text := fmt.Sprint(err); err != nil && ctx.Err() == nil && text != last {
 				log.Printf("security: %s", text)
