@@ -64,6 +64,8 @@ vi.mock('@/hooks/use-forecast-warnings', () => ({
 vi.mock('@/hooks/use-server-trails', async () => (await import('./trail-mocks')).trailHooksMock)
 vi.mock('@/hooks/use-dark-mode', () => ({ useDarkMode: () => [false, vi.fn()] }))
 vi.mock('@/hooks/use-alarms', () => ({
+  isSecurityAlarm: () => false,
+  useSecurityStatus: () => null,
   useAlarmListComparedOn: () => [],
   sameShownAlarm: () => true,
   sameLampAlarm: () => true,

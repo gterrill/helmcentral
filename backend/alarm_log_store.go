@@ -478,6 +478,11 @@ func (s *alarmLogStore) EarliestRaised(ruleID string, since time.Time) (time.Tim
 	return time.Unix(raised.Int64, 0).UTC(), true, nil
 }
 
+// notSecuritySQL leaves security alarms out of the queries that feed Mate, watch
+// reports and the learned normal (ADR 0321). The operator's own log, Recent,
+// has them.
+const notSecuritySQL = ` AND rule_id NOT LIKE '` + securityRulePrefix + `%'`
+
 // ChangedBetween lists occurrences raised or cleared within [from, to],
 // oldest first, leaving out every row of exceptRuleID (empty keeps all). The
 // exclusion is in SQL so the alarm being asked about, repeating, cannot use up
@@ -489,9 +494,9 @@ func (s *alarmLogStore) ChangedBetween(from, to time.Time, exceptRuleID string) 
 	defer lockAlarmLogChangedBetween.held(&s.mu).release()
 	f, t := from.UTC().Unix(), to.UTC().Unix()
 	rows, err := s.db.Query(`SELECT * FROM (
-			SELECT `+alarmLogColumns+` FROM alarm_log WHERE raised_at BETWEEN ? AND ? AND rule_id <> ?
+			SELECT `+alarmLogColumns+` FROM alarm_log WHERE raised_at BETWEEN ? AND ? AND rule_id <> ?`+notSecuritySQL+`
 			UNION
-			SELECT `+alarmLogColumns+` FROM alarm_log WHERE cleared_at BETWEEN ? AND ? AND rule_id <> ?
+			SELECT `+alarmLogColumns+` FROM alarm_log WHERE cleared_at BETWEEN ? AND ? AND rule_id <> ?`+notSecuritySQL+`
 		) ORDER BY raised_at ASC, id ASC LIMIT 200`, f, t, exceptRuleID, f, t, exceptRuleID)
 	if err != nil {
 		return nil, fmt.Errorf("read alarm log: %w", err)
@@ -520,7 +525,7 @@ func (s *alarmLogStore) OverlappingBetween(from, to time.Time) ([]alarmLogEntry,
 	}
 	defer lockAlarmLogOverlappingBetween.held(&s.mu).release()
 	rows, err := s.db.Query(`SELECT `+alarmLogColumns+` FROM alarm_log
-		WHERE raised_at <= ? AND (cleared_at IS NULL OR cleared_at >= ?)
+		WHERE raised_at <= ? AND (cleared_at IS NULL OR cleared_at >= ?)`+notSecuritySQL+`
 		ORDER BY raised_at ASC, id ASC`, to.UTC().Unix(), from.UTC().Unix())
 	if err != nil {
 		return nil, fmt.Errorf("read alarm log: %w", err)
@@ -657,7 +662,7 @@ func (s *alarmLogStore) raisedRows(from, to time.Time, active map[string]bool) (
 		FROM (
 			SELECT label, rule_id, message, under_way, raised_at, cleared_at,
 				ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY raised_at DESC, id DESC) AS rn
-			FROM alarm_log WHERE raised_at BETWEEN ? AND ?
+			FROM alarm_log WHERE raised_at BETWEEN ? AND ?`+notSecuritySQL+`
 		)
 		GROUP BY label, rule_id, 3, under_way, 5`,
 		notificationVesselSeparator, from.UTC().Unix(), to.UTC().Unix())
@@ -842,9 +847,26 @@ func (s *alarmLogStore) DropQueuedForRule(transport, ruleID string) (int64, erro
 	return result.RowsAffected()
 }
 
-// DueNotifications returns queued deliveries whose backoff has elapsed.
-func (s *alarmLogStore) DueNotifications(now time.Time, limit int) ([]queuedNotification, error) {
+// HasDueNotifications is true when a queued delivery's backoff has elapsed,
+// whichever transport it is for.
+func (s *alarmLogStore) HasDueNotifications(now time.Time) (bool, error) {
 	if s == nil {
+		return false, nil
+	}
+	defer lockAlarmLogDueNotifications.held(&s.mu).release()
+	var due bool
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM notification_queue WHERE next_attempt_at <= ?)`, now.UTC().Unix()).Scan(&due); err != nil {
+		return false, fmt.Errorf("read notification queue: %w", err)
+	}
+	return due, nil
+}
+
+// DueNotifications returns queued deliveries whose backoff has elapsed, for the
+// named transports only. Deliveries for a switched-off transport stay queued
+// (switching it back on should deliver them) without taking places in the batch:
+// they are the oldest, so a batch full of them would hold up everything newer.
+func (s *alarmLogStore) DueNotifications(now time.Time, limit int, transports ...string) ([]queuedNotification, error) {
+	if s == nil || len(transports) == 0 {
 		return nil, nil
 	}
 	if limit <= 0 {
@@ -853,10 +875,16 @@ func (s *alarmLogStore) DueNotifications(now time.Time, limit int) ([]queuedNoti
 
 	defer lockAlarmLogDueNotifications.held(&s.mu).release()
 
+	args := []any{now.UTC().Unix()}
+	for _, transport := range transports {
+		args = append(args, transport)
+	}
+	args = append(args, limit)
 	rows, err := s.db.Query(
 		`SELECT id, transport, payload, attempts, last_error FROM notification_queue
-		 WHERE next_attempt_at <= ? ORDER BY created_at ASC LIMIT ?`,
-		now.UTC().Unix(), limit)
+		 WHERE next_attempt_at <= ? AND transport IN (?`+strings.Repeat(", ?", len(transports)-1)+`)
+		 ORDER BY created_at ASC LIMIT ?`,
+		args...)
 	if err != nil {
 		return nil, fmt.Errorf("read notification queue: %w", err)
 	}

@@ -6,6 +6,7 @@ import { SecretsStatusProvider, useSecretsStatusContext } from '@/components/set
 import { AlarmTransportsProvider, useAlarmTransportsFormContext } from '@/components/settings/alarm-transports-context'
 import { TankLevelsProvider, useTankLevelsFormContext } from '@/components/settings/tank-levels-context'
 import { HotWaterSettingsProvider, useHotWaterSettingsFormContext } from '@/components/settings/hot-water-settings-context'
+import { SecurityAlarmSettingsProvider, useSecurityAlarmSettingsFormContext } from '@/components/settings/security-alarm-context'
 import {
   VesselParticularsProvider,
   useVesselParticularsFormContext,
@@ -21,6 +22,7 @@ import { BoatUiSection } from '@/components/settings/sections/boat-ui-section'
 import { ImportSection } from '@/components/settings/sections/import-section'
 import { ImportWizard } from '@/components/import/import-wizard'
 import { GeneralSection } from '@/components/settings/sections/general-section'
+import { SecurityAlarmSection } from '@/components/settings/sections/security-alarm-section'
 import { SecuritySection } from '@/components/settings/sections/security-section'
 import { InfluxdbSection } from '@/components/settings/sections/influxdb-section'
 import { LogsSection } from '@/components/settings/sections/logs-section'
@@ -68,7 +70,9 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
           <VesselParticularsProvider>
             <TankLevelsProvider>
               <HotWaterSettingsProvider>
-                <SettingsPageContent {...props} ref={ref} />
+                <SecurityAlarmSettingsProvider>
+                  <SettingsPageContent {...props} ref={ref} />
+                </SecurityAlarmSettingsProvider>
               </HotWaterSettingsProvider>
             </TankLevelsProvider>
           </VesselParticularsProvider>
@@ -96,6 +100,7 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
   const particulars = useVesselParticularsFormContext()
   const tankLevels = useTankLevelsFormContext()
   const hotWater = useHotWaterSettingsFormContext()
+  const securityAlarm = useSecurityAlarmSettingsFormContext()
   // Uncontrolled fallback for callers that don't pass activeSectionId (e.g.
   // settings-page.test.tsx, settings-alarms-section.test.tsx) — App.tsx
   // passes both props and this local state just goes along for the ride,
@@ -136,6 +141,8 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
   const [tankLevelsSaveError, setTankLevelsSaveError] = useState<string | null>(null)
   // And the hot water settings PUT, a sixth.
   const [hotWaterSaveError, setHotWaterSaveError] = useState<string | null>(null)
+  // And the security alarm's PUT, a seventh.
+  const [securityAlarmSaveError, setSecurityAlarmSaveError] = useState<string | null>(null)
   const [isSavingSettings, setIsSavingSettings] = useState(false)
 
   // `touched` covers ALL secret keys tracked by useSecretsStatus — the
@@ -149,7 +156,7 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
   // The Alarms section's provider is mounted for the whole page, not just
   // while that section is on screen, so an edit there counts as dirty from
   // whichever section you happen to be looking at when you navigate away.
-  const dirty = draftDirty || hasUnsavedSecrets || transports.dirty || particulars.dirty || tankLevels.dirty || hotWater.dirty
+  const dirty = draftDirty || hasUnsavedSecrets || transports.dirty || particulars.dirty || tankLevels.dirty || hotWater.dirty || securityAlarm.dirty
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -218,6 +225,10 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
         setHotWaterSaveError(err instanceof Error ? err.message : 'Unable to save hot water settings')
         throw err
       }),
+      securityAlarm.save().catch((err: unknown) => {
+        setSecurityAlarmSaveError(err instanceof Error ? err.message : 'Unable to save the security alarm')
+        throw err
+      }),
     ])
 
     // Re-read auth after every save. If this save turned authentication on,
@@ -232,7 +243,7 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
     // succeeded. The module publishes to its listeners when it resolves, so the
     // gate applies either way.
     void refreshAuthState()
-  }, [save, draft, saveTouchedKeys, transports, particulars, tankLevels, hotWater])
+  }, [save, draft, saveTouchedKeys, transports, particulars, tankLevels, hotWater, securityAlarm])
 
   useImperativeHandle(ref, () => ({ save: performSave }), [performSave])
 
@@ -243,6 +254,7 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
     setParticularsSaveError(null)
     setTankLevelsSaveError(null)
     setHotWaterSaveError(null)
+    setSecurityAlarmSaveError(null)
     setIsSavingSettings(true)
     try {
       await performSave()
@@ -262,6 +274,7 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
   const particularsReset = particulars.reset
   const tankLevelsReset = tankLevels.reset
   const hotWaterReset = hotWater.reset
+  const securityAlarmReset = securityAlarm.reset
   const handleDiscard = useCallback(() => {
     setDraft(savedDraftSnapshot)
     resetTouched()
@@ -269,13 +282,15 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
     particularsReset()
     tankLevelsReset()
     hotWaterReset()
+    securityAlarmReset()
     setSettingsSaveError(null)
     setSecretsSaveError(null)
     setTransportsSaveError(null)
     setParticularsSaveError(null)
     setTankLevelsSaveError(null)
     setHotWaterSaveError(null)
-  }, [savedDraftSnapshot, resetTouched, transportsReset, particularsReset, tankLevelsReset, hotWaterReset])
+    setSecurityAlarmSaveError(null)
+  }, [savedDraftSnapshot, resetTouched, transportsReset, particularsReset, tankLevelsReset, hotWaterReset, securityAlarmReset])
 
   // The server refuses limits it cannot use; so does the Save bar.
   const limitErrors = Object.values(passageLimitErrors(draft))
@@ -286,7 +301,7 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
   const hotWaterProblems = Object.values(hotWater.errors)
   const hotWaterInvalid = hotWaterProblems.length > 0
 
-  const saveBarError = [hotWaterInvalid ? `Hot water: ${hotWaterProblems[0]}` : null, limitsInvalid ? `Passage limits: ${limitErrors[0]}` : null, tankLevelsInvalid ? `Tank levels: ${tankLevelProblems[0]}` : null, settingsSaveError, secretsSaveError, transportsSaveError, particularsSaveError, tankLevelsSaveError, hotWaterSaveError].filter(Boolean).join('. ') || null
+  const saveBarError = [hotWaterInvalid ? `Hot water: ${hotWaterProblems[0]}` : null, limitsInvalid ? `Passage limits: ${limitErrors[0]}` : null, tankLevelsInvalid ? `Tank levels: ${tankLevelProblems[0]}` : null, settingsSaveError, secretsSaveError, transportsSaveError, particularsSaveError, tankLevelsSaveError, hotWaterSaveError, securityAlarmSaveError].filter(Boolean).join('. ') || null
 
   const activeSection = (() => {
     switch (activeSectionId) {
@@ -321,6 +336,8 @@ const SettingsPageContent = forwardRef<SettingsPageHandle, SettingsPageProps>(fu
         )
       case 'hot-water':
         return <HotWaterSection />
+      case 'security-alarm':
+        return <SecurityAlarmSection />
       case 'import':
         return <ImportSection onOpenImport={handleImportRunChange} />
       case 'logs':

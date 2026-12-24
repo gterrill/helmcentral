@@ -84,6 +84,7 @@ export const SETTINGS_HELP_TARGETS: Record<SettingsSectionId, HelpTarget> = {
   'outside-assistants': { page: 'features/outside-assistants' },
   plugins: { page: 'reference/plugins' },
   security: { page: 'reference/configuration', heading: 'Security' },
+  'security-alarm': { page: 'how-to/set-up-the-security-alarm' },
   logs: HELP_INDEX,
   import: { page: 'features/import' },
 }

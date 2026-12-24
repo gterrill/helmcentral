@@ -13,6 +13,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Helmcentral can be the boat's security alarm.** If you have a Dahua camera
+  recorder that detects people, Helmcentral can now tell your phone when a camera
+  sees someone, with a picture, and without the camera maker's app or cloud. Set
+  the alarm to **Off**, **Aboard** or **Away** at the top of the Alarms page. You
+  need a PIN to turn it off or to acknowledge a security alarm. The alerts go out
+  by ntfy, and the pictures only ever go to your own ntfy server. It also tells
+  you when the recorder stops answering while the alarm is on. Set it up in
+  Settings → Security alarm.
 - **The tide calibration now works at a berth, and the Depth & Tide tile shows
   it.** Helmcentral used to learn how the tide runs at your spot only while an
   anchor watch was set. Now it also learns whenever the boat is anchored or moored

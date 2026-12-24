@@ -29,6 +29,9 @@ engine anomaly alarms and the bands of an item's gauge show the line. Hot water,
 anchor, collision and forecast alarms don't yet, nor does a band set on a tile
 with no item, nor a message from another instrument on the network.
 
+If the boat has a camera recorder, Helmcentral can also raise an alarm when a
+camera sees a person. That has its own page: [Security alarm](security-alarm.md).
+
 ## Three decisions worth spelling out
 
 **Dwell and hysteresis are mandatory.** A rule must hold for its dwell before

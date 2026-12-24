@@ -288,7 +288,7 @@ func TestDispatcher_ARetrySendsTheSameChartData(t *testing.T) {
 	if depth, _ := store.QueueDepth(); depth != 1 {
 		t.Fatalf("depth %d", depth)
 	}
-	due, err := store.DueNotifications(alarmNow.Add(time.Hour), 5)
+	due, err := store.DueNotifications(alarmNow.Add(time.Hour), 5, transportWebhook)
 	if err != nil || len(due) != 1 {
 		t.Fatalf("due %v %v", due, err)
 	}

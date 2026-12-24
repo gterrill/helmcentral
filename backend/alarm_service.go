@@ -116,6 +116,10 @@ func evaluateAlarmsOnce(now time.Time) {
 		recordAlarmEvent(event, now)
 	}
 
+	for _, event := range globalSecurity.tick(now) {
+		recordAlarmEvent(event, now)
+	}
+
 	// Clears any owned notification left live on the bus with nothing behind
 	// it in this engine — a ghost. Re-reads the snapshot each tick for the
 	// same reason globalBusNotificationWatcher does above.
@@ -156,6 +160,12 @@ func recordAlarmEvent(event alarmEvent, now time.Time) {
 			log.Printf("alarm log: %v", err)
 		}
 	case alarmEventCleared:
+		if isSecurityRule(event.Rule.ID) && !event.Status.AckedAt.IsZero() {
+			// Acknowledging a security alarm is what ends it, so both arrive here.
+			if err := globalAlarmLogStore.MarkAcknowledged(event.Rule.ID, event.Status.AckedAt); err != nil {
+				log.Printf("alarm log: %v", err)
+			}
+		}
 		if err := globalAlarmLogStore.MarkCleared(event.Rule.ID, now); err != nil {
 			log.Printf("alarm log: %v", err)
 		}
@@ -214,10 +224,11 @@ type alarmProducer interface {
 	ownedPaths() []string
 }
 
-// alarmProducers lists them, the hot water heater then the pumps. It reads the
+// alarmProducers lists them: the hot water heater, the pumps and the security
+// alarm. It reads the
 // globals each time, so a controller swapped in by a test is the one asked.
 func alarmProducers() []alarmProducer {
-	return []alarmProducer{globalHotWater, globalPumps}
+	return []alarmProducer{globalHotWater, globalPumps, globalSecurity}
 }
 
 // activeAlarms merges rule-driven alarms with notifications raised by anything
@@ -447,6 +458,8 @@ func buildAlarmsPayload() map[string]any {
 	return map[string]any{
 		"alarms": alarms,
 		"worst":  worstAlarmStateOf(alarms),
+		// The mode travels with the alarms, so every screen shows it at once.
+		"security": globalSecurity.view(),
 	}
 }
 
@@ -474,6 +487,9 @@ func alarmActionHandler(c echo.Context, action string) error {
 	ruleID, err := url.PathUnescape(c.Param("id"))
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "malformed alarm id"})
+	}
+	if isSecurityRule(ruleID) {
+		return securityAlarmAction(c, ruleID, action)
 	}
 	now := time.Now().UTC()
 
@@ -548,12 +564,21 @@ func getAlarmTransportsHandler(c echo.Context) error {
 }
 
 func setAlarmTransportsHandler(c echo.Context) error {
-	var config alarmTransportConfig
-	if err := c.Bind(&config); err != nil {
+	var req struct {
+		alarmTransportConfig
+		SecurityPIN string `json:"security_pin"`
+	}
+	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
 	}
+	// Security alerts go out by ntfy alone, so changing it could silence them.
+	if req.Ntfy != getAlarmTransports().Ntfy {
+		if err := globalSecurity.checkPINIfSet(req.SecurityPIN); err != nil {
+			return securityError(c, err)
+		}
+	}
 
-	saved, err := setAlarmTransports(config)
+	saved, err := setAlarmTransports(req.alarmTransportConfig)
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 	}

@@ -248,6 +248,10 @@ type alarmEvent struct {
 	// caller that builds an alarmEvent without setting it keeps working
 	// unchanged.
 	Source string
+
+	// picture is what a camera saw as a security alarm was raised (ADR 0321). It
+	// gives one JPEG, or closes with none.
+	picture <-chan []byte
 }
 
 type alarmEngine struct {

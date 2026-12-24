@@ -64,6 +64,12 @@ func main() {
 		os.Exit(runVitalsSummaryCommand(os.Args[2:]))
 	}
 
+	// reset-security-pin forgets the security alarm's PIN. It is only a command,
+	// so nobody on the boat's network can do it from a web page (ADR 0321).
+	if len(os.Args) > 1 && os.Args[1] == "reset-security-pin" {
+		os.Exit(runResetSecurityPINCommand())
+	}
+
 	// flux runs one read-only Flux script against the real InfluxDB.
 	if len(os.Args) > 1 && os.Args[1] == "flux" {
 		os.Exit(runFluxCommand(os.Args[2:]))
@@ -319,6 +325,17 @@ func main() {
 		log.Fatalf("failed to open the pumps store: %v", err)
 	}
 	globalPumps.store = pumpsStore
+
+	// The security alarm's mode, cameras and unacknowledged alarms, in the same
+	// file. Not knowing whether it was on is a startup failure, never "off".
+	securityStore, err := newSecurityStore(helmcentralDBPath())
+	if err != nil {
+		log.Fatalf("failed to open the security store: %v", err)
+	}
+	globalSecurity.store = securityStore
+	if err := globalSecurity.load(); err != nil {
+		log.Fatalf("failed to read the security alarm: %v", err)
+	}
 
 	// Offline coastline (ADR 0203): the coverage squares Mate's shelter
 	// estimate reads, in the same file. The worker starts with the others
@@ -691,6 +708,7 @@ func main() {
 	go startVesselContextSweeper(streamCtx, vesselContextSweepInterval)
 	go startAlarmEvaluator(streamCtx, alarmEvaluationInterval)
 	go globalPumps.loop(streamCtx, time.Second)
+	go globalSecurity.run(streamCtx)
 	// Watches (ADR 0227): builds and reviews the report of every due scheduled
 	// watch once a minute, and resumes any one-off watch that was running when
 	// Helmcentral stopped.
@@ -825,6 +843,7 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, generatorRoutes()...)
 	routes = append(routes, hotWaterRoutes()...)
 	routes = append(routes, pumpRoutes()...)
+	routes = append(routes, securityRoutes()...)
 	routes = append(routes, autopilotRoutes()...)
 	routes = append(routes, mapRoutes(tileFetchClient)...)
 	routes = append(routes, assistantRoutes()...)
