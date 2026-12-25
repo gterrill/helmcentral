@@ -1,0 +1,302 @@
+# ADR 0322: A Floorplan Tile Shows the Boat and Switches Its Lights
+
+## Status
+
+Accepted (2026-12-26). Supersedes
+[ADR 0317](0317-a-floor-map-tile-shows-which-lights-are-on.md), which was never
+built: its package, its drawing and its missing-reading rules move here. Amends
+[ADR 0312](0312-the-czone-switches-tile-is-removed.md) and
+[ADR 0319](0319-a-tank-s-pump-runs-from-its-row-for-a-limited-time.md):
+Helmcentral now also switches the lights a floorplan names. Builds on
+[ADR 0031](0031-generic-embed-widget.md) (config on the layout item),
+[ADR 0068](0068-stale-source-marking-on-tiles.md) and
+[ADR 0083](0083-ages-ride-the-gauge-values-stream.md) (ages and stale readings),
+[ADR 0156](0156-locations-draw-on-deck-plans.md) (points as fractions of the
+picture), [ADR 0187](0187-equipment-items-own-their-signalk-source.md)
+(readings follow an equipment item) and
+[ADR 0321](0321-a-security-alarm-listens-to-the-camera-recorder.md) (the
+security alarm and its PIN).
+
+## Context
+
+The operator liked two mock-ups of the boat with live labels. "From above" looks
+down on the main deck at night, with engines, tanks and the anchor labelled where
+they sit. "From the port quarter" labels a picture of the whole boat. Beside
+each, a column holds readings that belong to no one place: house bank, DC load,
+wind, pressure.
+
+ADR 0317 had already designed a deck picture that shows which lights are on. Two
+tiles drawing the same deck, one with lights and one with readings, would split
+one question, "how is the boat?", across two pictures. The operator chose one
+tile, named it Floorplan, and wants to switch the lights from it.
+
+ADR 0317 ruled switching out until the boat could test it. Since then:
+
+- **The bridge switches circuits.** It confirms each command against the switching
+  display, sends nothing to a circuit already in the requested state, and refuses
+  any circuit its owner hasn't allowed. ADR 0319's tank pumps run through it.
+- **It re-sends every value every 30 seconds,** so a light left on all evening
+  stays inside the 120-second limit. ADR 0317 was waiting on this.
+- **The pictures exist.** The main deck and the flybridge are rendered by day, by
+  night and once per lighting circuit.
+
+## Decision
+
+### 1. One tile, any picture
+
+The tile is `floorplan:<token>`. Its config sits on the layout item and names one
+uploaded plan. "From above" and "From the port quarter" are two plans, not two
+features. A page can hold several tiles, and two tiles can share a plan.
+
+The tile adds no alarm bar, boat name or clock. The dashboard has them already.
+
+### 2. A plan is one uploaded package
+
+A zip holds `floorplan.json` and the pictures it names:
+
+```json
+{
+  "name": "Main deck",
+  "size": [2485, 1245],
+  "night": "night.webp",
+  "day": "day.webp",
+  "lights": [
+    {
+      "label": "Galley Lights",
+      "image": "galley-lights.webp",
+      "path": "electrical.switches.czone.galley-lights",
+      "dimmable": true,
+      "lamps": [[0.41, 0.82], [0.47, 0.82]]
+    }
+  ]
+}
+```
+
+- **Pictures:** `night` and `day` are required. Every picture is PNG, JPEG or
+  WebP, exactly `size` pixels, at most 4096 px on the long side.
+- **Lights:** optional, at most 32. Each names its switch, a picture of that
+  circuit's light alone at full brightness on black, and at least one lamp. No
+  two lights share a path. A picture from the port quarter has none.
+- **Honest pictures:** `night` and `day` show every light off and nobody aboard.
+  A picture with the saloon lit says the saloon is lit.
+- **Size:** 25 MiB, packed or unpacked.
+
+Helmcentral reads the manifest first, extracts only the files it names into a
+temporary directory, counts the bytes it writes, and renames the directory into
+`FLOORPLANS_DIR` (default `data/floorplans`) once every check passes. A name
+holding `..`, a leading `/`, a link, or a file the manifest doesn't name fails the
+upload. The message names the fault.
+
+Each upload gets a new random id, and a plan never changes under its id, so its
+pictures can be cached for good. A corrected plan is a new upload that the
+operator points the tile at. The readings live on the tile, so they stay put.
+
+| Route | Does |
+|---|---|
+| `POST /api/floorplans` | takes a package |
+| `GET /api/floorplans` | lists the plans |
+| `GET /api/floorplans/:id/:file` | serves a picture the manifest names, and nothing else |
+| `DELETE /api/floorplans/:id` | removes a plan; refused while a tile uses it, naming the pages |
+| `GET /api/floorplans/:id/lights` | says which lights take commands (§5) |
+| `PUT /api/floorplans/:id/lights/:index` | switches one light (§5) |
+
+Uploading and deleting are admin only, because a plan decides which circuits the
+tile can switch. A delete and a page save take the dashboard pages lock first and
+the plan store's lock second, so a save can't add a tile for a plan that is being
+deleted.
+
+### 3. Readings, pinned or in the column
+
+The tile holds an ordered list of at most 24 readings. Each is one of two sorts:
+
+- **An equipment reading** names an item and one of its measures, as a gauge does.
+  Its path, name, units and warning levels follow the item. The dialog offers only
+  measures the item's profile describes, and a tank's level. For any other measure
+  nothing says what unit it is in or when it is too high.
+- **A built-in reading** is one of: house bank, DC load, solar, true wind,
+  pressure, depth, anchor. Each uses the value its own tile shows, with an age of
+  its own (§7).
+
+A reading with a pin is drawn on the picture. A reading without one goes in the
+column. That is the only difference between them.
+
+A pin stores its point as `[x, y]` fractions of the picture, the height of its
+label, and the side of the line the words sit on. The line is vertical, and the
+label height may run from -0.15 to 1.15, so labels can stand clear above and
+below the boat, as in "From above", or over the picture, as in "From the port
+quarter". A label over the picture sits on a card-coloured plate: a shadow alone
+can't keep white text legible on a day picture.
+
+A tank also draws its level bar and its warning mark. A reading at its warning or
+alarm level turns amber or red and gains a warning icon, so colour is never the
+only sign.
+
+The operator places a pin by tapping the picture in the tile's dialog. Dragging
+comes in the second pull request.
+
+### 4. How it draws
+
+The pictures are stacked images in one box, with no canvas and no WebGL.
+
+- **Night theme, or a page with the instrument skin:** the night picture, with
+  each lit circuit's picture added by `mix-blend-mode: plus-lighter` at an opacity
+  equal to its level. Pools of light overlap and brighten as real ones do.
+- **Day theme:** the day picture, with amber dots at the lamps of each lit
+  circuit. Added light washes out a sunlit deck.
+
+A light is **on** when `.state` is 1 and, if it dims, its level is above 0. A
+circuit that doesn't dim draws at full brightness.
+
+The tile measures itself, not the window:
+
+| Tile width | Layout |
+|---|---|
+| 1340 px and over | column beside the picture |
+| 1080 to 1339 px | column below the picture |
+| under 1080 px | picture with dots, then every reading in one list |
+
+The list also holds the lights, so a phone needs no accurate tap on a small lamp.
+The tile doesn't suit a 1920 × 360 strip.
+
+### 5. Switching a light
+
+Tapping a lamp opens a panel with the light's name, On and Off, and a level slider
+if it dims. The first tap switches nothing. Lamps on different circuits sit
+centimetres apart on the plan, and a thumb covers several.
+
+- **The browser names a light, never a path.** It sends the plan, the light's index
+  and `{"on": true}` or `{"level": 0.6}`. The server finds the path in the
+  manifest.
+- **The server refuses** a circuit that any equipment item holds as a source, so a
+  plan can't get round the rules that guard a pump or the hot water heater. The
+  refusal needs the item to exist: see "What it can't do". It also refuses one whose metadata doesn't say it takes commands, and one
+  with no fresh reading.
+- **One press sends one request,** through ADR 0319's `putSwitchOnce`. Nothing is
+  retried: on some circuits a second press undoes the first. A circuit takes one
+  command at a time, from any screen, and the slider sends when it is let go.
+- **The picture waits for the boat.** The panel says "Turning on" until the reading
+  changes. The light is never drawn on because somebody pressed On.
+- **A failure stays in the panel,** in words: "Galley Lights didn't confirm. Check
+  the light." There is no alarm and no time limit. A light left on is not a pump
+  left on.
+
+Any session with write access can switch a light, and so can a wall display. A
+wall display can't run a pump because a pump can do harm unattended; a light
+can't. Mate switches nothing, as before.
+
+A circuit that takes no commands shows its state, and its panel says "This light
+can't be switched from here." The live stream carries no metadata, so the server
+reads `supportsPut` from SignalK and answers for the whole plan when the tile
+opens. If it can't, the panel says so and offers no switch. On this boat that covers the cockpit accent and
+floor lights, which the bridge can read but not press.
+
+### 6. What else the tile controls
+
+Every control reuses one that exists. The tile adds no second way to run anything.
+
+- **A waste tank with a pump:** tapping its reading opens the pump panel of ADR
+  0319, with its time limit, its alarms and its refusal on wall displays.
+- **The security alarm:** an option puts Off, Aboard and Away at the top of the
+  column. It is the Security Alarm tile's own switch, PIN included.
+
+There is no general switch. A circuit is a light a plan names, or it belongs to
+equipment with rules of its own.
+
+### 7. What it shows when it can't read
+
+- **A reading over 120 seconds old** shows `—` and how long it has been silent. It
+  never keeps its last value. Each reading is judged alone: a dead tank sender
+  says nothing about the wind.
+- **A light with no fresh reading** draws dark. Its lamps show a hollow ring, not
+  nothing, because dark alone reads as off. Its panel says "No reading" and offers
+  no switch.
+- **A light that contradicts its manifest,** by reporting a level when it isn't
+  marked `dimmable` or the reverse, is treated the same way, and its panel says
+  "The plan doesn't match this circuit."
+- **Every light silent:** the header says "Lights not reporting". The readings
+  carry on.
+- **Equipment deleted:** the reading says so, and doesn't fall back to a path.
+- **Plan missing from disk:** the tile says "Floorplan not found" and lists its
+  readings without a picture. The page can still be saved.
+
+Light and equipment paths register in `gaugeBoundPaths`, so values and ages ride
+the `gauge-values` event.
+
+Built-in readings need new work on the server, because the feeds behind them can't
+keep the 120-second rule:
+
+- **House bank and DC load:** the feed's age is the newest timestamp anywhere under
+  `electrical`. The lighting bridge writes there every 30 seconds, so a dead
+  battery monitor would look live for as long as the bridge runs.
+- **True wind:** the value lasts five minutes, and live apparent wind keeps the
+  feed's age fresh.
+- **Pressure:** the browser polls for it every minute, the answer has no age, and
+  the value lasts five minutes.
+
+The server therefore sends each built-in reading a floorplan uses with the age of
+the very paths its value came from.
+
+## What it can't do
+
+- **Know a bulb works.** It shows the circuit, not the lamp.
+- **Tell a light from any other circuit.** A plan could name a pump or a relay as a
+  light. The server refuses it only if an equipment item holds that switch. With no
+  item, On would start a pump that has no time limit and no alarm. Two other things
+  stand in the way: admin-only uploads, which mean nothing while login is off, and
+  the bridge's own allowed list, which has to include the tank pumps.
+- **Mark what the picture can't show.** From the port quarter, a tank in the far
+  hull gets a pin on the hull side, not on the tank.
+
+## Order of work
+
+1. **Readings.** Upload, both themes, the column, the three layouts, missing
+   readings and the built-in readings' own ages. The dialog places a pin by tap.
+2. **Editing and security.** Dragging pins and labels, and the security switch.
+3. **Lights, shown.** Pools, lamps and the header's count.
+4. **Lights, switched.** The panel, the route and the pump panel on a tank.
+
+The fourth is not released until every switchable light has gone on, off and, if
+it dims, to a set level, with the operator at the switching display. ADR 0319 set
+that rule after a pump that started would not stop. Before then, every switch on
+the bridge's allowed list that isn't a light must belong to an equipment item.
+
+## To test at the boat
+
+- **Setting a level on a light that is off.** We don't know whether it comes on.
+  Until we do, the slider is disabled while the light is off.
+- **Blending on a wall display.** Ten blended layers may be too much for its
+  browser.
+
+## Rejected
+
+- **A page type of its own.** A tile already gets a page, a skin and a wall
+  display.
+- **Two tiles, one for lights and one for readings.** Same deck, twice.
+- **Tap to toggle.** Quicker, and wrong each time a thumb lands on the next lamp.
+- **An equipment item per light.** Ten entries in Inventory with no service
+  history, made only to hold a path the plan already holds.
+- **Readings stored in the package.** Moving a label would mean building and
+  uploading a zip.
+- **Raw SignalK paths as readings.** They would bring back the names and warning
+  levels that equipment items replaced.
+
+## Out of scope
+
+- Zoom and pan, blinds, colour lighting, scenes and schedules.
+- Turning several lights on or off at once.
+- Building pictures. Helmcentral takes the package as given; for this boat, a
+  script renders it from the 3D model.
+- Mate reading the plan.
+
+## Consequences
+
+- **The pictures need work first.** The rendered decks need a `floorplan.json` and
+  lamp positions. The port quarter picture has lit rooms and people in it, and
+  needs a day and a night version with neither.
+- **The pictures stay out of the repo.** They show one boat, and Helmcentral ships
+  none.
+- **Plans survive an upgrade,** because `data/floorplans` sits in the volume that
+  holds the rest of the data.
+- **Help pages:** the dashboard page gains the tile, and two how-tos cover building
+  a plan and placing readings. They come with the code, as does the CHANGELOG
+  entry.

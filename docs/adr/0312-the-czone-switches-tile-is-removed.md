@@ -11,6 +11,8 @@ leave the polls that follow the mounted pages),
 of the generator, switches and autopilot tiles that carry controls) and
 [ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md) (the switch reader the
 heater uses now lives in `signalk_switches.go`, not `czone.go`).
+[ADR 0322](0322-a-floorplan-tile-shows-the-boat-and-switches-its-lights.md)
+switches the lights a floorplan names.
 
 ## Context
 
