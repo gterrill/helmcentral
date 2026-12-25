@@ -156,6 +156,8 @@ function stubBackend(held: AlarmTransportConfig, stored: Record<string, string>,
       writes.push('secrets')
     } else if (method === 'POST' && url.endsWith('/api/alarm-transports')) {
       if (JSON.stringify(body.ntfy) !== JSON.stringify(config.ntfy) && refuse(body)) return needsPin()
+      // An enabled ntfy with a blank server is filled in before the comparison.
+      if (body.ntfy.enabled && body.ntfy.server === '') body.ntfy.server = 'https://ntfy.sh'
       if (body.ntfy.server !== config.ntfy.server) secrets.delete('NTFY_TOKEN')
       if (body.smtp.host !== config.smtp.host || body.smtp.username !== config.smtp.username) secrets.delete('SMTP_PASSWORD')
       config = { ...body, security_pin: undefined }
@@ -264,6 +266,17 @@ describe('useAlarmTransports save', () => {
     expect(backend.writes).toEqual(['config'])
     await waitFor(() => expect(result.current.config.ntfy.server).toBe('https://new.example'))
     expect(result.current.secretsPresent.NTFY_TOKEN).toBeUndefined()
+  })
+
+  it('keeps a token entered with a blank server on first setup', async () => {
+    const blank = { ...emptyTransportConfig(), ntfy: { enabled: false, server: '', topic: '' } }
+    stubBackend(blank, {})
+    const result = await loaded()
+
+    const next = { ...blank, ntfy: { enabled: true, server: '', topic: 'alarms' } }
+    await act(async () => { await result.current.save(next, { NTFY_TOKEN: 'tk_new' }) })
+
+    expect(result.current.secretsPresent.NTFY_TOKEN).toBe(true)
   })
 
   it('still drops the old token when the server changes and no new token is given', async () => {
