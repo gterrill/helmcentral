@@ -11,6 +11,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { isInOverlay } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 
 // ADR 0142: the CRUD page shell - title, an optional back control or
@@ -56,13 +57,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.closest('input, textarea, select')) return true
   return target.closest('[contenteditable]:not([contenteditable="false"])') !== null
-}
-
-// A key pressed inside an open dialog or menu belongs to it: moving page
-// underneath would swap the record the dialog is about.
-function isInOverlay(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false
-  return target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !== null
 }
 
 export interface PageProps {

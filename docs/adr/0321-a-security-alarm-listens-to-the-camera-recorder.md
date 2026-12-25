@@ -167,6 +167,24 @@ would sound), and a receiver ashore for the heartbeat.
 
 The Off / Aboard / Away switch moved from the top of the alarms panel to a
 Security Alarm tile. It goes on any page the operator chooses, including a wall
-display. A wall has no keyboard for the PIN, so there the tile can arm the alarm
-but not lower it (off, or Away to Aboard), and says to use a phone or laptop. The alarm cards and
+display. A wall has no keyboard for the PIN, so there the tile could arm the
+alarm but not lower it (the next amendment changes this). The alarm cards and
 their Acknowledge stay in the panel.
+
+## Amendment, 2026-12-26: a keypad for the PIN, on the wall too
+
+The PIN prompt gained a keypad and is now mounted on wall displays, so a wall can
+lower the alarm like any other screen. The text box stays for a real keyboard.
+
+- **Idle cancel:** On a wall the prompt cancels itself after 30 seconds with no
+  tap or keypress, so it never sits over the wall's pages. It does not cancel
+  while a PIN is being checked. Other screens have no timeout.
+- **No answer:** The tile gives up on a mode change after 15 seconds, so a
+  dropped link cannot leave "Checking…" over the wall. The change may still have
+  reached the boat, so the tile says to check the mode before trying again.
+- **The screen's shape:** The prompt is drawn outside the wall's turned and
+  scaled canvas, so it turns itself on a display mounted upside down, and it puts
+  the keypad beside the box on a screen too short to stack them.
+- **Wrong tries:** A wrong PIN tapped at the wall counts towards the same wait as
+  any other, so it slows the PIN for every screen. Any device on the network can
+  already do that, and we accept it.

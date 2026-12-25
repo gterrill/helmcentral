@@ -12,10 +12,8 @@ the security alarm](../how-to/set-up-the-security-alarm.md) has the steps.
 
 Once a camera is set up, add the **Security Alarm** tile to a page, and use it
 to turn the alarm on and off. Put it on the page your phone opens too, since
-you turn the alarm off from the phone before you step aboard. A wall display
-can show the tile and turn the alarm on, but it has no keyboard for the PIN, so
-it can't lower the alarm (turn it off, or go from Away to Aboard). Do that from
-a phone or laptop.
+you turn the alarm off from the phone before you step aboard. It works on a
+wall display too, including turning the alarm off.
 
 | Mode | Which cameras raise an alarm |
 | --- | --- |
@@ -45,9 +43,16 @@ alarm off. You need it to:
 - acknowledge a security alarm, on any screen
 - change the security settings, or the ntfy settings the alerts go out by
 
-Turning the alarm on doesn't need it. After five wrong PINs, everyone has to
-wait 30 seconds between tries, and your phone gets a message. The wait applies
-to the right PIN too, but it never locks you out for good.
+Turning the alarm on doesn't need it.
+
+When Helmcentral asks for the PIN there's a keypad under the box, so you can
+tap it in on a touchscreen with no keyboard. On a wall display the prompt closes
+if you leave it untouched for 30 seconds, so that it doesn't stay over the
+pages, and nothing is changed.
+
+After five wrong PINs, everyone has to wait 30 seconds between tries, and your
+phone gets a message. The wait applies to the right PIN too, but it never locks
+you out for good.
 
 ## What you get
 

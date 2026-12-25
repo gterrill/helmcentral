@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AlarmBanner } from '@/components/alarm-banner'
 import { SecurityAlarmTile } from '@/components/security-alarm-tile'
@@ -115,5 +115,49 @@ describe('acknowledging a security alarm', () => {
     render(<AlarmBanner alarms={[person]} onOpen={vi.fn()} onAcknowledge={onAcknowledge} forecastWarnings={null} />)
     fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }))
     await waitFor(() => expect(onAcknowledge).toHaveBeenCalledWith(person.rule_id))
+  })
+})
+
+describe('a mode change the boat never answers', () => {
+  const NO_ANSWER = "The boat didn't answer in time. Check the mode before you try again."
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    // AbortSignal.timeout keeps its own clock, so drive it from the fake one.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(new DOMException('signal timed out', 'TimeoutError')), ms)
+      return controller.signal
+    })
+    // Asks for the PIN, then goes quiet: only the signal ends the request.
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { pin?: string }
+      if (body.pin === undefined) {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'Enter the security PIN.', needs_pin: true }), { status: 403 }))
+      }
+      return new Promise<Response>((_, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)) })
+    }))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  const flush = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  it('gives up after 15 seconds, closes the prompt and hands the buttons back', async () => {
+    render(<><SecurityAlarmTile status={status({ mode: 'away', effective: 'away' })} /><SecurityPinDialog idleCancelMs={30_000} /></>)
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }))
+    await flush()
+    fireEvent.change(screen.getByLabelText('Security PIN'), { target: { value: '246810' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    await flush(14_999)
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+    await flush(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent(NO_ANSWER)
+    expect(chosen()).toEqual(['Away'])
+    for (const name of ['Off', 'Aboard', 'Away']) expect(screen.getByRole('button', { name })).toBeEnabled()
   })
 })
