@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { landAnchorWatch } from './helpers/anchor-watch-poll'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { App } from '../App'
 import { installFakeTelemetryStream } from './helpers/fake-telemetry-stream'
 import type { DashboardPage } from '@/hooks/use-dashboard-pages'
@@ -19,6 +19,9 @@ import { DEFAULT_DWELL_SECONDS } from '@/lib/displays'
 import type { LampStripWidgetConfig } from '@/lib/dashboard-widgets'
 import type { Display } from '@/lib/displays'
 import { registerMateWatch, removeMateWatch } from '@/lib/mate-watch-store'
+import { PIN_NOT_ENTERED, withSecurityPin } from '@/lib/security-pin'
+import { ApiError } from '@/lib/api-query'
+import type { SecurityStatus } from '@/hooks/use-alarms'
 
 // A configured ribbon (ADR 0082), so "does it render" tests below are
 // actually exercising something: the ribbon is normally null in this test
@@ -214,10 +217,13 @@ vi.mock('@/hooks/use-displays', () => ({
 const { mockAlarmsState } = vi.hoisted(() => ({
   mockAlarmsState: { alarms: [] as ActiveAlarm[] },
 }))
+const { mockSecurityState } = vi.hoisted(() => ({
+  mockSecurityState: { status: null as SecurityStatus | null },
+}))
 
 vi.mock('@/hooks/use-alarms', () => ({
   isSecurityAlarm: () => false,
-  useSecurityStatus: () => null,
+  useSecurityStatus: () => mockSecurityState.status,
   // The shell holds the store; the surfaces read it through these (ADR 0215).
   useAlarmListComparedOn: () => mockAlarmsState.alarms,
   sameShownAlarm: () => true,
@@ -975,3 +981,109 @@ describe('App at / (dashboard authoring)', () => {
   })
 })
 
+
+describe('the security PIN prompt', () => {
+  const needsPin = () => new ApiError('Enter the security PIN.', 403, undefined, { needs_pin: true })
+  const guarded = async (pin?: string) => {
+    if (pin === undefined) throw needsPin()
+    return 'done'
+  }
+
+  beforeEach(() => {
+    mockDisplaysState.displays = [FLYBRIDGE]
+    mockDisplaysState.loading = false
+    mockPagesState.pages = [page('p1', 'Security', [{ id: 'security-alarm', x: 0, y: 0, w: 4, h: 5 }], { display_id: 'd1', dwell_seconds: 30 })]
+    mockPagesState.loading = false
+    mockPagesState.error = null
+    mockSecurityState.status = {
+      set_up: true, mode: 'away', effective: 'away', away_in_seconds: 0, recorder: 'ok', ntfy_on: true,
+    }
+    return () => { mockSecurityState.status = null; vi.useRealTimers() }
+  })
+
+  it('lets the wall turn the alarm off, with the PIN from the keypad', async () => {
+    const sent: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/api/security/mode')) return { ok: false, json: async () => ({}) }
+      const body = JSON.parse(String(init?.body))
+      sent.push(body)
+      return body.pin === undefined
+        ? new Response(JSON.stringify({ error: 'Enter the security PIN.', needs_pin: true }), { status: 403 })
+        : new Response(JSON.stringify({ ...mockSecurityState.status, mode: 'off', effective: 'off' }), { status: 200 })
+    }))
+    window.history.pushState({}, '', '/display/flybridge')
+    render(<App />)
+
+    const off = await screen.findByRole('button', { name: 'Off' })
+    expect(off).toBeEnabled()
+    fireEvent.click(off)
+    expect(await screen.findAllByRole('dialog')).toHaveLength(1)
+    for (const name of '246810') fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true'))
+    expect(sent).toEqual([{ mode: 'off' }, { mode: 'off', pin: '246810' }])
+  })
+
+  it("keeps the prompt's keys away from the wall remote", async () => {
+    window.history.pushState({}, '', '/display/flybridge')
+    render(<App />)
+    await screen.findByRole('button', { name: 'Off' })
+    const toast = screen.getByTestId('display-remote-toast')
+
+    let ended: Promise<void> = Promise.resolve()
+    act(() => { ended = expect(withSecurityPin(guarded)).rejects.toThrow(PIN_NOT_ENTERED) })
+    const box = await screen.findByLabelText('Security PIN')
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+    // fireEvent answers false when a handler called preventDefault, which
+    // would stop the key pressing the focused button.
+    const seven = screen.getByRole('button', { name: '7' })
+    expect(fireEvent.keyDown(box, { key: 'Enter' })).toBe(true)
+    expect(fireEvent.keyDown(seven, { key: 'Enter' })).toBe(true)
+    expect(fireEvent.keyDown(seven, { key: ' ', code: 'Space' })).toBe(true)
+    expect(fireEvent.keyDown(box, { key: 'ArrowRight' })).toBe(true)
+    expect(toast).toHaveClass('opacity-0')
+
+    fireEvent.keyDown(box, { key: 'Escape' })
+    await ended
+    expect(toast).toHaveClass('opacity-0')
+
+    // With the prompt gone the remote has the keys again.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(fireEvent.keyDown(document.body, { key: 'Enter' })).toBe(false)
+    await waitFor(() => expect(toast).toHaveClass('opacity-100'))
+  })
+
+  it.each([
+    ['upright', 0, false],
+    ['upside down', 180, true],
+  ] as const)('on an %s wall turns with the screen and cancels after 30 seconds', async (_, rotate, turned) => {
+    mockDisplaysState.displays = [{ ...FLYBRIDGE, rotate }]
+    window.history.pushState({}, '', '/display/flybridge')
+    render(<App />)
+    await screen.findByRole('button', { name: 'Off' })
+
+    vi.useFakeTimers()
+    const ended = vi.fn()
+    withSecurityPin(guarded).then(ended, (err: Error) => ended(err.message))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByRole('dialog').classList.contains('rotate-180')).toBe(turned)
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(ended).toHaveBeenCalledWith(PIN_NOT_ENTERED)
+  })
+
+  it('is there once on the dashboard, with no idle cancel', async () => {
+    window.history.pushState({}, '', '/')
+    render(<App />)
+    await screen.findAllByText('Security')
+
+    vi.useFakeTimers()
+    const ended = vi.fn()
+    withSecurityPin(guarded).then(ended, (err: Error) => ended(err.message))
+    await act(() => vi.advanceTimersByTimeAsync(3_600_000))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(ended).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+  })
+})

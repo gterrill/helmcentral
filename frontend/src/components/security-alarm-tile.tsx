@@ -15,21 +15,6 @@ const MODES: { mode: SecurityMode; label: string }[] = [
   { mode: 'away', label: 'Away' },
 ]
 
-/**
- * True when moving from one mode to the other lowers the alarm, which takes the
- * PIN. Mirrors securityReduces in backend/security.go. A wall display has no
- * PIN box, so it leaves these buttons off.
- */
-function lowers(from: SecurityMode, to: SecurityMode): boolean {
-  return to !== from && (to === 'off' || from === 'away')
-}
-
-function wallSentence(mode: SecurityMode): string | null {
-  if (mode === 'away') return 'Choose Aboard or Off from a phone or laptop.'
-  if (mode === 'aboard') return 'Turn it off from a phone or laptop.'
-  return null
-}
-
 function modeSentence(status: SecurityStatus): string {
   if (status.mode !== status.effective) {
     const wait = `Away starts in ${status.away_in_seconds} ${status.away_in_seconds === 1 ? 'second' : 'seconds'}.`
@@ -51,13 +36,16 @@ function problemSentence(status: SecurityStatus): string | null {
   return null
 }
 
+// The PIN prompt stays up, and can't be cancelled, until the request ends. A
+// link that drops mid-request would otherwise leave it there for good.
+const MODE_TIMEOUT_MS = 15_000
+const NO_ANSWER = "The boat didn't answer in time. Check the mode before you try again."
+
 const ICON = <ShieldCheck className="h-3.5 w-3.5 text-gauge-secondary" />
 
 interface SecurityAlarmTileProps {
   /** Null until the alarms stream's first event: the tile shows a placeholder. */
   status: SecurityStatus | null
-  /** On a wall display, which has no PIN prompt: it can arm, not lower the alarm. */
-  wall?: boolean
   /** Cosmetic only: the server refuses a change from a session that may not write. */
   readOnly?: boolean
   /** Opens Settings, Security alarm; absent where nobody can follow it. */
@@ -65,7 +53,7 @@ interface SecurityAlarmTileProps {
 }
 
 /** The security alarm's switch, a tile for any dashboard page. */
-export function SecurityAlarmTile({ status, wall = false, readOnly = false, onOpenSettings }: SecurityAlarmTileProps) {
+export function SecurityAlarmTile({ status, readOnly = false, onOpenSettings }: SecurityAlarmTileProps) {
   if (status === null) {
     return (
       <Tile title="Security Alarm" icon={ICON}>
@@ -87,10 +75,10 @@ export function SecurityAlarmTile({ status, wall = false, readOnly = false, onOp
       </Tile>
     )
   }
-  return <SecurityAlarmSwitch heard={status} wall={wall} readOnly={readOnly} />
+  return <SecurityAlarmSwitch heard={status} readOnly={readOnly} />
 }
 
-function SecurityAlarmSwitch({ heard, wall, readOnly }: { heard: SecurityStatus; wall: boolean; readOnly: boolean }) {
+function SecurityAlarmSwitch({ heard, readOnly }: { heard: SecurityStatus; readOnly: boolean }) {
   // The server's answer to a press stands until its next word on the stream.
   const [answer, setAnswer] = useState<{ after: SecurityStatus; status: SecurityStatus } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -103,10 +91,11 @@ function SecurityAlarmSwitch({ heard, wall, readOnly }: { heard: SecurityStatus;
     setBusy(true)
     setError(null)
     try {
-      const next = await withSecurityPin((pin) => apiRequest<SecurityStatus>('/api/security/mode', { method: 'PUT', json: { mode, pin } }))
+      const next = await withSecurityPin((pin) => apiRequest<SecurityStatus>('/api/security/mode', { method: 'PUT', json: { mode, pin }, signal: AbortSignal.timeout(MODE_TIMEOUT_MS) }))
       setAnswer({ after: heard, status: next })
     } catch (err) {
-      if (!(err instanceof PinCancelledError)) setError(errorMessage(err))
+      if (err instanceof DOMException && err.name === 'TimeoutError') setError(NO_ANSWER)
+      else if (!(err instanceof PinCancelledError)) setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -123,12 +112,11 @@ function SecurityAlarmSwitch({ heard, wall, readOnly }: { heard: SecurityStatus;
           onValueChange={(value) => { void choose(value[0] as SecurityMode | undefined) }}
         >
           {MODES.map(({ mode, label }) => (
-            <ToggleGroupItem key={mode} value={mode} disabled={wall && lowers(status.mode, mode)} className="min-h-11 min-w-20">{label}</ToggleGroupItem>
+            <ToggleGroupItem key={mode} value={mode} className="min-h-11 min-w-20">{label}</ToggleGroupItem>
           ))}
         </ToggleGroup>
         <p role="status" className="text-sm text-foreground/90">{modeSentence(status)}</p>
         {problem && <p className="text-xs text-amber-600 dark:text-amber-400">{problem}</p>}
-        {wall && wallSentence(status.mode) && <p className="text-xs text-muted-foreground">{wallSentence(status.mode)}</p>}
         {readOnly && <p className="text-xs text-muted-foreground">View only: this sign-in can&apos;t switch the alarm.</p>}
         {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       </div>
@@ -137,6 +125,6 @@ function SecurityAlarmSwitch({ heard, wall, readOnly }: { heard: SecurityStatus;
 }
 
 /** The Security Alarm tile with its status from the alarms stream. */
-export const LiveSecurityAlarmTile = memo(function LiveSecurityAlarmTile({ wall, readOnly, onOpenSettings }: { wall?: boolean; readOnly?: boolean; onOpenSettings?: () => void }) {
-  return <SecurityAlarmTile status={useSecurityStatus()} wall={wall} readOnly={readOnly} onOpenSettings={onOpenSettings} />
+export const LiveSecurityAlarmTile = memo(function LiveSecurityAlarmTile({ readOnly, onOpenSettings }: { readOnly?: boolean; onOpenSettings?: () => void }) {
+  return <SecurityAlarmTile status={useSecurityStatus()} readOnly={readOnly} onOpenSettings={onOpenSettings} />
 })

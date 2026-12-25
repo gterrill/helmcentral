@@ -241,7 +241,7 @@ export const WidgetHost = memo(function WidgetHost({
     case 'hot-water':
       return <LiveHotWaterTile onOpenSetup={actions.onOpenHotWaterSetup} readOnly={readOnly} distanceUnits={distanceUnits} />
     case 'security-alarm':
-      return <LiveSecurityAlarmTile wall={!interactive} readOnly={readOnly} onOpenSettings={actions.onOpenSecuritySettings} />
+      return <LiveSecurityAlarmTile readOnly={readOnly} onOpenSettings={actions.onOpenSecuritySettings} />
     default:
       return null
   }

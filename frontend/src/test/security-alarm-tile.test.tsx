@@ -22,8 +22,6 @@ const status = (over: Partial<SecurityStatus> = {}): SecurityStatus => ({
   set_up: true, mode: 'off', effective: 'off', away_in_seconds: 0, recorder: 'ok', ntfy_on: true, ...over,
 })
 
-const WALL_LINE = 'Turn it off from a phone or laptop.'
-
 beforeEach(() => { heard = null })
 
 describe('the Security Alarm tile', () => {
@@ -81,32 +79,6 @@ describe('the Security Alarm tile', () => {
     render(<SecurityAlarmTile status={status({ set_up: false })} />)
     expect(screen.getByText("The security alarm isn't set up.")).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull()
-  })
-
-  const disabled = () => ['Off', 'Aboard', 'Away'].filter((name) => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled)
-
-  it('on a wall in Away, cannot lower the alarm and says where to', () => {
-    render(<SecurityAlarmTile status={status({ mode: 'away', effective: 'away' })} wall />)
-    expect(disabled()).toEqual(['Off', 'Aboard'])
-    expect(screen.getByText('Choose Aboard or Off from a phone or laptop.')).toBeInTheDocument()
-  })
-
-  it('on a wall in Aboard, can arm Away but not turn it off', () => {
-    render(<SecurityAlarmTile status={status({ mode: 'aboard', effective: 'aboard' })} wall />)
-    expect(disabled()).toEqual(['Off'])
-    expect(screen.getByText(WALL_LINE)).toBeInTheDocument()
-  })
-
-  it('on a wall in Off, can arm either mode and has no line', () => {
-    render(<SecurityAlarmTile status={status()} wall />)
-    expect(disabled()).toEqual([])
-    expect(screen.queryByText(/phone or laptop/)).toBeNull()
-  })
-
-  it('off the wall, nothing is disabled for want of a PIN box', () => {
-    render(<SecurityAlarmTile status={status({ mode: 'away', effective: 'away' })} />)
-    expect(disabled()).toEqual([])
-    expect(screen.queryByText(/phone or laptop/)).toBeNull()
   })
 
   it('is a built-in widget with a floor it cannot shrink below', () => {

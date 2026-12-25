@@ -15,3 +15,9 @@ export function isComposing(e: KeyboardEvent | globalThis.KeyboardEvent): boolea
 export function isSubmitEnter(e: KeyboardEvent): boolean {
   return e.key === 'Enter' && !isComposing(e)
 }
+
+/** A key pressed inside an open dialog or menu belongs to it, not to whatever is listening underneath. */
+export function isInOverlay(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]') !== null
+}

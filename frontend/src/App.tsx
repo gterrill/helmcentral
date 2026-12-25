@@ -303,6 +303,9 @@ const NOTE_EDITOR_PREFETCH_IDLE_TIMEOUT_MS = 2000
 // pill) stays up after a swipe changes the page, before it clears itself.
 const SWIPE_PAGE_TOAST_MS = 1500
 
+// How long a wall display's PIN prompt waits untouched before it cancels itself.
+const WALL_PIN_IDLE_MS = 30_000
+
 /**
  * ADR 0110: `/` (and every other collapse-to-first-page case — an unknown
  * deep-linked page id, a page that just got deleted) has to land on the
@@ -1874,6 +1877,9 @@ function AppShell() {
               paused={displayRotation.paused}
             />
             <DisplayUpdatedNotice current={versionWatch.current} />
+            {/* The wall has no keyboard: it types on the keypad, and a prompt
+                left alone closes so it never stays over the wall's pages. */}
+            <SecurityPinDialog idleCancelMs={WALL_PIN_IDLE_MS} upsideDown={wallDisplay.rotate === 180} focusBox={false} />
           </>
         }
       >

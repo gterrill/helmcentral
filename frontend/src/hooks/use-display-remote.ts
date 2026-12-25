@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 
+import { isInOverlay } from '@/lib/keyboard'
+
 export interface DisplayRemoteActions {
   /** Step forward and restart the dwell (useDisplayRotation's `next`). */
   next: () => void
@@ -74,6 +76,9 @@ export function useDisplayRemote(actions: DisplayRemoteActions): void {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      // The PIN prompt's keys are its own: Enter must submit it or press its
+      // keys, not pause the rotation behind it.
+      if (isInOverlay(event.target)) return
       for (const action of Object.keys(DISPLAY_REMOTE_KEYS) as RemoteAction[]) {
         if (matchesAction(event, DISPLAY_REMOTE_KEYS[action])) {
           event.preventDefault()
