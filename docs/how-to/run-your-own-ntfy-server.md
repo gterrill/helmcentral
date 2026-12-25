@@ -113,12 +113,10 @@ computer, in a terminal or over ssh. Each `user add` asks you for a password.
    Tailscale name, because the Helmcentral app can't always look up a Tailscale
    name.
 4. Set **Topic** to your topic name.
-5. Choose **Save** in the bar across the top. If the security alarm has a PIN,
+5. Paste the token into **Access token**.
+6. Choose **Save** in the bar across the top. If the security alarm has a PIN,
    enter it when you're asked, since the security alarm depends on these
    settings.
-6. Now paste the token into **Access token** and choose **Save** again. It
-   takes a second save because saving a new server clears any token saved
-   with it, including one pasted in the same save.
 
 ## 4. Set up the phone
 

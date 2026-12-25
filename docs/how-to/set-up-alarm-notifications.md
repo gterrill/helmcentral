@@ -34,6 +34,5 @@ that transport's token or password. Changing the destination clears the
 credential that belonged to it, and the transport stays quiet until you paste
 it back in. Changing an SMTP username clears its password for the same reason.
 
-This applies to a token or password you enter in the same save as the new
-server, too. Save the new server first, then enter the token or password and
-save again.
+You can paste the new token or password in the same save as the new server.
+Helmcentral clears the old one and keeps the one you just entered.
