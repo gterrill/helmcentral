@@ -27,8 +27,7 @@ import {
   type AlarmRule,
   type AlarmRuleDraft,
 } from '@/hooks/use-alarm-rules'
-import { COLLISION_ALARM_RULE_PREFIX, isSecurityAlarm, type ActiveAlarm, type AlarmMateReview, type SecurityStatus } from '@/hooks/use-alarms'
-import { SecurityAlarmTile } from '@/components/security-alarm-tile'
+import { COLLISION_ALARM_RULE_PREFIX, isSecurityAlarm, type ActiveAlarm, type AlarmMateReview } from '@/hooks/use-alarms'
 import { formatAppLocation } from '@/lib/app-location'
 import { runCostLabel } from '@/lib/watches'
 import { joinEquipmentLabel, labelEquipmentList } from '@/lib/maintenance-equipment-labels'
@@ -86,8 +85,6 @@ interface AlarmsDrawerProps {
   onOpenMateReview?: (conversationId: string) => void
   /** Null until the first alarms event: not known yet, so not "All clear". */
   alarms: ActiveAlarm[] | null
-  /** The security alarm. Its switch is drawn once a camera is set up. */
-  security?: SecurityStatus | null
   onAcknowledge: (ruleId: string) => Promise<void>
   onSilence: (ruleId: string) => Promise<void>
   // Rules are lifted into App and passed down (rather than the drawer
@@ -114,7 +111,6 @@ const NO_ALARMS: ActiveAlarm[] = []
 
 export const AlarmsDrawer = memo(function AlarmsDrawer({
   alarms: knownAlarms,
-  security = null,
   onAcknowledge,
   onSilence,
   rules,
@@ -242,7 +238,6 @@ export const AlarmsDrawer = memo(function AlarmsDrawer({
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-      {security?.set_up && <SecurityAlarmTile status={security} />}
       <Tile title="Active Alarms" icon={<BellRing className="h-3.5 w-3.5 text-gauge-secondary" />}>
         {ackError && (
           <p className="mb-2 text-xs text-destructive">{ackError}</p>

@@ -15,8 +15,8 @@ import { selectTimeZone } from '@/lib/vessel-time'
 
 /**
  * Settings -> Security alarm: the camera recorder, which of its cameras watch
- * in which mode, and the PIN. The alarm is switched on and off on the Alarms
- * page, not here.
+ * in which mode, and the PIN. The alarm is switched on and off on the Security
+ * Alarm tile, not here.
  */
 export function SecurityAlarmSection() {
   const { draft, update, addCamera, updateCamera, removeCamera, hasPassword, pinSet, loadError, saveError } = useSecurityAlarmSettingsFormContext()

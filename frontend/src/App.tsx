@@ -832,6 +832,8 @@ function AppShell() {
   // wall display has none, as it has no Settings to go to.
   const openHotWaterSetupDialog = useCallback(() => setHotWaterSetupOpen(true), [])
   const openHotWaterSetup = isDisplay ? undefined : openHotWaterSetupDialog
+  const openSecuritySettingsSection = useCallback(() => openSettingsSection('security-alarm'), [openSettingsSection])
+  const openSecuritySettings = isDisplay ? undefined : openSecuritySettingsSection
 
   // Mounted unconditionally (rules of hooks) but a no-op on the wall route
   // (`enabled: !isDisplay`) - see the hook's own doc comment. Never on the
@@ -1219,8 +1221,9 @@ function AppShell() {
     onOpenHouseBankRoles: openHouseBankRoles,
     onOpenGeneratorRoles: openGeneratorRoles,
     onOpenHotWaterSetup: openHotWaterSetup,
+    onOpenSecuritySettings: openSecuritySettings,
     onAnchorImageryToggle: setShowAnchorImagery,
-  }), [openWidgetConfig, openAlarmsPanel, openForecastPanel, openAnchorWatchPanel, openHouseBankRoles, openGeneratorRoles, openHotWaterSetup])
+  }), [openWidgetConfig, openAlarmsPanel, openForecastPanel, openAnchorWatchPanel, openHouseBankRoles, openGeneratorRoles, openHotWaterSetup, openSecuritySettings])
   // Maps follow the skin of the page they sit on, not the page on screen: a
   // wall keeps its resting pages mounted (ADR 0217), and a resting map that
   // followed the showing page would swap its style every lap. One stable

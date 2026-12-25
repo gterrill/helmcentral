@@ -11,6 +11,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Breaking
+
+- **The security alarm's Off, Aboard and Away switch has moved to its own
+  tile.** It used to sit at the top of the Alarms page, and it's no longer
+  there. Add the **Security Alarm** tile to a page, and to your phone's page,
+  to turn the alarm on and off. A wall display can show the tile and arm the
+  alarm, but it can't lower it (turn it off, or go from Away to Aboard), because
+  that needs the PIN. Do that from a phone or laptop.
+
 ### Added
 
 - **A new help page shows how to run your own ntfy server.** On the public
