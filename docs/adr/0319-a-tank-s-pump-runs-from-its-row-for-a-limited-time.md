@@ -13,7 +13,7 @@ switches nothing) and
 [ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md) (a switch belongs to an
 item).
 [ADR 0322](0322-a-floorplan-tile-shows-the-boat-and-switches-its-lights.md)
-(proposed) would open the pump panel from a floorplan too.
+opens the pump panel from a floorplan too.
 
 ## Context
 

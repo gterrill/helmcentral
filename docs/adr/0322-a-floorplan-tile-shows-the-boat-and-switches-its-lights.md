@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-26). Supersedes
+Accepted (2026-12-26). Supersedes
 [ADR 0317](0317-a-floor-map-tile-shows-which-lights-are-on.md), which was never
 built: its package, its drawing and its missing-reading rules move here. Amends
 [ADR 0312](0312-the-czone-switches-tile-is-removed.md) and
