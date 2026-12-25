@@ -9,6 +9,8 @@ checking that it works.
 2. Turn on the transport you want under **Notifications**:
    - **ntfy**: set **Server** (the public `https://ntfy.sh` or your own) and
      **Topic**. If your server needs one, paste in an **Access token** too.
+     [Run your own ntfy server](run-your-own-ntfy-server.md) sets one up on the
+     computer Helmcentral runs on.
    - **Email**: set the SMTP **Server**, **Port**, **From** and **To**
      addresses. If the server requires authentication, set a **Username** and
      **Password** as well.
@@ -31,3 +33,7 @@ If you change an ntfy server or SMTP host afterwards, you'll need to re-enter
 that transport's token or password. Changing the destination clears the
 credential that belonged to it, and the transport stays quiet until you paste
 it back in. Changing an SMTP username clears its password for the same reason.
+
+This applies to a token or password you enter in the same save as the new
+server, too. Save the new server first, then enter the token or password and
+save again.
