@@ -91,19 +91,38 @@ export function useAlarmTransports() {
   const { refetch: refetchSecrets } = secretsQuery
 
   const save = useCallback(async (next: AlarmTransportConfig, secrets: Partial<Record<TransportSecretKey, string>>) => {
-    // Secrets first: saving a transport that needs a token before the token
-    // exists would leave a window where it is enabled and cannot authenticate.
-    const entries = Object.entries(secrets).filter(([, value]) => value.trim() !== '')
+    // Saving the config clears a credential whose destination changed, so
+    // secrets entered in the same save go after it. The one secret that may
+    // need the PIN, the ntfy token, goes first when nothing clears it, so
+    // every PIN check comes before the first write. A blank server on an
+    // enabled ntfy counts as changed: the backend fills in ntfy.sh, which
+    // clears the token.
+    const entered = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value.trim() !== ''))
+    const serverKept = next.ntfy.server === configQuery.data?.ntfy.server && !(next.ntfy.enabled && next.ntfy.server.trim() === '')
+    const { NTFY_TOKEN: token, ...others } = entered
+    const before: Record<string, string> = serverKept && token !== undefined ? { NTFY_TOKEN: token } : {}
+    const after: Record<string, string> = serverKept || token === undefined ? others : { ...others, NTFY_TOKEN: token }
     // The security alarm's alerts go out by ntfy, so once it has a PIN the
     // server wants it for a change to ntfy (ADR 0321).
-    await withSecurityPin(async (pin) => {
-      if (entries.length > 0) {
-        await apiRequest(SECRETS_PATH, { method: 'POST', json: { ...Object.fromEntries(entries), security_pin: pin } })
-      }
-      await apiRequest(CONFIG_PATH, { method: 'POST', json: { ...next, security_pin: pin } })
-    })
-    await Promise.all([refetchConfig(), refetchSecrets()])
-  }, [refetchConfig, refetchSecrets])
+    let configWritten = false
+    try {
+      await withSecurityPin(async (pin) => {
+        if (Object.keys(before).length > 0) {
+          await apiRequest(SECRETS_PATH, { method: 'POST', json: { ...before, security_pin: pin } })
+        }
+        await apiRequest(CONFIG_PATH, { method: 'POST', json: { ...next, security_pin: pin } })
+        configWritten = true
+        if (Object.keys(after).length > 0) {
+          await apiRequest(SECRETS_PATH, { method: 'POST', json: { ...after, security_pin: pin } })
+        }
+      })
+    } finally {
+      // Refetching the config puts the draft back to the stored copy, so a
+      // save that failed before writing it leaves the config alone and keeps
+      // what was typed.
+      await Promise.all([configWritten ? refetchConfig() : Promise.resolve(), refetchSecrets()])
+    }
+  }, [configQuery.data, refetchConfig, refetchSecrets])
 
   /**
    * Probes every enabled transport. Discovering at 3am that the ntfy topic was

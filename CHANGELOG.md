@@ -20,6 +20,16 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   Helmcentral and your phone, and reaches it over Tailscale when you're away.
   See [Run your own ntfy server](docs/how-to/run-your-own-ntfy-server.md).
 
+### Fixed
+
+- **A token pasted with a new ntfy server is kept.** Setting a new ntfy
+  **Server** and pasting its **Access token** in the same save used to lose
+  the token, so **Send Test** failed with "ntfy returned status 403" until you
+  pasted it again and saved a second time. One save now keeps it. The same
+  goes for an SMTP password entered with a new host or username. Changing the
+  server without entering a token still clears the old one, so a new server
+  never receives a token meant for the last.
+
 ## [0.73.0] - 2026-12-25
 
 ### Added
