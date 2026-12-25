@@ -89,6 +89,9 @@ Step-by-step instructions for specific jobs.
   tank.
 - [Set up alarm notifications](how-to/set-up-alarm-notifications.md): turn on
   a way for alarms to reach you, and check it works.
+- [Run your own ntfy server](how-to/run-your-own-ntfy-server.md): a private
+  server for alarm alerts on the computer Helmcentral runs on, so strangers
+  can't read them and security pictures come through.
 - [Set up the security alarm](how-to/set-up-the-security-alarm.md): connect the
   camera recorder, set the PIN and try it.
 - [Create a dashboard page](how-to/create-a-dashboard-page.md)

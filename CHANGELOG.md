@@ -11,6 +11,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Added
+
+- **A new help page shows how to run your own ntfy server.** On the public
+  ntfy.sh server, anyone who guesses your topic's name can read your alarms,
+  and Helmcentral never sends a security alarm's picture there. The page sets
+  up a private server on the computer Helmcentral runs on, with accounts for
+  Helmcentral and your phone, and reaches it over Tailscale when you're away.
+  See [Run your own ntfy server](docs/how-to/run-your-own-ntfy-server.md).
+
 ## [0.73.0] - 2026-12-25
 
 ### Added

@@ -95,7 +95,7 @@ There are five transports. None needs a paid subscription.
 
 | Transport | Notes |
 | --- | --- |
-| **ntfy** | Self-hostable, or the free public server. No account needed. |
+| **ntfy** | Self-hostable, or the free public server. No account needed. See [Run your own ntfy server](../how-to/run-your-own-ntfy-server.md). |
 | **SMTP** | Your own mail server or provider. |
 | **Webhook** | Anything that accepts an HTTP POST. |
 | **Publish to SignalK** | Broadcasts onto the boat's own instrument network, so a buzzer or an MFD already wired to it can react. Needs no internet at all. |

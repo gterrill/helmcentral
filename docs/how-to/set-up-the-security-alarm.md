@@ -12,7 +12,7 @@ You need three things:
 - **A login for Helmcentral on the recorder.** Make a new user that can view the
   cameras and can't change anything.
 - **ntfy, switched on in Settings → Alarms.** To get pictures, use your own ntfy
-  server. See [Set up alarm notifications](set-up-alarm-notifications.md).
+  server. See [Run your own ntfy server](run-your-own-ntfy-server.md).
 
 ## 1. Set the PIN
 
