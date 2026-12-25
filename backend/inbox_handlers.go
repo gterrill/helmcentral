@@ -415,7 +415,7 @@ func uploadInboxHandler(c echo.Context) error {
 	fields := map[string]string{}
 	var thumb []byte
 	thumbTooBig := false
-	up, err := receiveUploadedFile(c, dir, func(name string, part *multipart.Part) error {
+	up, err := receiveUploadedFile(c, dir, documentMaxUploadBytes, func(name string, part *multipart.Part) error {
 		defer part.Close()
 		if name == "thumb" {
 			b, rerr := io.ReadAll(io.LimitReader(part, inboxThumbMaxBytes+1))

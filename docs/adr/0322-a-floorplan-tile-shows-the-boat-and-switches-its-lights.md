@@ -103,7 +103,9 @@ operator points the tile at. The readings live on the tile, so they stay put.
 Uploading and deleting are admin only, because a plan decides which circuits the
 tile can switch. A delete and a page save take the dashboard pages lock first and
 the plan store's lock second, so a save can't add a tile for a plan that is being
-deleted.
+deleted. A save still accepts a plan that has gone missing if that page already
+used it, so a page with a missing plan stays editable. If the pages file couldn't
+be read, a delete is refused: no pages would look like no tiles.
 
 ### 3. Readings, pinned or in the column
 
@@ -111,11 +113,22 @@ The tile holds an ordered list of at most 24 readings. Each is one of two sorts:
 
 - **An equipment reading** names an item and one of its measures, as a gauge does.
   Its path, name, units and warning levels follow the item. The dialog offers only
-  measures the item's profile describes, and a tank's level. For any other measure
+  measures of the item's own source that its profile describes, and a tank's level.
+  For any other measure
   nothing says what unit it is in or when it is too high.
 - **A built-in reading** is one of: house bank, DC load, solar, true wind,
   pressure, depth, anchor. Each uses the value its own tile shows, with an age of
   its own (§7).
+
+Each built-in shows one figure: charge for the house bank, true speed and
+direction for the wind, and distance out of the alarm radius for the anchor, or
+"Not anchored". Solar adds a line when chargers have gone silent, because Victron
+can send a fresh total without them.
+
+An equipment reading raises the alarm a gauge tile would raise for the same
+measure. Otherwise the picture could show red while the alarm list stayed empty.
+Tanks raise their own alarms already. Built-in readings have no warning colour yet,
+because their levels have no common source.
 
 A reading with a pin is drawn on the picture. A reading without one goes in the
 column. That is the only difference between them.
@@ -234,7 +247,9 @@ keep the 120-second rule:
   the value lasts five minutes.
 
 The server therefore sends each built-in reading a floorplan uses with the age of
-the very paths its value came from.
+the very paths its value came from. It measures that age on its own clock, not
+against GPS time, which stops when the GPS does. While the GPS position is
+distrusted, the anchor shows no distance.
 
 ## What it can't do
 
@@ -250,7 +265,8 @@ the very paths its value came from.
 ## Order of work
 
 1. **Readings.** Upload, both themes, the column, the three layouts, missing
-   readings and the built-in readings' own ages. The dialog places a pin by tap.
+   readings and the built-in readings' own ages, in two pull requests: server, then
+   tile. The dialog places a pin by tap.
 2. **Editing and security.** Dragging pins and labels, and the security switch.
 3. **Lights, shown.** Pools, lamps and the header's count.
 4. **Lights, switched.** The panel, the route and the pump panel on a tank.

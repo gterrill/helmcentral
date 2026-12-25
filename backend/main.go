@@ -610,6 +610,7 @@ func main() {
 		log.Fatalf("failed to start the anchor swing trail for the restored watch: %v", err)
 	}
 	loadAnchorPlacemarks()
+	loadFloorplans()
 	loadDashboardPages()
 	// The built-in profile catalogue is compiled in; an invalid one is a
 	// build defect, so stop here rather than serve a broken catalogue.
@@ -834,6 +835,7 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, forecastProviderRoutes()...)
 	routes = append(routes, anchorRoutes()...)
 	routes = append(routes, dashboardRoutes()...)
+	routes = append(routes, floorplanRoutes()...)
 	routes = append(routes, displayRoutes()...)
 	routes = append(routes, activeRouteRoutes()...)
 	routes = append(routes, trackRoutes()...)

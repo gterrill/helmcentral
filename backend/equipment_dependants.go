@@ -116,7 +116,7 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 			return out, err
 		}
 	}
-	out.Tiles = collectDependantTiles(id, item.Name, only, ownGroup)
+	out.Tiles = collectDependantTiles(id, item.Name, only, ownGroup, item.Sources[string(sourceTank)] != "")
 
 	roles, err := loadVesselRoles(getEnv("SETTINGS_FILE", "../settings.yaml"))
 	if err != nil {
@@ -216,7 +216,7 @@ func tankHasControlledPump(refs []equipmentRef, heaterID, id string) bool {
 // collectDependantTiles lists, once each, the tiles that show the item: an
 // engine cluster or gauge group that follows it, a cluster whose fuel bar
 // reads it as a tank, and a lamp strip or the ribbon with a lamp for it.
-func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup) []dependantTile {
+func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup, holdsTank bool) []dependantTile {
 	tiles := []dependantTile{}
 	dashboardPagesMu.RLock()
 	defer dashboardPagesMu.RUnlock()
@@ -224,13 +224,13 @@ func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup) []de
 	for _, page := range orderedDashboardPagesLocked() {
 		for _, w := range page.Widgets {
 			title, uses := dependantTileTitle(w, id, itemName)
-			if uses && tileReadsGroup(tileReadGroups(w.Cluster, w.GaugeGroup, w.Lamps, id, ownGroup), only, ownGroup) {
+			if uses && tileReadsGroup(tileReadGroups(w.Cluster, w.GaugeGroup, w.Lamps, w.Floorplan, id, ownGroup, holdsTank), only, ownGroup) {
 				tiles = append(tiles, dependantTile{PageID: page.ID, PageName: page.Name, TileID: w.ID, Title: title})
 			}
 		}
 	}
 	if r := dashboardRibbonState; r != nil && lampsUse(r.Lamps, id) &&
-		tileReadsGroup(tileReadGroups(nil, nil, &dashboardLampStripConfig{Lamps: r.Lamps}, id, ownGroup), only, ownGroup) {
+		tileReadsGroup(tileReadGroups(nil, nil, &dashboardLampStripConfig{Lamps: r.Lamps}, nil, id, ownGroup, holdsTank), only, ownGroup) {
 		tiles = append(tiles, dependantTile{PageName: ribbonPageName, TileID: ribbonTileID, Title: firstNonEmpty(r.Title, "Indicator lamps")})
 	}
 	return tiles
@@ -239,7 +239,7 @@ func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup) []de
 // tileReadGroups is the source groups a tile's slots and lamps read of item id:
 // "" for the own source, else the group. Empty when none of its slots or lamps
 // names the item (a fuel bar or an alternator footer id).
-func tileReadGroups(c *dashboardClusterConfig, g *dashboardGaugeGroupConfig, l *dashboardLampStripConfig, id string, ownGroup sourceGroup) map[string]bool {
+func tileReadGroups(c *dashboardClusterConfig, g *dashboardGaugeGroupConfig, l *dashboardLampStripConfig, f *dashboardFloorplanConfig, id string, ownGroup sourceGroup, holdsTank bool) map[string]bool {
 	groups := map[string]bool{}
 	note := func(item, group string) {
 		if item != id {
@@ -279,6 +279,10 @@ func tileReadGroups(c *dashboardClusterConfig, g *dashboardGaugeGroupConfig, l *
 		for _, lamp := range l.Lamps {
 			note(lamp.EquipmentID, lamp.SourceGroup)
 		}
+	}
+	// holdsTank is item id's; note drops the readings of every other item.
+	for _, r := range f.equipmentReadings() {
+		slot(r.EquipmentID, floorplanSlot(r.Suffix, holdsTank))
 	}
 	return groups
 }
@@ -325,6 +329,10 @@ func dependantTileTitle(w dashboardLayoutItem, id, itemName string) (string, boo
 	}
 	if l := w.Lamps; l != nil {
 		return firstNonEmpty(l.Title, "Indicator lamps"), lampsUse(l.Lamps, id)
+	}
+	if w.Floorplan != nil {
+		return "Floorplan", slices.ContainsFunc(w.Floorplan.equipmentReadings(),
+			func(r floorplanReading) bool { return r.EquipmentID == id })
 	}
 	return "", false
 }

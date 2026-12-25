@@ -641,14 +641,16 @@ func (h *headCapture) Write(p []byte) (int, error) {
 }
 
 // documentUploadReadError distinguishes the one read failure that means
-// something specific (the body exceeded documentMaxUploadBytes) from every
-// other multipart read error, which is just a malformed request.
-func documentUploadReadError(c echo.Context, err error) error {
+// something specific (the body exceeded maxBytes) from every other multipart
+// read error, which is just a malformed request.
+func documentUploadReadError(c echo.Context, err error, maxBytes int64) error {
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
-		return c.JSON(http.StatusRequestEntityTooLarge, map[string]string{
-			"error": fmt.Sprintf("upload exceeds the %d byte limit", documentMaxUploadBytes),
-		})
+		message := fmt.Sprintf("upload exceeds the %d byte limit", maxBytes)
+		if maxBytes == floorplanMaxBytes {
+			message = "The package is over 25 MiB."
+		}
+		return c.JSON(http.StatusRequestEntityTooLarge, map[string]string{"error": message})
 	}
 	return c.JSON(http.StatusBadRequest, map[string]string{"error": "failed to read upload: " + err.Error()})
 }
@@ -684,7 +686,7 @@ type uploadedFile struct {
 
 // receiveUploadedFile is the multipart-to-disk intake shared by
 // uploadDocumentHandler and uploadEquipmentPhotoHandler (ADR 0127
-// amendment, 2026-09-25): caps req's body at documentMaxUploadBytes, opens
+// amendment, 2026-09-25): caps req's body at maxBytes, opens
 // a MultipartReader (not FormFile, which would otherwise spill a large
 // file into a hidden temp file of its own before this ever saw it), and
 // reads the "file" part into its own upload-*.tmp under dir while hashing
@@ -700,9 +702,9 @@ type uploadedFile struct {
 // caller's only job on a non-nil error is `return err`: it is already the
 // value handed to c.JSON. On success, up is ready for the caller's own
 // MIME check and its own call to storeUploadedFile.
-func receiveUploadedFile(c echo.Context, dir string, onField func(name string, part *multipart.Part) error) (up uploadedFile, err error) {
+func receiveUploadedFile(c echo.Context, dir string, maxBytes int64, onField func(name string, part *multipart.Part) error) (up uploadedFile, err error) {
 	req := c.Request()
-	req.Body = http.MaxBytesReader(c.Response(), req.Body, documentMaxUploadBytes)
+	req.Body = http.MaxBytesReader(c.Response(), req.Body, maxBytes)
 
 	reader, rerr := req.MultipartReader()
 	if rerr != nil {
@@ -729,14 +731,14 @@ func receiveUploadedFile(c echo.Context, dir string, onField func(name string, p
 		}
 		if partErr != nil {
 			removeTemp()
-			return uploadedFile{}, documentUploadReadError(c, partErr)
+			return uploadedFile{}, documentUploadReadError(c, partErr, maxBytes)
 		}
 
 		if part.FormName() != "file" {
 			if onField != nil {
 				if ferr := onField(part.FormName(), part); ferr != nil {
 					removeTemp()
-					return uploadedFile{}, documentUploadReadError(c, ferr)
+					return uploadedFile{}, documentUploadReadError(c, ferr, maxBytes)
 				}
 			} else {
 				part.Close()
@@ -763,7 +765,7 @@ func receiveUploadedFile(c echo.Context, dir string, onField func(name string, p
 		part.Close()
 		if copyErr != nil {
 			removeTemp()
-			return uploadedFile{}, documentUploadReadError(c, copyErr)
+			return uploadedFile{}, documentUploadReadError(c, copyErr, maxBytes)
 		}
 		if closeErr != nil {
 			removeTemp()
@@ -886,7 +888,7 @@ func uploadDocumentHandler(c echo.Context) error {
 		return nil
 	}
 
-	up, err := receiveUploadedFile(c, dir, onField)
+	up, err := receiveUploadedFile(c, dir, documentMaxUploadBytes, onField)
 	if err != nil || c.Response().Committed { // the intake already answered
 		return err
 	}
