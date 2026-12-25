@@ -2,6 +2,11 @@
 
 ## Status
 
+Superseded by
+[ADR 0322](0322-a-floorplan-tile-shows-the-boat-and-switches-its-lights.md)
+(2026-12-26), before it was built. The tile is now called Floorplan, carries
+readings as well as lights, and switches the lights.
+
 Proposed (2026-12-12). Builds on
 [ADR 0031](0031-generic-embed-widget.md) (config on the layout item, the
 `<kind>:<token>` id),
