@@ -8,9 +8,9 @@ for and how you put one on a page.
 
 ## Built-in tiles
 
-There are nineteen: Vessel, Wind, Depth & Tide, Position, Today & Now,
+There are twenty: Vessel, Wind, Depth & Tide, Position, Today & Now,
 Anchor Watch, Tanks, Route, Nearby Vessels, Battery & Power,
-Solar, Alternator, Generator, Hot Water, Autopilot, Clock, Current
+Solar, Alternator, Generator, Hot Water, Security Alarm, Autopilot, Clock, Current
 Conditions, Forecast Conditions and Current. Each one can appear once per page.
 
 **Add Tile** groups all of these, plus the configurable types below, by what
@@ -242,6 +242,31 @@ the tile says "Not set up" and has a **Set up** button that opens the heater's
 setup. The wall display has no button, so its tile says where the setting is.
 Its **Log** button lists the recent changes. The
 [Hot water](../features/hot-water.md) page has the rules.
+
+## Security Alarm fields
+
+The Security Alarm tile is where you turn the security alarm on and off. It has
+**Off**, **Aboard** and **Away** buttons, with a sentence under them saying
+which cameras are watching, such as "Every camera is watching." or "Away starts
+in 42 seconds."
+
+- **Turning it on:** Aboard and Away need no PIN.
+- **Turning it down:** Off, or Aboard while it's on Away, asks for the security
+  PIN. The PIN prompt has a keypad, so this works on a wall display too.
+- **Warnings:** An amber line appears when something would stop an alert
+  reaching your phone. "The camera recorder is not answering." is one, and
+  "ntfy is off, so no alert reaches a phone." is another.
+- **No answer:** If the boat doesn't answer within 15 seconds, the tile says
+  "The boat didn't answer in time. Check the mode before you try again."
+- **View only:** A sign-in that can't change things sees the buttons greyed out
+  and "View only: this sign-in can't switch the alarm."
+- **Not set up:** Until the alarm is set up, the tile says "The security alarm
+  isn't set up." with a button that opens **Settings → Security alarm**. The
+  wall display has no button.
+
+The tile shows the mode only. Security alarms themselves appear in the alarm
+banner and on the Alarms page, where you acknowledge them. The
+[Security alarm](../features/security-alarm.md) page has the rest.
 
 ## Wall display fields
 

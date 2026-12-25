@@ -199,6 +199,11 @@ If the screen has a remote or a keyboard:
 | OK, space | Pause and resume. |
 | Back | Resume, if paused. |
 
+While the security PIN prompt is open, these keys stop driving the rotation.
+They can't work the prompt either, so tap the PIN in on the touchscreen keypad.
+The prompt closes by itself after 30 seconds untouched, so it never stays over
+the pages.
+
 A brief caption names the page and its place in the feed. Confirm the codes
 against the probe's key readout from step 1 before relying on a particular
 remote.
