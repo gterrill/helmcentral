@@ -148,10 +148,9 @@ It is a notification system, not a monitored alarm.
 One Dahua recorder, the three modes, alarms in the existing list and log, ntfy
 with a picture, the PIN, and "Cameras Not Reachable".
 
-Left out: a dashboard tile (the controls are in the alarms panel), web push,
-schedules, arming by location, live video, sirens and lights, other
-makes of recorder, publishing to the SignalK bus (where a buzzer would sound), and
-a receiver ashore for the heartbeat.
+Left out: web push, schedules, arming by location, live video, sirens and
+lights, other makes of recorder, publishing to the SignalK bus (where a buzzer
+would sound), and a receiver ashore for the heartbeat.
 
 ## Not chosen
 
@@ -163,3 +162,11 @@ a receiver ashore for the heartbeat.
   change the recorder, and disarming would stop events reaching the recording.
 - **A rule on a SignalK path.** The engine's rules follow a value that rises and
   falls. This is an event that must stay until seen.
+
+## Amendment, 2026-12-26: the switch is a dashboard tile
+
+The Off / Aboard / Away switch moved from the top of the alarms panel to a
+Security Alarm tile. It goes on any page the operator chooses, including a wall
+display. A wall has no keyboard for the PIN, so there the tile can arm the alarm
+but not lower it (off, or Away to Aboard), and says to use a phone or laptop. The alarm cards and
+their Acknowledge stay in the panel.

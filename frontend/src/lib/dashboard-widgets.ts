@@ -15,6 +15,7 @@ export const DASHBOARD_WIDGET_IDS = [
   'alternator',
   'generator',
   'hot-water',
+  'security-alarm',
   'autopilot',
   'clock',
   'current-conditions',
@@ -74,6 +75,7 @@ export const DASHBOARD_WIDGET_LABELS: Record<BuiltinWidgetId, string> = {
   'alternator': 'Alternator',
   'generator': 'Generator',
   'hot-water': 'Hot Water',
+  'security-alarm': 'Security Alarm',
   'autopilot': 'Autopilot',
   'clock': 'Clock',
   'current-conditions': 'Current Conditions',
@@ -138,6 +140,7 @@ export const DASHBOARD_WIDGET_CATEGORY: Record<BuiltinWidgetId, WidgetCategory> 
   'generator': 'power',
   'tanks': 'systems',
   'hot-water': 'systems',
+  'security-alarm': 'systems',
   'today-now': 'at-a-glance',
   'clock': 'at-a-glance',
 }
@@ -195,6 +198,7 @@ export const DASHBOARD_WIDGET_DEFAULT_SIZE: Record<BuiltinWidgetId, { w: number;
   'alternator': { w: 4, h: 7 },
   'generator': { w: 4, h: 8 },
   'hot-water': { w: 4, h: 4 },
+  'security-alarm': { w: 4, h: 5 },
   // Uncertain: no backend precedent. Estimated from the heading/target
   // readout, mode strip and three button grids (adjust, dodge, tack/gybe)
   // plus the hold-to-confirm engage bar — check against a live pilot.

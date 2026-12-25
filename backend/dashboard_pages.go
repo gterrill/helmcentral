@@ -32,6 +32,7 @@ var validDashboardWidgetIDs = map[string]bool{
 	"alternator":          true,
 	"generator":           true,
 	"hot-water":           true,
+	"security-alarm":      true,
 	"autopilot":           true,
 	"clock":               true,
 	"current-conditions":  true,

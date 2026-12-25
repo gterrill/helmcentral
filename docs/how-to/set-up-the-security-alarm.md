@@ -36,7 +36,8 @@ Do this first. Until there's a PIN, anyone on the boat's network can set one.
 
 1. Walk past each camera, then look at **Settings → Security alarm** again. Each
    camera should show when it last saw someone.
-2. Open **Alarms** and choose **Away**. Wait for the minute to pass.
+2. Add the **Security Alarm** tile to a page, and choose **Away**. Wait for the
+   minute to pass.
 3. Walk past a camera. Your phone should get the alert, then the picture.
 4. Choose **Off** and enter the PIN.
 

@@ -10,7 +10,12 @@ the security alarm](../how-to/set-up-the-security-alarm.md) has the steps.
 
 ## The three modes
 
-Once a camera is set up, the switch is at the top of the Alarms page.
+Once a camera is set up, add the **Security Alarm** tile to a page, and use it
+to turn the alarm on and off. Put it on the page your phone opens too, since
+you turn the alarm off from the phone before you step aboard. A wall display
+can show the tile and turn the alarm on, but it has no keyboard for the PIN, so
+it can't lower the alarm (turn it off, or go from Away to Aboard). Do that from
+a phone or laptop.
 
 | Mode | Which cameras raise an alarm |
 | --- | --- |

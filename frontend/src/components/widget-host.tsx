@@ -4,6 +4,7 @@ import { EmbedTile } from '@/components/embed-tile'
 import { EngineClusterHost, GaugeGroupHost, LampStripHost } from '@/components/equipment-tile-hosts'
 import { GaugeTile } from '@/components/gauge-tile'
 import { LiveHotWaterTile } from '@/components/hot-water-tile'
+import { LiveSecurityAlarmTile } from '@/components/security-alarm-tile'
 import { LiveAlternatorTile } from '@/components/alternator-tile'
 import { LiveAnchorWatchTile } from '@/components/anchor-watch-tile'
 import { LiveAutopilotTile } from '@/components/autopilot-tile'
@@ -52,6 +53,8 @@ export interface WidgetHostActions {
   onOpenGeneratorRoles: (() => void) | undefined
   /** Opens the heater's setup dialog; undefined on the wall display. */
   onOpenHotWaterSetup: (() => void) | undefined
+  /** Opens Settings, Security alarm; undefined on the wall display. */
+  onOpenSecuritySettings: (() => void) | undefined
   onAnchorImageryToggle: (on: boolean) => void
 }
 
@@ -237,6 +240,8 @@ export const WidgetHost = memo(function WidgetHost({
       return <LiveAutopilotTile readOnly={readOnly} />
     case 'hot-water':
       return <LiveHotWaterTile onOpenSetup={actions.onOpenHotWaterSetup} readOnly={readOnly} distanceUnits={distanceUnits} />
+    case 'security-alarm':
+      return <LiveSecurityAlarmTile wall={!interactive} readOnly={readOnly} onOpenSettings={actions.onOpenSecuritySettings} />
     default:
       return null
   }

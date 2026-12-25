@@ -194,6 +194,23 @@ func TestCreateDashboardPageHandler_RejectsUnknownWidgetId(t *testing.T) {
 	}
 }
 
+func TestCreateDashboardPageHandler_AcceptsSecurityAlarmWidget(t *testing.T) {
+	setupDashboardPagesTest(t)
+
+	c, rec := newDashboardPagesRequest(t, http.MethodPost, "/api/dashboard-pages", map[string]any{
+		"name": "Security",
+		"widgets": []map[string]any{
+			{"id": "security-alarm", "x": 0, "y": 0, "w": 4, "h": 4},
+		},
+	})
+	if err := createDashboardPageHandler(c); err != nil {
+		t.Fatalf("createDashboardPageHandler returned error: %v", err)
+	}
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("expected the page to be created, got status %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateDashboardPageHandler_RejectsDuplicateWidgetId(t *testing.T) {
 	setupDashboardPagesTest(t)
 

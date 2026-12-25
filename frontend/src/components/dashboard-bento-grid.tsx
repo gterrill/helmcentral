@@ -122,7 +122,7 @@ export { CLUSTER_WIDGET_CONSTRAINTS, WIDGET_CONSTRAINTS }
  * saved, and other tiles deliberately keep their saved heights. The phone and
  * tablet cell uses minHeight and grows with its content, so it needs no lift.
  */
-const LIFTED_TO_FLOOR: ReadonlySet<string> = new Set(['today-now', 'depth-tide', 'battery-power', 'solar', 'alternator', 'generator', 'hot-water'])
+const LIFTED_TO_FLOOR: ReadonlySet<string> = new Set(['today-now', 'depth-tide', 'battery-power', 'solar', 'alternator', 'generator', 'hot-water', 'security-alarm'])
 
 /**
  * The width in px of a cell `w` columns wide on a board `boardWidth` px wide,
@@ -203,6 +203,12 @@ export const ALTERNATOR_TILE_H = 310
 export const GENERATOR_TILE_H = 321
 export const HOT_WATER_TILE_H = 176
 /**
+ * Security Alarm at four columns: the three buttons (min-h-11) in a row, the
+ * status sentence, one warning line and the wall's "turn it off elsewhere" line.
+ * Estimated from the classes, not yet measured in a browser.
+ */
+export const SECURITY_ALARM_TILE_H = 200
+/**
  * Depth & Tide at 325px (four columns on a 1280px board) in feet: the 3h trend
  * beside the depth, High over Low, and the Calibration line. The line is one
  * truncated text-xs row (16px) under a 4px gap, 20px in all, and shows from the
@@ -262,6 +268,8 @@ const WIDGET_CONSTRAINTS: Partial<Record<BuiltinWidgetId, { minW?: number; minH?
   'generator': { minW: 2, minH: rowsForHeight(GENERATOR_TILE_H) },
   // Three columns: at two (112-155px) the four buttons need a row each.
   'hot-water': { minW: 3, minH: rowsForHeight(HOT_WATER_TILE_H) },
+  // Four columns: the three buttons are min-w-20 each and need a row between them.
+  'security-alarm': { minW: 4, minH: rowsForHeight(SECURITY_ALARM_TILE_H) },
   // The control pad needs finger-sized hold-to-confirm targets (ADR 0041).
   'autopilot': { minW: 4, minH: 6 },
   // Wall-display tiles (ADR 0092, ADR 0125). Sizes come from what each
