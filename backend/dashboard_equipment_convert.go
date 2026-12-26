@@ -40,10 +40,16 @@ func (c *tileConverter) logOnce(format string, args ...any) {
 // convertDashboardTilesToEquipment converts every tile that still holds paths.
 // Fail fast: a profile or the pages file that cannot be written is returned
 // and stops startup, because a half-converted dashboard would read as one the
-// operator broke.
+// operator broke. A pages file that couldn't be read is not an error here:
+// startup carries on for the alarms and anchor watch, and the conversion runs
+// on the next start with a good file.
 func convertDashboardTilesToEquipment() error {
 	dashboardPagesMu.Lock()
 	defer dashboardPagesMu.Unlock()
+	if dashboardPagesLoadErr != nil {
+		log.Printf("dashboard conversion: skipped, the dashboard pages couldn't be read")
+		return nil
+	}
 	if dashboardEquipmentConverted {
 		return nil
 	}

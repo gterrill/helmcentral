@@ -27,6 +27,19 @@ Naming the migrated page "Anchored" is a judgment call, not a hard requirement �
 
 A separate, smaller case — zero pages ever having existed (a fresh install, no legacy file either) — is handled in the backend, in `loadDashboardPages()` itself: it synthesizes one page named "Anchored" from a `defaultDashboardLayout` constant (the same 3-column arrangement `DEFAULT_DASHBOARD_LAYOUT` held in `App.tsx` under ADR 0012) and persists it before the server answers its first request. That constant's role shifts from "fallback rendered when nothing is saved" (ADR 0012) to "seed data for the synthesized first page" — its content is unchanged, only its owner moves. An earlier version of this decision had `App.tsx` auto-create the first page client-side, in a `useEffect` guarded against React StrictMode's double-invocation by a bootstrapped-ref; moving the synthesis server-side removes that guard entirely, since `pages` is now never observably empty on a fresh install — there's no client-visible "loaded but empty" gap left to bootstrap against.
 
+### An unreadable file is never replaced (2026-12-27)
+
+Only a missing file means a new installation. `loadDashboardPages()` used to treat a file it could not read as a missing one and saved the default page over it. A damaged file fared no better: loading left the pages empty, and the next writer, usually the equipment conversion later in the same startup, saved that empty state over the damage.
+
+A pages file, or a legacy layout file, that exists but cannot be read or parsed now sets `dashboardPagesLoadErr`, which holds until the next start:
+
+- **Writes:** every writer goes through one function, and that function refuses. The bytes on disk stay as they were found.
+- **Requests:** the page, ribbon and display routes answer 500 with the reason, so a page list that could not be read never looks like an empty one. The equipment dependants check fails too, rather than reporting that no tile uses an item.
+- **The equipment conversion:** it is skipped and runs at the next start with a readable file.
+- **The rest of Helmcentral:** it keeps running. Stopping the process would take the anchor watch and every other alarm down with one damaged file. Alarms that come from gauge tiles cannot run without the pages, and the message says so.
+
+Helmcentral keeps no backup copy and attempts no repair. The operator fixes or restores the file and restarts.
+
 ### Manual switching only, in the dashboard header
 
 Pages are switched via an explicit UI control, not automatically by vessel state — `navigationState` (anchored/moored/underway) already exists and is read elsewhere in the app (tide-tile display, anchor-watch auto-arm), but wiring it into page switching was explicitly ruled out: auto-switching mid-edit, or on a false-positive state read, would be more surprising than helpful. The operator decides when to switch, the same model as N2KView displays or a Grafana dashboard list.

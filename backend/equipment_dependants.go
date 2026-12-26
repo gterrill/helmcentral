@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -116,7 +117,9 @@ func equipmentDependantsForGroup(id string, only sourceGroup) (equipmentDependan
 			return out, err
 		}
 	}
-	out.Tiles = collectDependantTiles(id, item.Name, only, ownGroup, item.Sources[string(sourceTank)] != "")
+	if out.Tiles, err = collectDependantTiles(id, item.Name, only, ownGroup, item.Sources[string(sourceTank)] != ""); err != nil {
+		return out, err
+	}
 
 	roles, err := loadVesselRoles(getEnv("SETTINGS_FILE", "../settings.yaml"))
 	if err != nil {
@@ -215,11 +218,16 @@ func tankHasControlledPump(refs []equipmentRef, heaterID, id string) bool {
 
 // collectDependantTiles lists, once each, the tiles that show the item: an
 // engine cluster or gauge group that follows it, a cluster whose fuel bar
-// reads it as a tank, and a lamp strip or the ribbon with a lamp for it.
-func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup, holdsTank bool) []dependantTile {
+// reads it as a tank, and a lamp strip or the ribbon with a lamp for it. When
+// the pages couldn't be read the answer is errDashboardPagesUnreadable, not an
+// empty list.
+func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup, holdsTank bool) ([]dependantTile, error) {
 	tiles := []dependantTile{}
 	dashboardPagesMu.RLock()
 	defer dashboardPagesMu.RUnlock()
+	if dashboardPagesLoadErr != nil {
+		return tiles, errDashboardPagesUnreadable
+	}
 
 	for _, page := range orderedDashboardPagesLocked() {
 		for _, w := range page.Widgets {
@@ -233,7 +241,7 @@ func collectDependantTiles(id, itemName string, only, ownGroup sourceGroup, hold
 		tileReadsGroup(tileReadGroups(nil, nil, &dashboardLampStripConfig{Lamps: r.Lamps}, nil, id, ownGroup, holdsTank), only, ownGroup) {
 		tiles = append(tiles, dependantTile{PageName: ribbonPageName, TileID: ribbonTileID, Title: firstNonEmpty(r.Title, "Indicator lamps")})
 	}
-	return tiles
+	return tiles, nil
 }
 
 // tileReadGroups is the source groups a tile's slots and lamps read of item id:
@@ -405,6 +413,9 @@ func equipmentDependantsHandler(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"field": "group", "message": "unknown source group " + string(only)})
 	}
 	dependants, err := equipmentDependantsForGroup(c.Param("id"), only)
+	if errors.Is(err, errDashboardPagesUnreadable) {
+		return c.JSON(http.StatusInternalServerError, map[string]string{"error": dashboardPagesUnreadableMessage})
+	}
 	if err != nil {
 		return writeDocumentError(c, err)
 	}

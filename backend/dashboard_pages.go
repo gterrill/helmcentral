@@ -556,16 +556,24 @@ var (
 	dashboardPagesState map[string]*dashboardPageData
 	// dashboardRibbonState is guarded by dashboardPagesMu, the same lock that
 	// guards dashboardPagesState — it lives in the same file and every writer
-	// of that file must carry it forward (see saveDashboardPagesLocked and
-	// reorderDashboardPagesHandler, the two places that actually touch disk).
+	// of that file must carry it forward (see dashboardPagesSnapshotLocked).
 	dashboardRibbonState *dashboardLampStripConfig
 	// dashboardEquipmentConverted is guarded by dashboardPagesMu and written
 	// back with every save, so the marker is never lost to an unrelated edit.
 	dashboardEquipmentConverted bool
-	// dashboardPagesLoadErr is why the pages file could not be read at load,
-	// guarded by dashboardPagesMu. No pages then means unknown, not none.
+	// dashboardPagesLoadErr is why the pages file (or the legacy layout file)
+	// could not be read at load, guarded by dashboardPagesMu. No pages then
+	// means unknown, not none: nothing is written or served until a restart
+	// reads a good file.
 	dashboardPagesLoadErr error
 )
+
+// dashboardPagesUnreadableMessage is what every dashboard page and wall display
+// route answers while dashboardPagesLoadErr stands.
+const dashboardPagesUnreadableMessage = "The dashboard pages file couldn't be read at start, so your pages can't be shown or changed. " +
+	"The file has been left as it was. Alarms set on dashboard gauges are off until it's fixed. See Settings > Logs."
+
+var errDashboardPagesUnreadable = errors.New("the dashboard pages couldn't be read at start")
 
 func dashboardPagesFilePath() string {
 	return cacheFilePath("DASHBOARD_PAGES_FILE", "data/dashboard-pages.json")
@@ -591,10 +599,10 @@ func orderedDashboardPagesLocked() []*dashboardPageData {
 // dashboardPagesSnapshotLocked assembles the complete on-disk shape — pages,
 // ribbon and displays — from the three package-level states that share
 // dashboardPagesMu. It is the one place that convention is spelled out;
-// every writer of dashboard-pages.json (saveDashboardPagesLocked and the two
-// handlers below that bypass it for their own reasons) starts from this
-// snapshot and mutates a copy, so none of them can forget a sibling key the
-// way reorder used to have to carry the ribbon forward by hand.
+// every writer of dashboard-pages.json (saveDashboardPagesLocked and the
+// handlers that publish to memory only after the write) starts from this
+// snapshot, so none of them can forget a sibling key the way reorder used to
+// have to carry the ribbon forward by hand.
 func dashboardPagesSnapshotLocked() dashboardPagesFile {
 	return dashboardPagesFile{
 		Pages:    orderedDashboardPagesLocked(),
@@ -605,8 +613,36 @@ func dashboardPagesSnapshotLocked() dashboardPagesFile {
 	}
 }
 
+// writeDashboardPagesLocked is the only write of dashboard-pages.json. It
+// refuses while the file couldn't be read, so what's on disk is never
+// replaced by the empty state that failure left in memory.
+func writeDashboardPagesLocked(snap dashboardPagesFile) error {
+	if dashboardPagesLoadErr != nil {
+		return fmt.Errorf("dashboard pages not written, they couldn't be read at start: %w", dashboardPagesLoadErr)
+	}
+	return writeJSONFileAtomic(dashboardPagesFilePath(), snap)
+}
+
 func saveDashboardPagesLocked() error {
-	return writeJSONFileAtomic(dashboardPagesFilePath(), dashboardPagesSnapshotLocked())
+	return writeDashboardPagesLocked(dashboardPagesSnapshotLocked())
+}
+
+// refuseUnreadDashboardPages makes every route in the list answer 500 while the
+// pages file couldn't be read, rather than showing an empty dashboard.
+func refuseUnreadDashboardPages(routes []apiRoute) []apiRoute {
+	for i := range routes {
+		next := routes[i].Handler
+		routes[i].Handler = func(c echo.Context) error {
+			dashboardPagesMu.RLock()
+			loadErr := dashboardPagesLoadErr
+			dashboardPagesMu.RUnlock()
+			if loadErr != nil {
+				return c.JSON(http.StatusInternalServerError, map[string]string{"error": dashboardPagesUnreadableMessage})
+			}
+			return next(c)
+		}
+	}
+	return routes
 }
 
 // validateEmbedWidget guards the one widget whose content is operator-supplied.
@@ -888,6 +924,8 @@ func repairDanglingDisplayReferencesLocked() bool {
 // 1. Try reading the new pages file. If it exists and parses, use it. Done.
 // 2. Else, try reading the legacy layout file. If it exists and parses, create one page named "Anchored" from it and persist as new format.
 // 3. If neither file exists, this is a fresh install: synthesize one default page named "Anchored" from defaultDashboardLayout and persist it.
+// A file that exists but can't be read or parsed stops the load there: it sets
+// dashboardPagesLoadErr and writes nothing.
 func loadDashboardPages() {
 	dashboardPagesMu.Lock()
 	defer dashboardPagesMu.Unlock()
@@ -898,7 +936,7 @@ func loadDashboardPages() {
 	displaysState = make(map[string]*displayData)
 	dashboardPagesLoadErr = nil
 	unreadable := func(path string, err error) {
-		log.Printf("dashboard pages: could not read %s: %v", path, err)
+		log.Printf("dashboard pages: could not read %s: %v. The file has been left as it was; fix it, then restart Helmcentral", path, err)
 		dashboardPagesLoadErr = err
 	}
 
@@ -906,6 +944,7 @@ func loadDashboardPages() {
 	data, err := os.ReadFile(dashboardPagesFilePath())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		unreadable(dashboardPagesFilePath(), err)
+		return
 	}
 	if err == nil {
 		// New file exists, try to parse it
@@ -978,6 +1017,7 @@ func loadDashboardPages() {
 	legacyData, err := os.ReadFile(legacyPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		unreadable(legacyPath, err)
+		return
 	}
 	if err != nil {
 		// Neither file exists: this is a genuinely fresh install. Synthesize
@@ -1074,7 +1114,7 @@ func reorderDashboardPagesHandler(c echo.Context) error {
 
 	// Publish only after the entire order is durable. A failed write must not
 	// leave readers seeing an order that will vanish at the next restart.
-	// This handler writes the pages file directly rather than through
+	// This handler writes a snapshot rather than calling
 	// saveDashboardPagesLocked (the page order isn't reflected in
 	// dashboardPagesState until after the write succeeds), so it starts from
 	// the same snapshot every other writer does and only swaps in the new
@@ -1082,7 +1122,7 @@ func reorderDashboardPagesHandler(c echo.Context) error {
 	// by a comment reminding the next editor to carry them forward by hand.
 	snap := dashboardPagesSnapshotLocked()
 	snap.Pages = list
-	if err := writeJSONFileAtomic(dashboardPagesFilePath(), snap); err != nil {
+	if err := writeDashboardPagesLocked(snap); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to persist page order"})
 	}
 	for _, page := range list {
@@ -1398,7 +1438,7 @@ func putDashboardRibbonHandler(c echo.Context) error {
 	// displays ride along without this handler needing to know they exist.
 	snap := dashboardPagesSnapshotLocked()
 	snap.Ribbon = body.Ribbon
-	if err := writeJSONFileAtomic(dashboardPagesFilePath(), snap); err != nil {
+	if err := writeDashboardPagesLocked(snap); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to persist"})
 	}
 	dashboardRibbonState = body.Ribbon
@@ -2000,7 +2040,7 @@ func gaugeBoundPaths() []string {
 // dashboardRoutes returns the /api routes for dashboard pages and the pinned ribbon.
 // Each row carries its own auth tier (docs/adr/0177).
 func dashboardRoutes() []apiRoute {
-	return []apiRoute{
+	return refuseUnreadDashboardPages([]apiRoute{
 		{http.MethodGet, "/api/dashboard-pages", tierRead, listDashboardPagesHandler},
 		{http.MethodGet, "/api/dashboard-pages/:id", tierRead, getDashboardPageHandler},
 
@@ -2012,5 +2052,5 @@ func dashboardRoutes() []apiRoute {
 		{http.MethodPatch, "/api/dashboard-pages/:id", tierWrite, patchDashboardPageHandler},
 		{http.MethodDelete, "/api/dashboard-pages/:id", tierWrite, deleteDashboardPageHandler},
 		{http.MethodPut, "/api/dashboard-ribbon", tierWrite, putDashboardRibbonHandler},
-	}
+	})
 }

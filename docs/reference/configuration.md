@@ -199,6 +199,20 @@ not the boat's, so the file changes over at UTC midnight. Helmcentral deletes
 files older than seven UTC days. The files are safe to copy, read or delete. The last minute and the total
 since start are also at `/api/debug/vitals`.
 
+#### Dashboard pages file
+
+`DASHBOARD_PAGES_FILE` holds your dashboard pages, your wall displays and the
+indicator ribbon, so keep it in your backups. If Helmcentral can't read it at
+start, it leaves the file as it is and says so where your pages would be. You
+can't change pages, wall displays or the ribbon until it's fixed, and alarms set
+on dashboard gauges are off. You also can't delete equipment or change where it
+gets its readings, because Helmcentral can't check which tiles use it. The reason is in Settings → Logs. Fix the file or
+put a backup in its place, then restart Helmcentral. If the file is missing
+altogether, Helmcentral takes it for a new installation and starts you with one
+default page.
+
+#### Alarm rules file
+
 `ALARM_RULES_FILE` is only read on the first start after upgrading from a
 release that kept your alarm rules in a file. If the file is there, Helmcentral
 copies the rules into `data/helmcentral.sqlite` and renames the file to

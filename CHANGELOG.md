@@ -48,6 +48,15 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   server without entering a token still clears the old one, so a new server
   never receives a token meant for the last.
 
+- **Your dashboard pages are no longer lost if their file can't be read.** If
+  the file was damaged or locked when Helmcentral started, it could be replaced
+  with a single default page or an empty one, and every page, wall display and
+  indicator ribbon you had set up was gone. Helmcentral now leaves the file
+  alone, says on screen that it couldn't be read and refuses changes until you
+  fix the file and restart. The rest keeps running, but alarms set on dashboard
+  gauges are off until then. See
+  [Where Helmcentral keeps its state](docs/reference/configuration.md#dashboard-pages-file).
+
 ## [0.73.0] - 2026-12-25
 
 ### Added
