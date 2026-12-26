@@ -256,20 +256,22 @@ function Stage({ area, size, src, alt, pinned, onError }: {
 
 /**
  * The picture above the list. In a tile of fixed height it takes at most half,
- * so a reading in alarm isn't pushed out of sight. On a phone the tile grows
- * with its content, half of that is no limit, and the picture is full width.
+ * or a quarter under the security switch, so a reading in alarm isn't pushed
+ * out of sight. On a phone the tile grows
+ * with its content, a share of that is no limit, and the picture is full width.
  */
-function ListPicture({ size, src, alt, pinned, onError }: {
+function ListPicture({ size, src, alt, pinned, short, onError }: {
   size: [number, number]
   src: string
   alt: string
   pinned: Pinned[]
+  short: boolean
   onError: () => void
 }) {
   const [ref, box] = useLayoutSize()
   const drawn = containedRect(box.w, box.h, size)
   return (
-    <div ref={ref} className="relative max-h-1/2 w-full shrink-0" style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
+    <div ref={ref} className={cn('relative w-full shrink-0', short ? 'max-h-1/4' : 'max-h-1/2')} style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
       <img src={src} alt={alt} onError={onError} className="absolute inset-0 size-full object-contain" />
       {pinned.map(({ key, pin }) => (
         <Dot key={key} left={drawn.left + pin.x * drawn.width} top={drawn.top + pin.y * drawn.height} />
@@ -340,7 +342,7 @@ export const FloorplanTile = memo(function FloorplanTile({
 
   // Padded so a button's focus ring isn't cut off by the box that scrolls.
   const security = config.security_switch ? (
-    <div className="flex w-full max-w-60 shrink-0 flex-col gap-1 p-[3px]">
+    <div className={cn('flex w-full shrink-0 flex-col gap-1 p-[3px]', layout !== 'list' && 'max-w-60')}>
       <h3 className="text-xs text-muted-foreground">Security alarm</h3>
       <LiveSecurityAlarmControl readOnly={readOnly} onOpenSettings={onOpenSecuritySettings} />
     </div>
@@ -391,16 +393,17 @@ export const FloorplanTile = memo(function FloorplanTile({
           </div>
         )}
         {layout === 'below' && (
-          <div className="flex max-h-2/5 shrink-0 items-start gap-8 overflow-y-auto">
+          <div className="flex shrink-0 items-start gap-8">
             {security}
-            <div className="min-w-0 flex-1"><ReadingList entries={column} label="Readings" flow="row" /></div>
+            {/* Only the readings are capped and scroll: the switch says last why a press was refused. */}
+            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" flow="row" /></div>
           </div>
         )}
 
         {layout === 'list' && (
           <>
             {picture && (
-              <ListPicture size={picture.size} src={src!} alt={picture.name} pinned={pinned} onError={() => setFailed(src)} />
+              <ListPicture size={picture.size} src={src!} alt={picture.name} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
             )}
             {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" />}
           </>

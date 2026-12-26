@@ -340,8 +340,11 @@ describe('the security alarm switch', () => {
     expect(precedes(securityGroup(), readingList())).toBe(true)
     // beside: the column comes before the picture; below: the band after it.
     expect(precedes(securityGroup(), screen.getByRole('img', { name: 'Main deck' }))).toBe(layout === 'beside')
-    // It shares the readings' scrolling box.
-    expect(securityGroup().closest('.overflow-y-auto')).toContainElement(readingList())
+    // beside: it scrolls with the readings. below: only the readings are capped
+    // and scroll, so the reason a press was refused is never cut off.
+    const box = securityGroup().closest('.overflow-y-auto')
+    if (layout === 'beside') expect(box).toContainElement(readingList())
+    else expect(box).toBeNull()
   })
 
   it('sits above the picture in the list layout', () => {
@@ -349,6 +352,15 @@ describe('the security alarm switch', () => {
     render(<FloorplanTile {...switched([built('depth')])} />)
     expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', 'list')
     expect(precedes(securityGroup(), screen.getByRole('img', { name: 'Main deck' }))).toBe(true)
+  })
+
+  it('takes its room from the picture in the list, so a reading in alarm stays in sight', () => {
+    bodyWidth = 500
+    const { rerender } = render(<FloorplanTile {...switched([built('depth')])} />)
+    const box = () => screen.getByRole('img', { name: 'Main deck' }).parentElement
+    expect(box()).toHaveClass('max-h-1/4')
+    rerender(<FloorplanTile {...props([built('depth')])} />)
+    expect(box()).toHaveClass('max-h-1/2')
   })
 
   it('sits above the message with no plan chosen', () => {
