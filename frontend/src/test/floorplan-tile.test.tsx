@@ -1,11 +1,20 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
+import { SecurityAlarmTile } from '@/components/security-alarm-tile'
+import { SecurityPinDialog } from '@/components/security-pin-dialog'
+import type { SecurityStatus } from '@/hooks/use-alarms'
 import type { TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 import type { FloorplanSummary } from '@/lib/floorplan'
+
+let heard: SecurityStatus | null = null
+vi.mock('@/hooks/use-alarms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-alarms')>()),
+  useSecurityStatus: () => heard,
+}))
 
 // The tile measures itself; a test says how big it is.
 let bodyWidth = 1400
@@ -304,5 +313,145 @@ describe('the picture', () => {
     render(<FloorplanTile {...props([], { config: { plan_id: '', readings: [] }, onConfigure })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Choose a floorplan' }))
     expect(onConfigure).toHaveBeenCalled()
+  })
+})
+
+const alarm = (over: Partial<SecurityStatus> = {}): SecurityStatus => ({
+  set_up: true, mode: 'off', effective: 'off', away_in_seconds: 0, recorder: 'ok', ntfy_on: true, ...over,
+})
+const switched = (readings: FloorplanReading[], over: Partial<FloorplanTileProps> = {}, planId = 'plan-1') =>
+  props(readings, { config: { plan_id: planId, readings, security_switch: true }, ...over })
+
+const securityGroup = () => screen.getByRole('group', { name: 'Security alarm' })
+const precedes = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+const readingList = () => screen.getByRole('list', { name: 'Readings' })
+
+describe('the security alarm switch', () => {
+  beforeEach(() => { heard = alarm() })
+
+  it.each([
+    ['beside', 1400],
+    ['below', 1100],
+  ])('sits before the readings in the %s layout', (layout, width) => {
+    bodyWidth = width
+    render(<FloorplanTile {...switched([built('depth')])} />)
+    expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', layout)
+    expect(screen.getByRole('heading', { name: 'Security alarm' })).toBeInTheDocument()
+    expect(precedes(securityGroup(), readingList())).toBe(true)
+    // beside: the column comes before the picture; below: the band after it.
+    expect(precedes(securityGroup(), screen.getByRole('img', { name: 'Main deck' }))).toBe(layout === 'beside')
+    // beside: it scrolls with the readings. below: only the readings are capped
+    // and scroll, so the reason a press was refused is never cut off.
+    const box = securityGroup().closest('.overflow-y-auto')
+    if (layout === 'beside') expect(box).toContainElement(readingList())
+    else expect(box).toBeNull()
+  })
+
+  it('sits above the picture in the list layout', () => {
+    bodyWidth = 500
+    render(<FloorplanTile {...switched([built('depth')])} />)
+    expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', 'list')
+    expect(precedes(securityGroup(), screen.getByRole('img', { name: 'Main deck' }))).toBe(true)
+  })
+
+  it('takes its room from the picture in the list, so a reading in alarm stays in sight', () => {
+    bodyWidth = 500
+    const { rerender } = render(<FloorplanTile {...switched([built('depth')])} />)
+    const box = () => screen.getByRole('img', { name: 'Main deck' }).parentElement
+    expect(box()).toHaveClass('max-h-1/4')
+    rerender(<FloorplanTile {...props([built('depth')])} />)
+    expect(box()).toHaveClass('max-h-1/2')
+  })
+
+  it('sits above the message with no plan chosen', () => {
+    render(<FloorplanTile {...switched([built('depth')], {}, '')} />)
+    expect(precedes(securityGroup(), screen.getByText('No floorplan chosen.'))).toBe(true)
+  })
+
+  it('sits above the message when the plan is missing', () => {
+    render(<FloorplanTile {...switched([built('depth')], { plans: [] })} />)
+    expect(precedes(securityGroup(), screen.getByText('Floorplan not found'))).toBe(true)
+  })
+
+  it('sits above the message when the picture fails', () => {
+    render(<FloorplanTile {...switched([built('depth')])} />)
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    expect(precedes(securityGroup(), screen.getByText("The picture couldn't be loaded."))).toBe(true)
+  })
+
+  it.each([1400, 1100, 500])('shows alone with no readings at width %s', (width) => {
+    bodyWidth = width
+    render(<FloorplanTile {...switched([])} />)
+    expect(securityGroup()).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+  })
+
+  it.each([
+    ['off', { security_switch: false }],
+    ['absent', {}],
+  ])('is not there when the option is %s', (_name, option) => {
+    render(<FloorplanTile {...props([built('depth')], { config: { plan_id: 'plan-1', readings: [built('depth')], ...option } })} />)
+    expect(screen.queryByRole('group', { name: 'Security alarm' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Security alarm' })).toBeNull()
+  })
+
+  it('shows a placeholder until the status arrives', () => {
+    heard = null
+    render(<FloorplanTile {...switched([])} />)
+    expect(screen.getByRole('heading', { name: 'Security alarm' })).toBeInTheDocument()
+    expect(screen.getByText('--')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Away' })).toBeNull()
+  })
+
+  it('says it is not set up, and links to Settings', () => {
+    heard = alarm({ set_up: false })
+    const onOpen = vi.fn()
+    render(<FloorplanTile {...switched([], { onOpenSecuritySettings: onOpen })} />)
+    expect(screen.getByText("The security alarm isn't set up.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Settings, Security alarm' }))
+    expect(onOpen).toHaveBeenCalled()
+  })
+
+  it('has no settings link where nobody can follow it', () => {
+    heard = alarm({ set_up: false })
+    render(<FloorplanTile {...switched([])} />)
+    expect(screen.getByText("The security alarm isn't set up.")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull()
+  })
+
+  it('is disabled for a session that cannot write', () => {
+    render(<FloorplanTile {...switched([], { readOnly: true })} />)
+    for (const name of ['Off', 'Aboard', 'Away']) expect(screen.getByRole('button', { name })).toBeDisabled()
+    expect(screen.getByText("View only: this sign-in can't switch the alarm.")).toBeInTheDocument()
+  })
+
+  it('sends the same PIN requests as the Security Alarm tile', async () => {
+    const calls: { url: string; method: string; body: unknown }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { pin?: string }
+      calls.push({ url: String(url), method: init?.method ?? 'GET', body })
+      return body.pin === '246810'
+        ? new Response(JSON.stringify(alarm()), { status: 200 })
+        : new Response(JSON.stringify({ error: 'Enter the security PIN.', needs_pin: true }), { status: 403 })
+    }))
+    heard = alarm({ mode: 'away', effective: 'away' })
+    async function turnOff(control: React.ReactNode) {
+      calls.length = 0
+      const view = render(<>{control}<SecurityPinDialog /></>)
+      fireEvent.click(screen.getByRole('button', { name: 'Off' }))
+      fireEvent.change(await screen.findByLabelText('Security PIN'), { target: { value: '246810' } })
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true'))
+      view.unmount()
+      return [...calls]
+    }
+    try {
+      const fromTile = await turnOff(<SecurityAlarmTile status={heard} />)
+      const fromFloorplan = await turnOff(<FloorplanTile {...switched([])} />)
+      expect(fromFloorplan.map((c) => c.body)).toEqual([{ mode: 'off' }, { mode: 'off', pin: '246810' }])
+      expect(fromFloorplan).toEqual(fromTile)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

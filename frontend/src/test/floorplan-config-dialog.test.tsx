@@ -91,6 +91,29 @@ describe('readings', () => {
   })
 })
 
+describe('the security alarm switch option', () => {
+  const option = () => screen.getByRole('switch', { name: 'Show the security alarm switch' })
+
+  it('is off for a tile saved without it, and saves on', async () => {
+    const { onSave } = await open()
+    expect(option()).not.toBeChecked()
+    expect(screen.getByText('Off, Aboard and Away, at the top of the readings.')).toBeInTheDocument()
+    fireEvent.click(option())
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plan_id: 'plan-1', readings: [], security_switch: true })
+  })
+
+  it('shows a saved one as on, and saves it off', async () => {
+    const tile = widget()
+    tile.floorplan!.security_switch = true
+    const { onSave } = await open(tile)
+    expect(option()).toBeChecked()
+    fireEvent.click(option())
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plan_id: 'plan-1', readings: [], security_switch: false })
+  })
+})
+
 describe('placing', () => {
   it('places a tap as fractions of a letterboxed picture, with the default label', async () => {
     const { onSave } = await open(widget([DEPTH]))

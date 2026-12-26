@@ -176,6 +176,8 @@ export const WidgetHost = memo(function WidgetHost({
         night={isDarkTheme || forceDark}
         editing={editing}
         onConfigure={onConfigure}
+        readOnly={readOnly}
+        onOpenSecuritySettings={actions.onOpenSecuritySettings}
       />
     )
   }

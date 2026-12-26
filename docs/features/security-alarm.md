@@ -13,7 +13,8 @@ the security alarm](../how-to/set-up-the-security-alarm.md) has the steps.
 Once a camera is set up, add the **Security Alarm** tile to a page, and use it
 to turn the alarm on and off. Put it on the page your phone opens too, since
 you turn the alarm off from the phone before you step aboard. It works on a
-wall display too, including turning the alarm off.
+wall display too, including turning the alarm off. A Floorplan tile can show the
+same switch: turn on **Show the security alarm switch** in its settings.
 
 | Mode | Which cameras raise an alarm |
 | --- | --- |
