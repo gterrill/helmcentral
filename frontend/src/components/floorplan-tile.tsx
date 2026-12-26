@@ -146,11 +146,11 @@ function labelWidth(shown: ShownReading): number {
 const isAbove = (e: Pinned) => e.pin.label_y < 0
 const isBelow = (e: Pinned) => e.pin.label_y > 1
 
-const Dot = ({ left, top }: { left: string | number; top: string | number }) => (
+export const Dot = ({ left, top, className }: { left: string | number; top: string | number; className?: string }) => (
   <span
     data-testid="pin-dot"
     aria-hidden="true"
-    className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-gauge-primary"
+    className={cn('absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-gauge-primary', className)}
     style={{ left, top }}
   />
 )
