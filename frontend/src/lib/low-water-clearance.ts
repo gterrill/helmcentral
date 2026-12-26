@@ -174,7 +174,7 @@ export function calibrationSummaryText(cal: LowWaterCalibration, options: { read
  * worked out, so with no such time the line gives the hours of readings so far.
  * The server sends a ready time only between 10 minutes and a day ahead, so a
  * weekday is all a time that crosses midnight needs. Shared by the Anchor Watch
- * readings panel and the Depth & Tide tile.
+ * readings panel, the Depth & Tide tile and the forecast page's Tide section.
  */
 export function calibrationLineText(verdict: LowWaterClearanceResult | null, workedOutAt: string | null, timeZone: string | undefined): string {
   if (verdict === null || verdict.status === 'unknown' || !verdict.calibration) return ''

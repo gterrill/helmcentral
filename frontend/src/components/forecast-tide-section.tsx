@@ -8,6 +8,7 @@ import { TideChart, TidePhaseBadge } from '@/components/tide-chart'
 import { TideStationPicker } from '@/components/tide-station-picker'
 import { useAnchorWatchSelector, selectAnchorPointKey } from '@/hooks/use-anchor-watch'
 import { useConfiguredTideChart } from '@/hooks/use-configured-tide-chart'
+import { useTideCalibrationLine } from '@/hooks/use-tide-calibration-line'
 import { useTideSettings } from '@/hooks/use-tide-settings'
 import { apiRequest } from '@/lib/api-query'
 import { isMeanSeaLevel, MEAN_SEA_LEVEL_LABEL, MEAN_SEA_LEVEL_NOTE } from '@/lib/tide-datum'
@@ -16,6 +17,7 @@ import { addDaysISO } from '@/lib/stay'
 import { formatDayKey, selectTimeZone, unknownZoneMessage, zonedDayStart } from '@/lib/vessel-time'
 import { distanceNm, isFarFromPlace, TIDE_STATION_FAR_NM } from '@/lib/stay'
 import { classifyTidePhase } from '@/lib/tide-phase'
+import { cn } from '@/lib/utils'
 
 interface ForecastTideSectionProps {
   isImperial: boolean
@@ -34,6 +36,9 @@ export const ForecastTideSection = memo(function ForecastTideSection({ isImperia
   } = useTideSettings()
   const timeZone = useVesselStateSelector(selectTimeZone)
   const [showPicker, setShowPicker] = useState(false)
+  // Today only: the calibration is for where the boat lies now. The curve stays
+  // the station's own prediction.
+  const calibration = useTideCalibrationLine(dayOffset === 0)
 
   // The server picks the tide (ADR 0273): the provider in force, with its saved
   // station, or for one that follows the boat the anchor's or boat's point. The
@@ -142,6 +147,11 @@ export const ForecastTideSection = memo(function ForecastTideSection({ isImperia
                   {followsBoat && (
                     <p data-testid="forecast-tide-follows-boat" className="text-xs text-muted-foreground">
                       The tide follows the boat's position.{meanSeaLevel ? ` ${MEAN_SEA_LEVEL_NOTE}` : ''}
+                    </p>
+                  )}
+                  {chart && calibration.text !== '' && (
+                    <p data-testid="forecast-tide-calibration" className={cn('text-xs', calibration.stale && 'italic opacity-70')}>
+                      <span className="text-muted-foreground">Calibration</span> {calibration.text}
                     </p>
                   )}
                   {tidePhase && <TidePhaseBadge phase={tidePhase} className="mt-0.5" />}

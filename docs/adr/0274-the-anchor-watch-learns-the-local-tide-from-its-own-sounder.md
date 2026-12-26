@@ -461,6 +461,14 @@ it below 18rem, where the height floors are unchanged. From the 290 px step up t
 floors rose by 20 px (333, 317 and 297 px became 353, 337 and 317 px), whether or
 not a calibration is showing, so the tile never overflows when one arrives.
 
+### The forecast page
+
+Today's Tide chart on the forecast page shows the same line under the station
+name, from the same query and under the same gate. Unlike the tile's, it wraps.
+The line describes the tide where the boat lies now, so other days and the
+forecast for another place leave it out. The curve and its extremes stay the
+provider's prediction. A second, calibrated curve was left out of scope.
+
 ### Failure modes
 
 - **Position flagged or stale, or no sounder depth:** no minute is stored, and the

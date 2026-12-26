@@ -7,6 +7,21 @@ import { useTideSettings } from "@/hooks/use-tide-settings";
 
 vi.mock("@/hooks/use-tide-settings");
 vi.mock("@/hooks/use-configured-tide-chart");
+// The calibration is for where the boat lies, so a place's tide never shows it,
+// whatever the server has for the boat.
+vi.mock("@/hooks/use-anchor-low-water", () => ({
+  useAnchorLowWater: () => ({
+    lowWater: {
+      status: "ok",
+      depthAtLowM: 2.4,
+      clearanceM: 1.2,
+      lowTideTime: "2026-10-27T08:00:00Z",
+      calibration: { ready: false, notReady: "working_it_out", hoursOfReadings: 1, shallowestDiffers: false },
+    },
+    workedOutAt: "2026-10-27T06:00:00Z",
+    failed: false,
+  }),
+}));
 
 const mockedSettings = vi.mocked(useTideSettings);
 const mockedChart = vi.mocked(useConfiguredTideChart);
@@ -86,6 +101,7 @@ describe("ForecastPlaceTideSection", () => {
     expect(screen.getByText("Brisbane Bar")).toBeInTheDocument();
     expect(screen.getByTestId("forecast-place-tide-distance")).toHaveTextContent(/NM from Coral Coast Marina/);
     expect(screen.queryByTestId("forecast-place-tide-far")).not.toBeInTheDocument();
+    expect(screen.queryByText("Calibration")).not.toBeInTheDocument();
   });
 
   it("shows an error in place of the chart when this browser does not know the place's zone", () => {

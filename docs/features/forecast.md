@@ -45,6 +45,14 @@ early, delay a passage or pick a different anchorage.
   heights, so Save depth tells you why instead of saving a wrong figure. The
   tide line, the low-water clearance and the rode at high water use only how far
   the water rises and falls, so they work either way.
+- **How the tide differs where you lie:** While you're anchored or moored, or an
+  anchor watch is set, the Tide chart shows a **Calibration** line under the
+  station name once there's a calibration to show. It says how much of the
+  predicted range you're getting and how much earlier or later the tide turns.
+  While Helmcentral is still learning, it says so.
+  The curve and the highs and lows stay as the tide provider predicts them.
+  The line shows for today only, because it's worked out for where the boat is
+  now. See [At a berth](anchor-watch.md#at-a-berth) for how Helmcentral learns it.
 
 ## Where the wave thresholds come from
 

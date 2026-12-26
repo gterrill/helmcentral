@@ -1,19 +1,27 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 import { ForecastTideSection } from '@/components/forecast-tide-section'
 import { useConfiguredTideChart } from '@/hooks/use-configured-tide-chart'
 import { useTideSettings } from '@/hooks/use-tide-settings'
+import type { LowWaterClearanceResult } from '@/lib/low-water-clearance'
 import { installFakeTelemetryStream } from './helpers/fake-telemetry-stream'
 
 // ADR 0230: times are the boat's. The runner is on UTC.
-installFakeTelemetryStream({ seeds: { 'vessel-state': { timezone: 'UTC', timezone_source: 'fix' } } })
+const stream = installFakeTelemetryStream({ seeds: { 'vessel-state': { timezone: 'UTC', timezone_source: 'fix' } } })
 
+const mocks = vi.hoisted(() => ({ watchSet: false, lowWater: vi.fn() }))
 
-vi.mock('@/hooks/use-anchor-watch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/hooks/use-anchor-watch')>()),
-  useAnchorWatchSelector: () => '',
-}))
+// The section reads two things from the watch: the anchor's point, which keys
+// the chart, and whether a watch is set.
+vi.mock('@/hooks/use-anchor-watch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-anchor-watch')>()
+  return {
+    ...actual,
+    useAnchorWatchSelector: (select: unknown) => (select === actual.selectAnchorPointKey ? '' : mocks.watchSet),
+  }
+})
+vi.mock('@/hooks/use-anchor-low-water', () => ({ useAnchorLowWater: (...args: unknown[]) => mocks.lowWater(...args) }))
 vi.mock('@/hooks/use-tide-settings')
 vi.mock('@/hooks/use-configured-tide-chart')
 
@@ -77,6 +85,12 @@ function buildChart(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ForecastTideSection', () => {
+  beforeEach(() => {
+    mocks.watchSet = false
+    mocks.lowWater.mockReset()
+    mocks.lowWater.mockReturnValue({ lowWater: null, workedOutAt: null, failed: false })
+  })
+
   afterEach(() => {
     vi.clearAllMocks()
     vi.unstubAllGlobals()
@@ -303,5 +317,81 @@ describe('ForecastTideSection', () => {
 
     await waitFor(() => expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('tide-nearest'))).toHaveLength(2))
     await waitFor(() => expect(settings.saveStation).toHaveBeenCalledTimes(2))
+  })
+
+  describe('the Calibration line', () => {
+    const verdict: LowWaterClearanceResult = {
+      status: 'ok',
+      depthAtLowM: 2.4,
+      clearanceM: 1.2,
+      lowTideTime: '2026-12-22T08:00:00Z',
+      calibration: { ready: true, hoursOfReadings: 5.2, shallowestDiffers: false, k: 0.83, tideMinutesLater: -12, shallowestSounded: { depthM: 2.3, halfWidthM: 0.1 } },
+    }
+    const answer = { lowWater: verdict, workedOutAt: '2026-12-22T06:00:00Z', failed: false }
+
+    function navigation(status: string) {
+      stream.seed('vessel-state', { timezone: 'UTC', timezone_source: 'fix', status })
+    }
+
+    beforeEach(() => {
+      navigation('moored')
+      mocks.lowWater.mockReturnValue(answer)
+      mockedUseTideSettings.mockReturnValue(settingsState())
+      mockedUseTideChart.mockReturnValue(chartState({ chart: buildChart() }))
+    })
+
+    it('shows under the station for today', () => {
+      render(<ForecastTideSection isImperial={false} dayOffset={0} />)
+
+      const line = screen.getByTestId('forecast-tide-calibration')
+      expect(line.textContent).toBe('Calibration 83% of range · 12 min earlier · 5 h of readings')
+      expect(line.className).not.toContain('opacity-70')
+      expect(line.className).not.toContain('truncate')
+      expect(mocks.lowWater).toHaveBeenLastCalledWith(15, true)
+    })
+
+    it('is left off another day, which asks for nothing', () => {
+      render(<ForecastTideSection isImperial={false} dayOffset={1} />)
+
+      expect(screen.queryByTestId('forecast-tide-calibration')).not.toBeInTheDocument()
+      expect(mocks.lowWater).toHaveBeenLastCalledWith(15, false)
+    })
+
+    it('is left off when the answer carries no calibration', () => {
+      mocks.lowWater.mockReturnValue({ ...answer, lowWater: { ...verdict, calibration: undefined } })
+
+      render(<ForecastTideSection isImperial={false} dayOffset={0} />)
+
+      expect(screen.queryByTestId('forecast-tide-calibration')).not.toBeInTheDocument()
+    })
+
+    it('is faded and dated after a failed poll', () => {
+      mocks.lowWater.mockReturnValue({ ...answer, failed: true })
+
+      render(<ForecastTideSection isImperial={false} dayOffset={0} />)
+
+      const line = screen.getByTestId('forecast-tide-calibration')
+      expect(line.textContent).toContain('not updated since 6.00 AM')
+      expect(line.className).toContain('italic')
+      expect(line.className).toContain('opacity-70')
+    })
+
+    it('asks for nothing under way with no watch, and shows no earlier answer', () => {
+      navigation('motoring')
+
+      render(<ForecastTideSection isImperial={false} dayOffset={0} />)
+
+      expect(mocks.lowWater).toHaveBeenLastCalledWith(15, false)
+      expect(screen.queryByTestId('forecast-tide-calibration')).not.toBeInTheDocument()
+    })
+
+    it('shows under way when a watch is set', () => {
+      navigation('motoring')
+      mocks.watchSet = true
+
+      render(<ForecastTideSection isImperial={false} dayOffset={0} />)
+
+      expect(screen.getByTestId('forecast-tide-calibration')).toBeInTheDocument()
+    })
   })
 })
