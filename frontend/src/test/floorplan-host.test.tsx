@@ -1,10 +1,16 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { WidgetHost, type WidgetHostProps } from '@/components/widget-host'
 
 vi.mock('@/components/floorplan-tile', () => ({
-  LiveFloorplanTile: ({ night }: { night: boolean }) => <div>{night ? 'night picture' : 'day picture'}</div>,
+  LiveFloorplanTile: ({ night, readOnly, onOpenSecuritySettings }: { night: boolean; readOnly?: boolean; onOpenSecuritySettings?: () => void }) => (
+    <div>
+      {night ? 'night picture' : 'day picture'}
+      {readOnly && <span>view only</span>}
+      {onOpenSecuritySettings && <button type="button" onClick={onOpenSecuritySettings}>settings</button>}
+    </div>
+  ),
 }))
 
 const props = {
@@ -17,6 +23,16 @@ const props = {
   showAnchorImagery: false,
   actions: { onConfigure: () => {} },
 } as unknown as Omit<WidgetHostProps, 'isDarkTheme' | 'forceDark'>
+
+describe('what the floorplan needs for the security switch', () => {
+  it('passes whether the session may write, and the way to Settings', () => {
+    const onOpenSecuritySettings = vi.fn()
+    render(<WidgetHost {...props} isDarkTheme={false} forceDark={false} readOnly actions={{ ...props.actions, onOpenSecuritySettings }} />)
+    expect(screen.getByText('view only')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'settings' }))
+    expect(onOpenSecuritySettings).toHaveBeenCalled()
+  })
+})
 
 describe('which floorplan picture a page shows', () => {
   // The wall display reaches the tile as isDarkTheme: the shell sets it there.

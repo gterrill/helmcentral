@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"slices"
@@ -91,6 +92,51 @@ func TestFloorplanWidgetValidation(t *testing.T) {
 	}
 	if validateDashboardWidgets([]dashboardLayoutItem{floorplanWidget(strings.Repeat("p", 65))}, "") == "" {
 		t.Error("long plan id accepted")
+	}
+}
+
+func TestFloorplanSecuritySwitchSurvivesSaveAndReload(t *testing.T) {
+	floorplanTest(t)
+	// Sent as JSON, as the dashboard sends it: a field the struct lacks is dropped.
+	save := func(name, config string) string {
+		t.Helper()
+		var widget map[string]any
+		body := `{"id":"floorplan:aaaa1111","w":6,"h":6,"floorplan":` + config + `}`
+		if err := json.Unmarshal([]byte(body), &widget); err != nil {
+			t.Fatal(err)
+		}
+		c, rec := newDashboardPagesRequest(t, http.MethodPost, "/api/dashboard-pages",
+			map[string]any{"name": name, "widgets": []any{widget}})
+		if err := createDashboardPageHandler(c); err != nil || rec.Code != http.StatusCreated {
+			t.Fatalf("%s: %v %d %s", name, err, rec.Code, rec.Body.String())
+		}
+		var out struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.ID
+	}
+	on := save("On", `{"plan_id":"","readings":[],"security_switch":true}`)
+	without := save("Without", `{"plan_id":"","readings":[]}`)
+
+	loadDashboardPagesForTest(t)
+
+	for id, want := range map[string]bool{on: true, without: false} {
+		dashboardPagesMu.Lock()
+		page := dashboardPagesState[id]
+		dashboardPagesMu.Unlock()
+		if page == nil || len(page.Widgets) != 1 {
+			t.Fatalf("%s: not reloaded: %+v", id, page)
+		}
+		raw, err := json.Marshal(page.Widgets[0].Floorplan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(raw), `"security_switch":true`); got != want {
+			t.Errorf("want %v, got %s", want, raw)
+		}
 	}
 }
 

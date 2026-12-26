@@ -1,6 +1,7 @@
 import { Map as MapIcon, Settings2, TriangleAlert } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
+import { LiveSecurityAlarmControl } from '@/components/security-alarm-tile'
 import { Button } from '@/components/ui/button'
 import { Tile, tilePillButtonClass } from '@/components/ui/tile'
 import { useFloorplans } from '@/hooks/use-floorplans'
@@ -292,10 +293,15 @@ export interface FloorplanTileProps {
   night: boolean
   editing: boolean
   onConfigure: () => void
+  /** For the security switch: the session may not write. */
+  readOnly?: boolean
+  /** For the security switch; absent where nobody can follow it. */
+  onOpenSecuritySettings?: () => void
 }
 
 export const FloorplanTile = memo(function FloorplanTile({
   config, plans, plansError, values, ages, engines, tanks, ctx, distanceUnits, night, editing, onConfigure,
+  readOnly, onOpenSecuritySettings,
 }: FloorplanTileProps) {
   const [bodyRef, body] = useLayoutSize()
   const [areaRef, area] = useLayoutSize()
@@ -332,6 +338,14 @@ export const FloorplanTile = memo(function FloorplanTile({
     problem = "The picture couldn't be loaded."
   }
 
+  // Padded so a button's focus ring isn't cut off by the box that scrolls.
+  const security = config.security_switch ? (
+    <div className="flex w-full max-w-60 shrink-0 flex-col gap-1 p-[3px]">
+      <h3 className="text-xs text-muted-foreground">Security alarm</h3>
+      <LiveSecurityAlarmControl readOnly={readOnly} onOpenSettings={onOpenSecuritySettings} />
+    </div>
+  ) : null
+
   return (
     <Tile
       title={title}
@@ -355,6 +369,7 @@ export const FloorplanTile = memo(function FloorplanTile({
           layout === 'list' && 'overflow-y-auto',
         )}
       >
+        {layout === 'list' && security}
         {config.plan_id === '' && (
           <div className="flex flex-col items-center gap-2 py-4 text-center">
             <p className="text-sm text-muted-foreground">No floorplan chosen.</p>
@@ -364,7 +379,8 @@ export const FloorplanTile = memo(function FloorplanTile({
         {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
 
         {layout === 'beside' && (
-          <div className="flex w-60 shrink-0 flex-col overflow-y-auto">
+          <div className="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto">
+            {security}
             {/* Auto margins centre a short list and, unlike justify-center, leave the top of a long one in reach. */}
             <div className="my-auto"><ReadingList entries={column} label="Readings" /></div>
           </div>
@@ -375,7 +391,10 @@ export const FloorplanTile = memo(function FloorplanTile({
           </div>
         )}
         {layout === 'below' && (
-          <div className="max-h-2/5 shrink-0 overflow-y-auto"><ReadingList entries={column} label="Readings" flow="row" /></div>
+          <div className="flex max-h-2/5 shrink-0 items-start gap-8 overflow-y-auto">
+            {security}
+            <div className="min-w-0 flex-1"><ReadingList entries={column} label="Readings" flow="row" /></div>
+          </div>
         )}
 
         {layout === 'list' && (
@@ -393,7 +412,7 @@ export const FloorplanTile = memo(function FloorplanTile({
 
 export const LiveFloorplanTile = memo(function LiveFloorplanTile({
   config, ...rest
-}: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure'>) {
+}: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'onOpenSecuritySettings'>) {
   const { plans, error } = useFloorplans()
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
   const paths = useMemo(() => bound.flatMap((b) => b.paths), [bound])
