@@ -40,6 +40,11 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   Helmcentral and your phone, and reaches it over Tailscale when you're away.
   See [Run your own ntfy server](docs/how-to/run-your-own-ntfy-server.md).
 
+- **The forecast page shows the tide calibration too.** While you're anchored or
+  moored, today's Tide chart has the same **Calibration** line as the Depth &
+  Tide tile, so you can see how the tide where you lie differs from the tide
+  station. The curve and the highs and lows are still the station's prediction.
+
 ### Fixed
 
 - **A token pasted with a new ntfy server is kept.** Setting a new ntfy

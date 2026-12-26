@@ -521,6 +521,7 @@ sounder and the station's prediction. The **Depth & Tide** tile shows the same
 8 min earlier · 12 h of readings**, or **Calibration in progress (ready at ~6.40 PM)**
 while it's still learning. The tile shows nothing extra until there's a
 calibration to show. On the narrowest tile the line is left out to save room.
+Today's Tide chart on the forecast page shows the same line.
 
 Helmcentral keeps one stay for as long as the boat stays put:
 
