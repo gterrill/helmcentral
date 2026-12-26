@@ -10,6 +10,7 @@ import {
   type FloorplanReading,
   type GaugeZone,
 } from '@/lib/dashboard-widgets'
+import type { EngineProfileZone } from '@/lib/engine-profiles'
 import { itemSource } from '@/lib/equipment-sources'
 import {
   findItem,
@@ -20,6 +21,7 @@ import {
   type EquipmentTileContext,
 } from '@/lib/equipment-tiles'
 import { convertFromSI, formatQuantity, unitOption } from '@/lib/quantities'
+import { worstZoneState } from '@/lib/severity'
 import { formatDataAge, isStale } from '@/lib/staleness'
 import { isLowBadKind, tankTone } from '@/lib/tank-levels'
 import { depthValueText, toDisplayDistance } from '@/lib/units'
@@ -27,7 +29,7 @@ import { BAROMETER_UNIT } from '@/components/barometer-sparkline'
 
 const DASH = '—'
 
-export type FloorplanSeverity = Exclude<GaugeZone['state'], 'normal'>
+type FloorplanSeverity = Exclude<GaugeZone['state'], 'normal'>
 
 export interface ShownReading {
   name: string
@@ -49,8 +51,6 @@ interface SlotFacts {
   quantity: string
   unit: string
   decimals?: number
-  zones?: GaugeZone[]
-  min?: number
 }
 
 export interface BoundReading {
@@ -60,8 +60,13 @@ export interface BoundReading {
   paths: string[]
   /** Why it cannot be read at all, whatever the boat says. */
   problem?: { note?: string }
-  /** An equipment reading's units and zones. */
+  /** An equipment reading's units. */
   slot?: SlotFacts
+  /**
+   * The profile's own thresholds, not the bands a gauge draws from them: bands
+   * overlap and stop at the end of the scale, and the alarm does neither.
+   */
+  zones?: EngineProfileZone[]
   /** `tanks.fuel.0`, when the reading is a tank's level. */
   tankSource?: string
 }
@@ -100,17 +105,19 @@ export function bindReading(reading: FloorplanReading, ctx: EquipmentTileContext
     }
   }
 
-  const gauge = profileGaugeFor(profileOf(ctx, item), suffix)
+  const profile = profileOf(ctx, item)
+  const gauge = profileGaugeFor(profile, suffix)
   const name = label || `${item.name} ${gauge?.label ?? suffix}`
   if (!gauge) {
     // Without the profile's gauge nothing says what unit the figure is in.
-    return { reading, name, paths: [], problem: { note: ctx.profilesLoading ? undefined : "Not in the equipment's profile" } }
+    const note = ctx.profilesFailed ? "The equipment profiles couldn't be read" : ctx.profilesLoading ? undefined : "Not in the equipment's profile"
+    return { reading, name, paths: [], problem: { note } }
   }
-  const slot = resolveSlot(item, profileOf(ctx, item), {
+  const slot = resolveSlot(item, profile, {
     path: '', suffix, label: '', display: 'numeric', quantity: 'raw', unit: 'raw', decimals: gauge.decimals,
   })
   if (slot.path === '') return { reading, name, paths: [], problem: { note: 'Not mapped' } }
-  return { reading, name, paths: [slot.path], slot }
+  return { reading, name, paths: [slot.path], slot, zones: gauge.zones }
 }
 
 export interface FloorplanLive {
@@ -140,11 +147,10 @@ function withUnit(text: string, unit: string): string {
 }
 
 export function showReading(bound: BoundReading, live: FloorplanLive): ShownReading {
-  const big = bound.reading.builtin === 'house-bank'
-  const base = { name: bound.name, big }
+  const base = { name: bound.name, big: bound.reading.builtin === 'house-bank' }
   const missing = (note?: string): ShownReading => ({ ...base, text: DASH, ...(note ? { note } : {}) })
   if (bound.problem) return missing(bound.problem.note)
-  if (bound.reading.kind === 'builtin') return showBuiltin(bound, live, missing)
+  if (bound.reading.kind === 'builtin') return showBuiltin(bound.reading.builtin, live, base, missing)
 
   const path = bound.paths[0]
   const engine = propulsionId(path)
@@ -153,12 +159,15 @@ export function showReading(bound: BoundReading, live: FloorplanLive): ShownRead
 
   const got = read(live, path)
   if ('note' in got) return missing(got.note)
+  // As tankLevelPercent in the backend: a sender on the wrong scale is no level,
+  // on the Tanks tile and here alike.
+  if (bound.tankSource && (got.value < 0 || got.value > 1 + 1e-6)) return missing('No reading')
   const slot = bound.slot!
   const figure = withUnit(formatQuantity(got.value, slot.quantity, slot.unit, slot.decimals)!, unitOption(slot.quantity, slot.unit).label)
   const shown: ShownReading = { ...base, text: figure }
 
   if (bound.tankSource) {
-    const percent = Math.max(0, Math.min(100, got.value * 100))
+    const percent = Math.min(100, got.value * 100)
     const levels = live.tanks.find((t) => `tanks.${t.id}` === bound.tankSource)
     shown.bar = { percent, warnPercent: levels?.warn_percent ?? null }
     if (levels) {
@@ -172,24 +181,31 @@ export function showReading(bound: BoundReading, live: FloorplanLive): ShownRead
   }
 
   const converted = convertFromSI(got.value, slot.quantity, slot.unit)
-  const zone = (slot.zones ?? []).find((z) => converted >= Math.min(z.from, z.to) && converted <= Math.max(z.from, z.to))
-  if (zone && zone.state !== 'normal') {
-    const word = zone.state === 'warn' ? 'warning' : zone.state
-    shown.severity = zone.state
-    shown.levelPhrase = `${zone.from <= (slot.min ?? 0) ? 'below' : 'above'} ${word} level`
+  const crossed = (bound.zones ?? []).filter((z) =>
+    typeof z.threshold === 'number' && z.state !== 'normal'
+    && (z.direction === 'below' ? converted < z.threshold : converted > z.threshold))
+  const worst = worstZoneState(crossed.map((z) => z.state))
+  const zone = crossed.find((z) => z.state === worst)
+  if (zone) {
+    shown.severity = zone.state as FloorplanSeverity
+    shown.levelPhrase = `${zone.direction} ${zone.state === 'warn' ? 'warning' : zone.state} level`
   }
   return shown
 }
 
-function showBuiltin(bound: BoundReading, live: FloorplanLive, missing: (note?: string) => ShownReading): ShownReading {
-  const base = { name: bound.name, big: bound.reading.builtin === 'house-bank' }
+function showBuiltin(
+  builtin: FloorplanReading['builtin'],
+  live: FloorplanLive,
+  base: Pick<ShownReading, 'name' | 'big'>,
+  missing: (note?: string) => ShownReading,
+): ShownReading {
   const figure = (key: string, format: (value: number) => string): ShownReading => {
     const got = read(live, `builtin:${key}`)
     return 'note' in got ? missing(got.note) : { ...base, text: format(got.value) }
   }
   const power = (v: number) => withUnit(formatQuantity(v, 'power', 'W')!, 'W')
 
-  switch (bound.reading.builtin) {
+  switch (builtin) {
     case 'house-bank':
       return figure('house-bank.soc', (v) => withUnit(formatQuantity(v, 'ratio', 'percent')!, '%'))
     case 'dc-load':
@@ -206,7 +222,7 @@ function showBuiltin(bound: BoundReading, live: FloorplanLive, missing: (note?: 
       return figure('true-wind.speed', (v) => `${formatQuantity(v, 'speed', 'kn', 0)} kts ${degrees}°T`)
     }
     case 'pressure':
-      return figure('pressure', (v) => `${formatQuantity(v, 'pressure', 'mb')} ${BAROMETER_UNIT}`)
+      return figure('pressure', (v) => `${formatQuantity(v, 'pressure', BAROMETER_UNIT)} ${BAROMETER_UNIT}`)
     case 'depth':
       return figure('depth', (v) => `${depthValueText(v, live.imperial)} ${live.imperial ? 'ft' : 'm'}`)
     case 'anchor': {

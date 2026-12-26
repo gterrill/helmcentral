@@ -9,7 +9,9 @@ import {
   type DashboardLayoutItem,
   type FloorplanReading,
 } from '@/lib/dashboard-widgets'
-import { containedRect, defaultPin, floorplanLayout, nudgePin, tapFraction } from '@/lib/floorplan'
+import {
+  containedRect, defaultPin, fitPicture, floorplanLayout, LABEL_CLEAR, LABEL_GAP, nudgePin, spreadLabels, tapFraction,
+} from '@/lib/floorplan'
 
 const builtin = (b: 'depth' | 'solar'): FloorplanReading => ({ kind: 'builtin', builtin: b, label: '', pin: null })
 
@@ -20,7 +22,7 @@ describe('floorplan layout by the tile\'s own width', () => {
     [1339, 'below'],
     [1340, 'beside'],
   ])('%s px is %s', (width, layout) => {
-    expect(floorplanLayout(width as number)).toBe(layout)
+    expect(floorplanLayout(width as number, 600)).toBe(layout)
   })
 })
 
@@ -97,5 +99,74 @@ describe('the floorplan tile record', () => {
 
   it('refuses a label height out of range', () => {
     expect(isValidFloorplanConfig({ plan_id: 'p', readings: [{ ...builtin('depth'), pin: { x: 0, y: 0, label_y: 1.16, side: 'left' } }] })).toBe(false)
+  })
+})
+
+describe('labels in a row above or below the picture', () => {
+  const label = (line: number, width: number, side: 'left' | 'right' = 'right') => ({ line, width, side })
+  const spans = (labels: ReturnType<typeof label>[], lo = 0, hi = 1000) =>
+    spreadLabels(labels, lo, hi).map(({ line, width }, i) => (labels[i].side === 'left' ? [line - width, line] : [line, line + width]))
+
+  it('leaves labels that have room where they are', () => {
+    expect(spreadLabels([label(100, 90), label(300, 90)], 0, 1000)).toEqual([{ line: 100, width: 90 }, { line: 300, width: 90 }])
+  })
+  it('moves crowded labels apart evenly, keeping their order whatever order they are given in', () => {
+    const [b, a] = spans([label(150, 100), label(100, 100)])
+    expect(b[0] - a[1]).toBe(LABEL_GAP)
+    expect((a[0] + b[0]) / 2).toBe(125)
+  })
+  it('keeps a crowd inside the tile at either end', () => {
+    for (const at of [0, 990]) {
+      const out = spans([label(at, 100), label(at + 5, 100), label(at + 10, 100)])
+      expect(Math.min(...out.map((s) => s[0]))).toBeGreaterThanOrEqual(0)
+      expect(Math.max(...out.map((s) => s[1]))).toBeLessThanOrEqual(1000)
+      expect(out[1][0]).toBeGreaterThanOrEqual(out[0][1] + LABEL_GAP)
+      expect(out[2][0]).toBeGreaterThanOrEqual(out[1][1] + LABEL_GAP)
+    }
+  })
+  it('sets words on opposite sides of close lines apart', () => {
+    const [left, right] = spans([label(200, 100, 'left'), label(200, 100)])
+    expect(right[0] - left[1]).toBe(LABEL_GAP)
+  })
+  it('narrows labels that cannot all fit, never overlapping them', () => {
+    const out = spans(Array.from({ length: 5 }, (_, i) => label(100 + i, 300)), 0, 600)
+    out.slice(1).forEach((s, i) => expect(s[0]).toBeGreaterThanOrEqual(out[i][1] + LABEL_GAP - 0.001))
+    expect(out[0][0]).toBeGreaterThanOrEqual(-0.001)
+    expect(out[4][1]).toBeLessThanOrEqual(600.001)
+  })
+})
+
+describe('the height left for the picture', () => {
+  it('gives the picture everything when no label stands outside it', () => {
+    expect(fitPicture({ w: 1000, h: 600 }, 2, [], [])).toEqual({ height: 500, above: 0, below: 0 })
+  })
+  it('keeps a label just outside the picture clear of its edge, and inside the area', () => {
+    const { height, above, below } = fitPicture({ w: 1000, h: 500 }, 2, [{ off: 0.01, height: 50 }], [])
+    expect(above).toBeCloseTo(50 + LABEL_CLEAR)
+    expect(below).toBe(0)
+    expect(height + above).toBeCloseTo(500)
+  })
+  it('makes room for a label set further out', () => {
+    const { height, above } = fitPicture({ w: 5000, h: 1100 }, 2, [{ off: 0.15, height: 50 }], [])
+    expect(above).toBeCloseTo(0.15 * height + 25)
+    expect(height + above).toBeCloseTo(1100)
+  })
+})
+
+describe('a tile too short for a picture and its labels', () => {
+  it('goes to the list, which scrolls', () => {
+    expect(floorplanLayout(1400, 300)).toBe('beside')
+    expect(floorplanLayout(1400, 299)).toBe('list')
+    expect(floorplanLayout(1100, 420)).toBe('below')
+    expect(floorplanLayout(1100, 419)).toBe('list')
+  })
+})
+
+describe('too many labels for a row', () => {
+  it('goes to the list when either row would be too narrow to read', () => {
+    expect(floorplanLayout(1400, 600, 8)).toBe('beside')
+    expect(floorplanLayout(1400, 600, 9)).toBe('below')
+    expect(floorplanLayout(1400, 600, 11)).toBe('list')
+    expect(floorplanLayout(1100, 600, 9)).toBe('list')
   })
 })

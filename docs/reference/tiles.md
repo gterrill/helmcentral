@@ -114,7 +114,10 @@ floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
 - **Layout:** A tile 1340 pixels wide or more puts the unpinned readings in a
   column on the left. From 1080 pixels they sit in a row below. A narrower tile
   shows the picture with dots and lists every reading under it, pinned ones
-  first.
+  first. A tile that is short, or has too many labels above or below the
+  picture, drops to a simpler layout.
+- **Crowded labels:** Labels above or below the picture move apart sideways so
+  they don't cover each other. The pin stays where you put it.
 - **Old readings:** A reading more than two minutes old shows `—` and "No
   reading for 4m". One that has never arrived shows "No reading", and one that
   arrives with no time shows "No reading time". The tile doesn't dim.

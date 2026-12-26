@@ -209,13 +209,6 @@ export function useEngineStatuses(ids: readonly string[]): Record<string, Engine
  * (`port`). Undefined when the server cannot classify it, or for no engine.
  */
 export function useEngineStatus(id: string | null): EngineStatus | undefined {
-  const subscribe = useCallback(
-    (cb: () => void) => store.subscribeKeys(id === null ? [] : [engineKey(id)], cb),
-    [id],
-  )
-  const select = useCallback(
-    (snapshot: GaugeState) => (id === null ? undefined : snapshot.engines[id]),
-    [id],
-  )
-  return useSelection({ subscribe, getSnapshot: store.getSnapshot, select })
+  const statuses = useEngineStatuses(id === null ? [] : [id])
+  return id === null ? undefined : statuses[id]
 }

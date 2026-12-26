@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from 'react'
 
-import { EquipmentPicker } from '@/components/equipment-picker'
+import { EquipmentPicker, SELECT_CLASS } from '@/components/equipment-picker'
 import { ConfirmDelete } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -9,7 +9,6 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { deleteFloorplan, uploadFloorplan, useFloorplans } from '@/hooks/use-floorplans'
 import { useTileSave } from '@/hooks/use-tile-save'
-import { ApiError } from '@/lib/api-query'
 import {
   FLOORPLAN_BUILTINS,
   FLOORPLAN_LABEL_MAX_LENGTH,
@@ -29,8 +28,6 @@ import { defaultPin, floorplanPictureUrl, nudgePin, tapFraction, type FloorplanS
 import { bindReading } from '@/lib/floorplan-readings'
 import { SOURCE_KINDS, SOURCE_KIND_NOUNS, type SourceKind } from '@/lib/vessel-settings'
 import { cn } from '@/lib/utils'
-
-const SELECT_CLASS = 'h-9 w-full rounded-md border bg-transparent px-3 text-sm'
 
 /** The kinds of equipment with readings a floorplan can show. */
 const KINDS = SOURCE_KINDS.filter((k) => k !== 'ac' && k !== 'temperature' && k !== 'switch')
@@ -57,7 +54,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
   const [selected, setSelected] = useState<number | null>(config.readings.length > 0 ? 0 : null)
   const [placing, setPlacing] = useState(false)
   // The label height as typed, so "-" and an out of range figure can be seen.
-  const [height, setHeight] = useState<{ index: number; text: string } | null>(null)
+  const [height, setHeight] = useState<string | null>(null)
   const { saving, error: saveError, run } = useTileSave(widget.id)
   const { plans, error: plansError } = useFloorplans()
 
@@ -65,7 +62,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
   const reading = selected === null ? undefined : config.readings[selected]
   const pin = reading?.pin ?? null
 
-  const heightText = height && height.index === selected ? height.text : pin ? String(Math.round(pin.label_y * 100)) : ''
+  const heightText = height ?? (pin ? String(Math.round(pin.label_y * 100)) : '')
   const heightValue = heightText.trim() === '' ? NaN : Number(heightText) / 100
   const heightOk = !pin || (heightValue >= FLOORPLAN_LABEL_Y_MIN && heightValue <= FLOORPLAN_LABEL_Y_MAX)
   const canSave = heightOk && isValidFloorplanConfig(config)
@@ -100,6 +97,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
   }
 
   const full = config.readings.length >= FLOORPLAN_MAX_READINGS
+  const names = config.readings.map((r) => bindReading(r, ctx).name)
   const unused = FLOORPLAN_BUILTINS.filter((b) => !config.readings.some((r) => r.builtin === b.id))
 
   return (
@@ -132,7 +130,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
             {config.readings.length > 0 && (
               <ul className="flex flex-col gap-1">
                 {config.readings.map((r, i) => {
-                  const name = bindReading(r, ctx).name
+                  const name = names[i]
                   return (
                     <li key={i} className="flex min-w-0 items-center gap-1">
                       <button
@@ -211,7 +209,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
                       value={heightText}
                       onChange={(e) => {
                         const text = e.target.value
-                        setHeight({ index: selected!, text })
+                        setHeight(text)
                         const value = Number(text) / 100
                         if (text.trim() !== '' && value >= FLOORPLAN_LABEL_Y_MIN && value <= FLOORPLAN_LABEL_Y_MAX) {
                           patchSelected({ pin: { ...pin, label_y: value } })
@@ -240,11 +238,10 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
           {plan && (
             <Preview
               plan={plan}
-              pins={config.readings.flatMap((r, i) => (r.pin ? [{ index: i, pin: r.pin, name: bindReading(r, ctx).name }] : []))}
+              pins={config.readings.flatMap((r, i) => (r.pin ? [{ index: i, pin: r.pin, name: names[i] }] : []))}
               selected={selected}
               placing={placing}
               pin={pin}
-              canPlace={reading !== undefined}
               onPlace={(next) => patchSelected({ pin: next })}
               onTapped={() => setPlacing(false)}
             />
@@ -272,7 +269,7 @@ function PlanSection({ plans, plansError, planId, canAdmin, onChoose }: {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<{ message: string; pages: string[] } | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const plan = plans?.find((p) => p.id === planId)
 
   const upload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -300,8 +297,8 @@ function PlanSection({ plans, plansError, planId, canAdmin, onChoose }: {
       setConfirming(false)
       onChoose('')
     } catch (err) {
-      const body = err instanceof ApiError ? (err.body as { pages?: string[] } | undefined) : undefined
-      setDeleteError({ message: err instanceof Error ? err.message : 'The delete failed', pages: body?.pages ?? [] })
+      // The server names the pages that still use the plan.
+      setDeleteError(err instanceof Error ? err.message : 'The delete failed')
     } finally {
       setDeleting(false)
     }
@@ -349,16 +346,7 @@ function PlanSection({ plans, plansError, planId, canAdmin, onChoose }: {
         deleting={deleting}
         onConfirm={() => { void remove() }}
       >
-        {deleteError && (
-          <div role="alert" className="text-sm text-destructive">
-            <p>{deleteError.message}</p>
-            {deleteError.pages.length > 0 && (
-              <ul className="list-disc pl-5">
-                {deleteError.pages.map((page) => <li key={page}>{page}</li>)}
-              </ul>
-            )}
-          </div>
-        )}
+        {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
       </ConfirmDelete>
     </section>
   )
@@ -429,13 +417,12 @@ function AddEquipmentReading({ ctx, onAdd }: { ctx: EquipmentTileContext; onAdd:
   )
 }
 
-function Preview({ plan, pins, selected, placing, pin, canPlace, onPlace, onTapped }: {
+function Preview({ plan, pins, selected, placing, pin, onPlace, onTapped }: {
   plan: FloorplanSummary
   pins: { index: number; pin: FloorplanPin; name: string }[]
   selected: number | null
   placing: boolean
   pin: FloorplanPin | null
-  canPlace: boolean
   onPlace: (pin: FloorplanPin) => void
   onTapped: () => void
 }) {
@@ -460,7 +447,7 @@ function Preview({ plan, pins, selected, placing, pin, canPlace, onPlace, onTapp
   }
 
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!canPlace || (!pin && !placing)) return
+    if (!pin && !placing) return
     const next = nudgePin(pin ?? defaultPin(0.5, 0.5), e.key)
     if (!next) return
     e.preventDefault()
@@ -490,7 +477,8 @@ function Preview({ plan, pins, selected, placing, pin, canPlace, onPlace, onTapp
             style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
           >
             <span className={cn('size-2.5 shrink-0 -translate-x-1/2 rounded-full border border-background', index === selected ? 'bg-primary ring-2 ring-primary' : 'bg-gauge-primary')} />
-            <span className="rounded-xs bg-card px-1 text-xs whitespace-nowrap">{name}</span>
+            {/* Every name at once covers the neighbouring pins. */}
+            {index === selected && <span className="rounded-xs bg-card px-1 text-xs whitespace-nowrap">{name}</span>}
           </span>
         ))}
       </div>

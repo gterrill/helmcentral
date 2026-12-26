@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
@@ -173,6 +173,44 @@ describe('warning levels', () => {
   })
 })
 
+describe('a reading judged as its alarm judges it', () => {
+  const zones = [
+    { direction: 'above', threshold: 95, state: 'warn' }, { direction: 'above', threshold: 105, state: 'alarm' },
+    { direction: 'below', threshold: 40, state: 'warn' }, { direction: 'above', threshold: null, state: 'emergency' },
+  ]
+  const hot = { ...ctx, profiles: [{ ...ctx.profiles[0], gauges: [{ ...ctx.profiles[0].gauges![0], zones }] }] } as EquipmentTileContext
+  it.each([
+    [94, null], [95, null], [100, 'above warning level'], [110, 'above alarm level'], [125, 'above alarm level'], [30, 'below warning level'], [-5, 'below warning level'],
+  ])('%s °C on a 0 to 120 scale: %s', (celsius, phrase) => {
+    render(<FloorplanTile {...props([COOLANT], { ctx: hot, values: { [COOLANT_PATH]: celsius! + 273.15 }, ages: { [COOLANT_PATH]: 1 } })} />)
+    if (phrase) expect(screen.getByRole('img', { name: phrase })).toBeInTheDocument()
+    else expect(screen.queryByRole('img', { name: /level/ })).toBeNull()
+  })
+})
+
+describe('what can be read', () => {
+  it.each([62, 1.01, -0.05])('shows no level for a tank sender on the wrong scale: %s', (level) => {
+    render(<FloorplanTile {...props([TANK], { values: { [TANK_PATH]: level }, ages: { [TANK_PATH]: 1 } })} />)
+    expect(items()).toEqual(['Fuel port aft, —, No reading'])
+  })
+  it('says the profiles could not be read, not that the measure is missing', () => {
+    render(<FloorplanTile {...props([COOLANT], { ctx: { ...ctx, profiles: [], profilesFailed: true } })} />)
+    expect(items()).toEqual(["Coolant, —, The equipment profiles couldn't be read"])
+  })
+  it('tries a picture that failed again after a minute, since a wall display never reloads', () => {
+    vi.useFakeTimers()
+    try {
+      render(<FloorplanTile {...props([])} />)
+      fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+      expect(screen.queryByRole('img', { name: 'Main deck' })).toBeNull()
+      act(() => { vi.advanceTimersByTime(60_000) })
+      expect(screen.getByRole('img', { name: 'Main deck' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('layouts', () => {
   const pinned = built('depth', { x: 0.5, y: 0.5, label_y: -0.1, side: 'right' })
   it.each([
@@ -205,6 +243,29 @@ describe('layouts', () => {
     const [inside, outside] = screen.getAllByTestId('pin-label')
     expect(inside.className).toContain('bg-card')
     expect(outside.className).not.toContain('bg-card')
+  })
+
+  it('keeps a pin on its spot when the list picture is letterboxed', () => {
+    bodyWidth = 700
+    render(<FloorplanTile {...props([built('depth', { x: 0.25, y: 0, label_y: -0.1, side: 'right' })])} />)
+    // A 2:1 picture in the 1000 x 600 box the observer reports: 50 px down.
+    const dot = screen.getByTestId('pin-dot')
+    expect([dot.style.left, dot.style.top]).toEqual(['250px', '50px'])
+  })
+
+  it('moves crowded labels apart in the row, and leaves the pins where they are', () => {
+    const at = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const })
+    render(<FloorplanTile {...props([built('depth', at(0.5)), built('pressure', at(0.51))])} />)
+    const [first, second] = screen.getAllByTestId('pin-label').map((el) => parseFloat(el.style.left))
+    expect(second - first).toBeGreaterThan(60)
+    const [a, b] = screen.getAllByTestId('pin-dot').map((el) => parseFloat(el.style.left))
+    expect(b - a).toBeLessThan(11)
+  })
+
+  it('lists the readings when a row has more labels than it can hold', () => {
+    const many = Array.from({ length: 11 }, (_, i) => built('depth', { x: i / 11, y: 0.5, label_y: 1.1, side: 'right' }))
+    render(<FloorplanTile {...props(many)} />)
+    expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', 'list')
   })
 })
 

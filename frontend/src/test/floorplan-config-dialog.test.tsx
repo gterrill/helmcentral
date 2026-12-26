@@ -100,6 +100,14 @@ describe('placing', () => {
     expect(onSave.mock.calls[0][0].readings[0].pin).toEqual({ x: 0.25, y: 0.25, label_y: -0.1, side: 'right' })
   })
 
+  it('names only the selected pin, so names never cover the other pins', async () => {
+    const at = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const })
+    await open(widget([{ ...DEPTH, pin: at(0.5) }, { ...DEPTH, builtin: 'pressure', pin: at(0.52) }]))
+    fireEvent.click(screen.getByRole('button', { name: /^Pressure/ }))
+    expect(preview()).toHaveTextContent('Pressure')
+    expect(preview()).not.toHaveTextContent('Depth')
+  })
+
   it('places and nudges from the keyboard', async () => {
     const { onSave } = await open(widget([DEPTH]))
     fireEvent.click(screen.getByRole('button', { name: 'Place on picture' }))
@@ -152,8 +160,7 @@ describe('plans', () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: 'Delete floorplan' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('on: Saloon')
-    expect(within(screen.getByRole('alert')).getByRole('listitem')).toHaveTextContent('Saloon')
+    expect((await screen.findByRole('alert')).textContent).toBe('A tile still uses this floorplan, on: Saloon.')
   })
 
   it('offers no upload or delete without admin', async () => {

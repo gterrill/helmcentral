@@ -19,10 +19,96 @@ export interface FloorplanSummary {
 
 export type FloorplanLayout = 'beside' | 'below' | 'list'
 
-export function floorplanLayout(width: number): FloorplanLayout {
-  if (width >= 1340) return 'beside'
-  if (width >= 1080) return 'below'
+/** The column beside the picture, with the gap between them. */
+const COLUMN = 256
+/** The narrowest a label's share of a row may be and still be read. */
+const MIN_SHARE = 130
+
+/**
+ * `busiest` is how many labels share the fuller of the two rows, above and
+ * below the picture. It counts labels, not their widths, so a value gaining a
+ * digit can't change the layout. A tile too short for a picture between two
+ * rows of labels gets the list, which scrolls.
+ */
+export function floorplanLayout(width: number, height: number, busiest = 0): FloorplanLayout {
+  if (width >= 1340 && height >= 300 && busiest * MIN_SHARE <= width - COLUMN) return 'beside'
+  if (width >= 1080 && height >= 420 && busiest * MIN_SHARE <= width) return 'below'
   return 'list'
+}
+
+/** Pixels between two labels in a row. */
+export const LABEL_GAP = 10
+/** Pixels between the picture's edge and a label outside it, where a line may jog. */
+export const LABEL_CLEAR = 14
+
+interface RowLabel { line: number; width: number; side: 'left' | 'right' }
+
+/**
+ * Moves the labels of one row apart, each as little as it can, between `lo`
+ * and `hi`. They keep the order of their pins, so their lines never cross. The
+ * answer is in the order given: where each label's line ends, and its width.
+ */
+export function spreadLabels(labels: readonly RowLabel[], lo: number, hi: number): { line: number; width: number }[] {
+  const gaps = LABEL_GAP * (labels.length - 1)
+  const total = labels.reduce((sum, l) => sum + l.width, 0)
+  const scale = Math.min(1, Math.max(0, hi - lo - gaps) / total)
+
+  // A block is labels standing shoulder to shoulder. Blocks that meet merge,
+  // and the merged block sits at the average of what its labels asked for.
+  interface Block { members: number[]; asked: number; size: number; left: number }
+  const blocks: Block[] = []
+  const block = (members: number[], asked: number, size: number): Block =>
+    ({ members, asked, size, left: Math.max(lo, Math.min(asked / members.length, hi - size)) })
+  const order = labels.map((_, i) => i).sort((a, b) =>
+    labels[a].line - labels[b].line || Number(labels[a].side === 'right') - Number(labels[b].side === 'right'))
+  for (const i of order) {
+    const { line, side } = labels[i]
+    const width = labels[i].width * scale
+    let next = block([i], side === 'left' ? line - width : line, width)
+    for (let prev = blocks.at(-1); prev && prev.left + prev.size + LABEL_GAP > next.left; prev = blocks.at(-1)) {
+      blocks.pop()
+      const offset = prev.size + LABEL_GAP
+      next = block([...prev.members, ...next.members], prev.asked + next.asked - offset * next.members.length, offset + next.size)
+    }
+    blocks.push(next)
+  }
+
+  const out: { line: number; width: number }[] = new Array(labels.length)
+  for (const { members, left: start } of blocks) {
+    let left = start
+    for (const i of members) {
+      const width = labels[i].width * scale
+      out[i] = { line: labels[i].side === 'left' ? left + width : left, width }
+      left += width + LABEL_GAP
+    }
+  }
+  return out
+}
+
+/** A label outside the picture: how far off its edge, as a fraction of the picture's height, and how tall. */
+interface OuterLabel { off: number; height: number }
+
+/** How far the middle of a label stands off a picture this tall. */
+export const labelOffset = ({ off, height }: OuterLabel, pictureHeight: number) =>
+  Math.max(off * pictureHeight, LABEL_CLEAR + height / 2)
+
+/** The tallest picture that fits the area with room for its labels above and below. */
+export function fitPicture(area: { w: number; h: number }, aspect: number, above: readonly OuterLabel[], below: readonly OuterLabel[]) {
+  const room = (labels: readonly OuterLabel[], height: number) =>
+    Math.max(0, ...labels.map((l) => labelOffset(l, height) + l.height / 2))
+  // Every label asks for its fixed height or a share of the picture's, so the
+  // room needed only grows with the picture, and halving finds the limit.
+  let height = Math.max(0, Math.min(area.w / aspect, area.h))
+  if (height + room(above, height) + room(below, height) > area.h) {
+    let fits = 0
+    for (let i = 0; i < 24; i++) {
+      const mid = (fits + height) / 2
+      if (mid + room(above, mid) + room(below, mid) > area.h) height = mid
+      else fits = mid
+    }
+    height = fits
+  }
+  return { height, above: room(above, height), below: room(below, height) }
 }
 
 export function floorplanPictureUrl(plan: FloorplanSummary, night: boolean): string {

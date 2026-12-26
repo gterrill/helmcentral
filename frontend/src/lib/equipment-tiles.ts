@@ -49,6 +49,8 @@ export interface EquipmentTileContext {
   itemsFailed?: boolean
   /** The profiles have not answered yet. */
   profilesLoading?: boolean
+  /** The profiles couldn't be read, so none being listed says nothing about an item. */
+  profilesFailed?: boolean
 }
 
 

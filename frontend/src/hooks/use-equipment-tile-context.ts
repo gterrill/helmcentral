@@ -21,7 +21,7 @@ import type { EquipmentTileContext } from '@/lib/equipment-tiles'
  */
 export function useEquipmentTileContext(enabled = true): EquipmentTileContext {
   const { items, loading: itemsLoading, error: itemsError } = useEquipment(enabled ? {} : null)
-  const { profiles, loading: profilesLoading } = useEquipmentProfiles(enabled)
+  const { profiles, loading: profilesLoading, error: profilesError } = useEquipmentProfiles(enabled)
   const { discovery, loading, error } = useVesselDiscovery(enabled)
 
   const reporting = useMemo(() => {
@@ -37,8 +37,9 @@ export function useEquipmentTileContext(enabled = true): EquipmentTileContext {
   // one is not going to fill: neither is "still loading".
   const loaded = !itemsLoading || itemsError !== null
   const itemsFailed = itemsError !== null && items.length === 0
+  const profilesFailed = profilesError !== null
   return useMemo(
-    () => ({ items, profiles, reporting, loaded, itemsFailed, profilesLoading }),
-    [items, profiles, reporting, loaded, itemsFailed, profilesLoading],
+    () => ({ items, profiles, reporting, loaded, itemsFailed, profilesLoading, profilesFailed }),
+    [items, profiles, reporting, loaded, itemsFailed, profilesLoading, profilesFailed],
   )
 }
