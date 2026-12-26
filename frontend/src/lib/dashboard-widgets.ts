@@ -552,6 +552,8 @@ export interface FloorplanWidgetConfig {
   /** Empty while the tile has no plan chosen. */
   plan_id: string
   readings: FloorplanReading[]
+  /** The security alarm's Off / Aboard / Away switch on the tile; absent is off. */
+  security_switch?: boolean
 }
 
 /** Mirrors validateFloorplanWidget in backend/floorplan_widget.go. */

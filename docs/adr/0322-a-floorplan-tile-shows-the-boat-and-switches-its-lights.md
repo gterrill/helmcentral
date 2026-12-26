@@ -229,7 +229,10 @@ Every control reuses one that exists. The tile adds no second way to run anythin
 - **A waste tank with a pump:** tapping its reading opens the pump panel of ADR
   0319, with its time limit, its alarms and its refusal on wall displays.
 - **The security alarm:** an option puts Off, Aboard and Away at the top of the
-  column. It is the Security Alarm tile's own switch, PIN included.
+  column, to the left of the readings when they sit below, and above the picture
+  in the list, where it can be reached without scrolling. It is the Security Alarm
+  tile's own switch, PIN included. In the list the picture then gives up half its
+  room, so a reading in alarm stays in sight.
 
 There is no general switch. A circuit is a light a plan names, or it belongs to
 equipment with rules of its own.

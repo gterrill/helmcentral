@@ -6,8 +6,9 @@ import { Dot } from '@/components/floorplan-tile'
 import { ConfirmDelete } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { deleteFloorplan, uploadFloorplan, useFloorplans } from '@/hooks/use-floorplans'
 import { useTileSave } from '@/hooks/use-tile-save'
 import {
@@ -133,6 +134,19 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
             canAdmin={canAdmin}
             onChoose={(planId) => { setConfig((prev) => ({ ...prev, plan_id: planId })); setPlacing(false) }}
           />
+
+          <Field orientation="horizontal">
+            <Switch
+              id="floorplan-security"
+              aria-describedby="floorplan-security-help"
+              checked={config.security_switch ?? false}
+              onCheckedChange={(checked) => setConfig((prev) => ({ ...prev, security_switch: checked }))}
+            />
+            <FieldContent>
+              <FieldLabel htmlFor="floorplan-security">Show the security alarm switch</FieldLabel>
+              <FieldDescription id="floorplan-security-help">Off, Aboard and Away, at the top of the readings.</FieldDescription>
+            </FieldContent>
+          </Field>
 
           <section className="flex flex-col gap-3" aria-label="Readings">
             <h3 className="text-sm font-medium">Readings</h3>

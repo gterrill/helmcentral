@@ -36,6 +36,8 @@ type dashboardFloorplanConfig struct {
 	// PlanID is empty while the tile is not configured.
 	PlanID   string             `json:"plan_id"`
 	Readings []floorplanReading `json:"readings"`
+	// SecuritySwitch puts the security alarm's switch on the tile.
+	SecuritySwitch bool `json:"security_switch,omitempty"`
 }
 
 type floorplanReading struct {

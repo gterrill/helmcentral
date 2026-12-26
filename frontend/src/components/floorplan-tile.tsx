@@ -1,6 +1,7 @@
 import { Map as MapIcon, Settings2, TriangleAlert } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
+import { LiveSecurityAlarmControl } from '@/components/security-alarm-tile'
 import { Button } from '@/components/ui/button'
 import { Tile, tilePillButtonClass } from '@/components/ui/tile'
 import { useFloorplans } from '@/hooks/use-floorplans'
@@ -113,8 +114,8 @@ function ReadingList({ entries, label, flow = 'column' }: { entries: Entry[]; la
         <li
           key={key}
           className={cn(
-            'flex min-w-0 flex-wrap content-start items-baseline gap-x-2 gap-y-1',
-            shown.big ? 'flex-col items-start' : row ? 'min-w-32' : 'justify-between',
+            'flex min-w-0 gap-x-2 gap-y-1',
+            shown.big ? 'flex-col items-start' : cn('flex-wrap content-start items-baseline', row ? 'min-w-32' : 'justify-between'),
           )}
         >
           <span className="min-w-0 truncate text-xs text-muted-foreground">{shown.name}</span>
@@ -123,7 +124,7 @@ function ReadingList({ entries, label, flow = 'column' }: { entries: Entry[]; la
             <Value shown={shown} className={shown.big ? (row ? 'text-5xl' : 'text-6xl') : 'text-[22px]'} />
             <Warning shown={shown} />
           </span>
-          <Notes shown={shown} className="basis-full" />
+          <Notes shown={shown} className={shown.big ? undefined : 'basis-full'} />
           {shown.bar && <LevelBar bar={shown.bar} severity={shown.severity} />}
         </li>
       ))}
@@ -255,20 +256,22 @@ function Stage({ area, size, src, alt, pinned, onError }: {
 
 /**
  * The picture above the list. In a tile of fixed height it takes at most half,
- * so a reading in alarm isn't pushed out of sight. On a phone the tile grows
- * with its content, half of that is no limit, and the picture is full width.
+ * or a quarter under the security switch, so a reading in alarm isn't pushed
+ * out of sight. On a phone the tile grows
+ * with its content, a share of that is no limit, and the picture is full width.
  */
-function ListPicture({ size, src, alt, pinned, onError }: {
+function ListPicture({ size, src, alt, pinned, short, onError }: {
   size: [number, number]
   src: string
   alt: string
   pinned: Pinned[]
+  short: boolean
   onError: () => void
 }) {
   const [ref, box] = useLayoutSize()
   const drawn = containedRect(box.w, box.h, size)
   return (
-    <div ref={ref} className="relative max-h-1/2 w-full shrink-0" style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
+    <div ref={ref} className={cn('relative w-full shrink-0', short ? 'max-h-1/4' : 'max-h-1/2')} style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
       <img src={src} alt={alt} onError={onError} className="absolute inset-0 size-full object-contain" />
       {pinned.map(({ key, pin }) => (
         <Dot key={key} left={drawn.left + pin.x * drawn.width} top={drawn.top + pin.y * drawn.height} />
@@ -292,10 +295,15 @@ export interface FloorplanTileProps {
   night: boolean
   editing: boolean
   onConfigure: () => void
+  /** For the security switch: the session may not write. */
+  readOnly?: boolean
+  /** For the security switch; absent where nobody can follow it. */
+  onOpenSecuritySettings?: () => void
 }
 
 export const FloorplanTile = memo(function FloorplanTile({
   config, plans, plansError, values, ages, engines, tanks, ctx, distanceUnits, night, editing, onConfigure,
+  readOnly, onOpenSecuritySettings,
 }: FloorplanTileProps) {
   const [bodyRef, body] = useLayoutSize()
   const [areaRef, area] = useLayoutSize()
@@ -332,6 +340,14 @@ export const FloorplanTile = memo(function FloorplanTile({
     problem = "The picture couldn't be loaded."
   }
 
+  // Padded so a button's focus ring isn't cut off by the box that scrolls.
+  const security = config.security_switch ? (
+    <div className={cn('flex w-full shrink-0 flex-col gap-1 p-[3px]', layout !== 'list' && 'max-w-60')}>
+      <h3 className="text-xs text-muted-foreground">Security alarm</h3>
+      <LiveSecurityAlarmControl readOnly={readOnly} onOpenSettings={onOpenSecuritySettings} />
+    </div>
+  ) : null
+
   return (
     <Tile
       title={title}
@@ -355,6 +371,7 @@ export const FloorplanTile = memo(function FloorplanTile({
           layout === 'list' && 'overflow-y-auto',
         )}
       >
+        {layout === 'list' && security}
         {config.plan_id === '' && (
           <div className="flex flex-col items-center gap-2 py-4 text-center">
             <p className="text-sm text-muted-foreground">No floorplan chosen.</p>
@@ -364,7 +381,8 @@ export const FloorplanTile = memo(function FloorplanTile({
         {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
 
         {layout === 'beside' && (
-          <div className="flex w-60 shrink-0 flex-col overflow-y-auto">
+          <div className="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto">
+            {security}
             {/* Auto margins centre a short list and, unlike justify-center, leave the top of a long one in reach. */}
             <div className="my-auto"><ReadingList entries={column} label="Readings" /></div>
           </div>
@@ -375,13 +393,17 @@ export const FloorplanTile = memo(function FloorplanTile({
           </div>
         )}
         {layout === 'below' && (
-          <div className="max-h-2/5 shrink-0 overflow-y-auto"><ReadingList entries={column} label="Readings" flow="row" /></div>
+          <div className="flex shrink-0 items-start gap-8">
+            {security}
+            {/* Only the readings are capped and scroll: the switch says last why a press was refused. */}
+            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" flow="row" /></div>
+          </div>
         )}
 
         {layout === 'list' && (
           <>
             {picture && (
-              <ListPicture size={picture.size} src={src!} alt={picture.name} pinned={pinned} onError={() => setFailed(src)} />
+              <ListPicture size={picture.size} src={src!} alt={picture.name} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
             )}
             {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" />}
           </>
@@ -393,7 +415,7 @@ export const FloorplanTile = memo(function FloorplanTile({
 
 export const LiveFloorplanTile = memo(function LiveFloorplanTile({
   config, ...rest
-}: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure'>) {
+}: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'onOpenSecuritySettings'>) {
   const { plans, error } = useFloorplans()
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
   const paths = useMemo(() => bound.flatMap((b) => b.paths), [bound])

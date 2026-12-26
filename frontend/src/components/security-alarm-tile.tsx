@@ -53,26 +53,27 @@ interface SecurityAlarmTileProps {
 }
 
 /** The security alarm's switch, a tile for any dashboard page. */
-export function SecurityAlarmTile({ status, readOnly = false, onOpenSettings }: SecurityAlarmTileProps) {
-  if (status === null) {
-    return (
-      <Tile title="Security Alarm" icon={ICON}>
-        <p className="text-sm text-muted-foreground">--</p>
-      </Tile>
-    )
-  }
+export function SecurityAlarmTile(props: SecurityAlarmTileProps) {
+  return (
+    <Tile title="Security Alarm" icon={ICON}>
+      <SecurityAlarmControl {...props} />
+    </Tile>
+  )
+}
+
+/** What the tile shows inside its frame, for any tile that carries the switch. */
+export function SecurityAlarmControl({ status, readOnly = false, onOpenSettings }: SecurityAlarmTileProps) {
+  if (status === null) return <p className="text-sm text-muted-foreground">--</p>
   if (!status.set_up) {
     return (
-      <Tile title="Security Alarm" icon={ICON}>
-        <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-foreground/90">The security alarm isn&apos;t set up.</p>
-          {onOpenSettings && (
-            <Button variant="outline" size="sm" className="h-8 text-xs" aria-label="Open Settings, Security alarm" onClick={onOpenSettings}>
-              Settings, Security alarm
-            </Button>
-          )}
-        </div>
-      </Tile>
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-sm text-foreground/90">The security alarm isn&apos;t set up.</p>
+        {onOpenSettings && (
+          <Button variant="outline" size="sm" className="h-8 text-xs" aria-label="Open Settings, Security alarm" onClick={onOpenSettings}>
+            Settings, Security alarm
+          </Button>
+        )}
+      </div>
     )
   }
   return <SecurityAlarmSwitch heard={status} readOnly={readOnly} />
@@ -102,27 +103,35 @@ function SecurityAlarmSwitch({ heard, readOnly }: { heard: SecurityStatus; readO
   }
 
   return (
-    <Tile title="Security Alarm" icon={ICON}>
-      <div className="flex flex-col gap-2">
-        <ToggleGroup
-          variant="outline"
-          aria-label="Security alarm"
-          value={[status.mode]}
-          disabled={busy || readOnly}
-          onValueChange={(value) => { void choose(value[0] as SecurityMode | undefined) }}
-        >
-          {MODES.map(({ mode, label }) => (
-            <ToggleGroupItem key={mode} value={mode} className="min-h-11 min-w-20">{label}</ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <p role="status" className="text-sm text-foreground/90">{modeSentence(status)}</p>
-        {problem && <p className="text-xs text-amber-600 dark:text-amber-400">{problem}</p>}
-        {readOnly && <p className="text-xs text-muted-foreground">View only: this sign-in can&apos;t switch the alarm.</p>}
-        {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      </div>
-    </Tile>
+    <div className="flex flex-col gap-2">
+      {/* Three 80 px buttons where there is room; equal shares of less. */}
+      <ToggleGroup
+        variant="outline"
+        aria-label="Security alarm"
+        className="w-full max-w-64"
+        value={[status.mode]}
+        disabled={busy || readOnly}
+        onValueChange={(value) => { void choose(value[0] as SecurityMode | undefined) }}
+      >
+        {MODES.map(({ mode, label }) => (
+          <ToggleGroupItem key={mode} value={mode} className="min-h-11 min-w-0 flex-1 aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-primary">{label}</ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <p role="status" className="text-sm text-foreground/90">{modeSentence(status)}</p>
+      {problem && <p className="text-xs text-amber-600 dark:text-amber-400">{problem}</p>}
+      {readOnly && <p className="text-xs text-muted-foreground">View only: this sign-in can&apos;t switch the alarm.</p>}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+    </div>
   )
 }
+
+/**
+ * The switch with its status from the alarms stream, so a status event
+ * re-renders this and not the tile around it.
+ */
+export const LiveSecurityAlarmControl = memo(function LiveSecurityAlarmControl({ readOnly, onOpenSettings }: { readOnly?: boolean; onOpenSettings?: () => void }) {
+  return <SecurityAlarmControl status={useSecurityStatus()} readOnly={readOnly} onOpenSettings={onOpenSettings} />
+})
 
 /** The Security Alarm tile with its status from the alarms stream. */
 export const LiveSecurityAlarmTile = memo(function LiveSecurityAlarmTile({ readOnly, onOpenSettings }: { readOnly?: boolean; onOpenSettings?: () => void }) {
