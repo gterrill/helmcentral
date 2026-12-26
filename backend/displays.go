@@ -484,7 +484,7 @@ func deleteDisplayHandler(c echo.Context) error {
 	snap := dashboardPagesSnapshotLocked()
 	snap.Displays = withoutDisplay(snap.Displays, id)
 	snap.Pages = withReleasedPages(snap.Pages, released)
-	if err := writeJSONFileAtomic(dashboardPagesFilePath(), snap); err != nil {
+	if err := writeDashboardPagesLocked(snap); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to persist"})
 	}
 
@@ -502,7 +502,7 @@ func deleteDisplayHandler(c echo.Context) error {
 // displayRoutes returns the /api routes for wall displays.
 // Each row carries its own auth tier (docs/adr/0177).
 func displayRoutes() []apiRoute {
-	return []apiRoute{
+	return refuseUnreadDashboardPages([]apiRoute{
 		// Wall displays (ADR 0110): the physical screens a page can be
 		// assigned to, a sibling of dashboard pages in the same locked file.
 		// No get-by-id or lookup-by-slug — the list is one
@@ -517,5 +517,5 @@ func displayRoutes() []apiRoute {
 		{http.MethodPost, "/api/displays", tierWrite, createDisplayHandler},
 		{http.MethodPatch, "/api/displays/:id", tierWrite, patchDisplayHandler},
 		{http.MethodDelete, "/api/displays/:id", tierWrite, deleteDisplayHandler},
-	}
+	})
 }
