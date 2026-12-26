@@ -118,6 +118,7 @@ import {
 import { placeBelow, useTileDraft } from '@/hooks/use-tile-draft'
 import { EmbedConfigDialog } from '@/components/embed-config-dialog'
 import { PoiMapConfigDialog } from '@/components/poi-map-config-dialog'
+import { FloorplanConfigDialog } from '@/components/floorplan-config-dialog'
 import { GaugeConfigDialog } from '@/components/gauge-config-dialog'
 import { GaugeGroupConfigDialog } from '@/components/gauge-group-config-dialog'
 import { EngineClusterConfigDialog } from '@/components/engine-cluster-config-dialog'
@@ -1259,6 +1260,7 @@ function AppShell() {
     { label: 'Gauge Group…', category: 'custom', onSelect: () => addTile('gaugeGroup') },
     { label: 'Embed…', category: 'custom', onSelect: () => addTile('embed') },
     { label: 'Nearby map…', category: 'navigation', onSelect: () => addTile('poiMap') },
+    { label: 'Floorplan…', category: 'at-a-glance', onSelect: () => addTile('floorplan') },
   ]
 
   const handleDisplayPatch = (id: string, patch: DisplayPatch) => {
@@ -1536,6 +1538,14 @@ function AppShell() {
         open={tiles.draftOfKind('poiMap') !== null}
         onOpenChange={(open) => { if (!open) tiles.cancelTile() }}
         onSave={(_id, poiMap) => tiles.saveTile('poiMap', poiMap)}
+      />
+
+      <FloorplanConfigDialog
+        widget={tiles.draftOfKind('floorplan')}
+        ctx={equipmentContext}
+        canAdmin={canAdmin}
+        onCancel={tiles.cancelTile}
+        onSave={(floorplan) => tiles.saveTile('floorplan', floorplan)}
       />
       </>
       )}

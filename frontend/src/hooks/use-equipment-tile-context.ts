@@ -21,7 +21,7 @@ import type { EquipmentTileContext } from '@/lib/equipment-tiles'
  */
 export function useEquipmentTileContext(enabled = true): EquipmentTileContext {
   const { items, loading: itemsLoading, error: itemsError } = useEquipment(enabled ? {} : null)
-  const { profiles } = useEquipmentProfiles(enabled)
+  const { profiles, loading: profilesLoading } = useEquipmentProfiles(enabled)
   const { discovery, loading, error } = useVesselDiscovery(enabled)
 
   const reporting = useMemo(() => {
@@ -36,5 +36,9 @@ export function useEquipmentTileContext(enabled = true): EquipmentTileContext {
   // An empty list that has answered is a boat with no equipment, and a failed
   // one is not going to fill: neither is "still loading".
   const loaded = !itemsLoading || itemsError !== null
-  return useMemo(() => ({ items, profiles, reporting, loaded }), [items, profiles, reporting, loaded])
+  const itemsFailed = itemsError !== null && items.length === 0
+  return useMemo(
+    () => ({ items, profiles, reporting, loaded, itemsFailed, profilesLoading }),
+    [items, profiles, reporting, loaded, itemsFailed, profilesLoading],
+  )
 }

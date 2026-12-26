@@ -44,6 +44,9 @@ export const LAMP_STRIP_WIDGET_ID_PREFIX = 'lamps:'
 export const CLUSTER_WIDGET_ID_PREFIX = 'cluster:'
 /** The poi-map widget (ADR 0091 phase 3b) — a map of nearby points of interest. */
 export const POI_MAP_WIDGET_ID_PREFIX = 'poi-map:'
+/** A floorplan (ADR 0322): an uploaded picture of the boat with readings on it. */
+export const FLOORPLAN_WIDGET_ID_PREFIX = 'floorplan:'
+export type FloorplanWidgetId = `${typeof FLOORPLAN_WIDGET_ID_PREFIX}${string}`
 export type EmbedWidgetId = `${typeof EMBED_WIDGET_ID_PREFIX}${string}`
 export type GaugeWidgetId = `${typeof GAUGE_WIDGET_ID_PREFIX}${string}`
 export type GaugeGroupWidgetId = `${typeof GAUGE_GROUP_WIDGET_ID_PREFIX}${string}`
@@ -59,6 +62,7 @@ export type DashboardWidgetId =
   | LampStripWidgetId
   | ClusterWidgetId
   | PoiMapWidgetId
+  | FloorplanWidgetId
 
 export const DASHBOARD_WIDGET_LABELS: Record<BuiltinWidgetId, string> = {
   'vessel': 'Vessel',
@@ -506,6 +510,69 @@ export const POI_MAP_SUMMARY_CYCLE_SECONDS_MAX = 120
 /** Cycle interval a poi-map widget uses when it doesn't set summaryCycleSeconds. */
 export const POI_MAP_SUMMARY_CYCLE_SECONDS_DEFAULT = 10
 
+/** The built-in readings a floorplan offers, each once (mirrors floorplanBuiltins in backend/floorplan_widget.go). */
+export const FLOORPLAN_BUILTINS = [
+  { id: 'house-bank', label: 'House bank' },
+  { id: 'dc-load', label: 'DC load' },
+  { id: 'solar', label: 'Solar' },
+  { id: 'true-wind', label: 'True wind' },
+  { id: 'pressure', label: 'Pressure' },
+  { id: 'depth', label: 'Depth' },
+  { id: 'anchor', label: 'Anchor' },
+] as const
+
+export type FloorplanBuiltin = typeof FLOORPLAN_BUILTINS[number]['id']
+
+/** Caps mirroring floorplanMaxReadings and the label height bounds in backend/floorplan_widget.go. */
+export const FLOORPLAN_MAX_READINGS = 24
+export const FLOORPLAN_LABEL_Y_MIN = -0.15
+export const FLOORPLAN_LABEL_Y_MAX = 1.15
+export const FLOORPLAN_LABEL_MAX_LENGTH = 48
+
+/** Where a reading sits on the picture: a point and label height as fractions of it. */
+export interface FloorplanPin {
+  x: number
+  y: number
+  label_y: number
+  side: 'left' | 'right'
+}
+
+/** One reading of a floorplan. No pin puts it in the column. */
+export interface FloorplanReading {
+  kind: 'equipment' | 'builtin'
+  equipment_id?: string
+  suffix?: string
+  builtin?: FloorplanBuiltin
+  /** Blank shows the reading's own name. */
+  label: string
+  pin: FloorplanPin | null
+}
+
+export interface FloorplanWidgetConfig {
+  /** Empty while the tile has no plan chosen. */
+  plan_id: string
+  readings: FloorplanReading[]
+}
+
+/** Mirrors validateFloorplanWidget in backend/floorplan_widget.go. */
+export function isValidFloorplanConfig(config: FloorplanWidgetConfig): boolean {
+  if (config.readings.length > FLOORPLAN_MAX_READINGS) return false
+  const builtins = new Set<string>()
+  return config.readings.every((r) => {
+    if (r.kind === 'builtin') {
+      if (!r.builtin || builtins.has(r.builtin)) return false
+      builtins.add(r.builtin)
+    } else if (!r.equipment_id || !r.suffix) {
+      return false
+    }
+    if (r.label.length > FLOORPLAN_LABEL_MAX_LENGTH) return false
+    const p = r.pin
+    if (!p) return true
+    return p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
+      && p.label_y >= FLOORPLAN_LABEL_Y_MIN && p.label_y <= FLOORPLAN_LABEL_Y_MAX
+  })
+}
+
 export const CLUSTER_MAX_CORNERS = 4
 /** Mirrors clusterMaxCornerRows in backend/dashboard_pages.go: one reading per card. */
 export const CLUSTER_MAX_CORNER_ROWS = 1
@@ -543,6 +610,8 @@ export interface DashboardLayoutItem {
   cluster?: EngineClusterConfig
   /** Present only on `poi-map:` widgets; the backend rejects it elsewhere. */
   poiMap?: PoiMapWidgetConfig
+  /** Present only on `floorplan:` widgets; the backend rejects it elsewhere. */
+  floorplan?: FloorplanWidgetConfig
 }
 
 /** Length caps mirroring embedURLMaxLen / embedTitleMaxLen in backend/dashboard_pages.go. */
@@ -703,10 +772,24 @@ export function newPoiMapWidgetId(existing: readonly DashboardLayoutItem[]): Poi
   }
 }
 
+export function isFloorplanWidgetId(id: string): id is FloorplanWidgetId {
+  return id.startsWith(FLOORPLAN_WIDGET_ID_PREFIX)
+}
+
+/** Mints a floorplan id. Same reasoning as newEmbedWidgetId. */
+export function newFloorplanWidgetId(existing: readonly DashboardLayoutItem[]): FloorplanWidgetId {
+  for (;;) {
+    const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`
+    const id: FloorplanWidgetId = `${FLOORPLAN_WIDGET_ID_PREFIX}${token}`
+    if (!existing.some((w) => w.id === id)) return id
+  }
+}
+
 /** True for the widget kinds whose ids carry a per-instance token. */
 export function isMultiInstanceWidgetId(id: string): boolean {
   return isEmbedWidgetId(id) || isGaugeWidgetId(id) || isGaugeGroupWidgetId(id)
     || isLampStripWidgetId(id) || isClusterWidgetId(id) || isPoiMapWidgetId(id)
+    || isFloorplanWidgetId(id)
 }
 
 /**
@@ -720,6 +803,13 @@ export function duplicateWidget(
   widget: DashboardLayoutItem,
   existing: readonly DashboardLayoutItem[],
 ): DashboardLayoutItem | null {
+  if (isFloorplanWidgetId(widget.id)) {
+    return {
+      ...widget,
+      id: newFloorplanWidgetId(existing),
+      floorplan: widget.floorplan ? structuredClone(widget.floorplan) : undefined,
+    }
+  }
   if (isPoiMapWidgetId(widget.id)) {
     return {
       ...widget,
@@ -802,6 +892,9 @@ export function widgetDisplayName(widget: DashboardLayoutItem): string {
   }
   if (isPoiMapWidgetId(widget.id)) {
     return widget.poiMap?.title.trim() || 'Nearby'
+  }
+  if (isFloorplanWidgetId(widget.id)) {
+    return 'Floorplan'
   }
   if (isClusterWidgetId(widget.id)) {
     return widget.cluster?.title.trim() || 'Engine'

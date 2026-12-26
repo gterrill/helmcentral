@@ -1,0 +1,247 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { FloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
+import type { TankLevel } from '@/hooks/use-tanks-state'
+import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
+import type { EquipmentTileContext } from '@/lib/equipment-tiles'
+import type { FloorplanSummary } from '@/lib/floorplan'
+
+// The tile measures itself; a test says how big it is.
+let bodyWidth = 1400
+const originalObserver = globalThis.ResizeObserver
+beforeEach(() => {
+  bodyWidth = 1400
+  globalThis.ResizeObserver = class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(el: Element) {
+      const width = el.getAttribute('data-testid') === 'floorplan-body' ? bodyWidth : 1000
+      this.callback([{ target: el, contentRect: { width, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver)
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+})
+afterEach(() => { globalThis.ResizeObserver = originalObserver })
+
+const PLAN: FloorplanSummary = {
+  id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
+  light_count: 0, uploaded_at: '2026-01-01T00:00:00Z',
+}
+
+const ctx: EquipmentTileContext = {
+  items: [
+    { id: 'tank-1', name: 'Fuel port aft', sources: { tank: 'tanks.fuel.0' }, profile_id: '' },
+    { id: 'eng-1', name: 'Port engine', sources: { engine: 'propulsion.port' }, profile_id: 'eng' },
+  ],
+  profiles: [{
+    id: 'eng', name: 'Engine', gauges: [{
+      path_suffix: 'temperature', label: 'Coolant', display: 'numeric', quantity: 'temperature', unit: 'C',
+      min: 0, max: 120, zones: [{ direction: 'above', threshold: 90, state: 'warn' }],
+    }],
+  }],
+  reporting: null,
+  loaded: true,
+}
+
+const tanks = [{ id: 'fuel.0', kind: 'fuel', warn_percent: 50, alarm_percent: 20 } as TankLevel]
+
+const TANK: FloorplanReading = { kind: 'equipment', equipment_id: 'tank-1', suffix: 'currentLevel', label: '', pin: null }
+const COOLANT: FloorplanReading = { kind: 'equipment', equipment_id: 'eng-1', suffix: 'temperature', label: 'Coolant', pin: null }
+const built = (builtin: string, pin: FloorplanReading['pin'] = null): FloorplanReading => ({ kind: 'builtin', builtin: builtin as never, label: '', pin })
+const TANK_PATH = 'tanks.fuel.0.currentLevel'
+const COOLANT_PATH = 'propulsion.port.temperature'
+
+function props(readings: FloorplanReading[], over: Partial<FloorplanTileProps> = {}): FloorplanTileProps {
+  const config: FloorplanWidgetConfig = { plan_id: 'plan-1', readings }
+  return {
+    config, plans: [PLAN], plansError: null, values: {}, ages: {}, engines: {}, tanks, ctx,
+    distanceUnits: 'metric', night: false, editing: false, onConfigure: vi.fn(), ...over,
+  }
+}
+
+/** Each list item as a screen reader has it: its text plus the warning icon's name. */
+function items(): string[] {
+  return screen.queryAllByRole('listitem').map((li) => {
+    const icon = within(li).queryByRole('img')
+    return `${li.textContent ?? ''}${icon ? icon.getAttribute('aria-label') : ''}`
+  })
+}
+
+describe('readings that can\'t be read', () => {
+  const depth = (value: number | null | undefined, age: number | null) =>
+    props([built('depth')], { values: value === undefined ? {} : { 'builtin:depth': value }, ages: { 'builtin:depth': age } })
+
+  it('shows a value 120 s old', () => {
+    render(<FloorplanTile {...depth(4, 120)} />)
+    expect(items()).toEqual(['Depth, 4.0 m'])
+  })
+
+  it('blanks a value 121 s old and says for how long', () => {
+    render(<FloorplanTile {...depth(4, 121)} />)
+    expect(items()).toEqual(['Depth, —, No reading for 2m'])
+  })
+
+  it('does not look live with a value of unknown age', () => {
+    render(<FloorplanTile {...depth(4, null)} />)
+    expect(items()).toEqual(['Depth, —, No reading time'])
+  })
+
+  it('says no reading for a null value', () => {
+    render(<FloorplanTile {...depth(null, null)} />)
+    expect(items()).toEqual(['Depth, —, No reading'])
+  })
+
+  it('judges each reading alone', () => {
+    render(<FloorplanTile {...props([built('depth'), built('pressure')], {
+      values: { 'builtin:depth': 4, 'builtin:pressure': 101320 }, ages: { 'builtin:depth': 500, 'builtin:pressure': 1 },
+    })} />)
+    expect(items()).toEqual(['Depth, —, No reading for 8m', 'Pressure, 1013.2 mb'])
+  })
+
+  it('says Off, not silent, for an engine that is switched off', () => {
+    render(<FloorplanTile {...props([COOLANT], {
+      values: { [COOLANT_PATH]: null }, ages: { [COOLANT_PATH]: null }, engines: { port: { id: 'port', state: 'off' } },
+    })} />)
+    expect(items()).toEqual(['Coolant, Off'])
+  })
+
+  it('says so for deleted equipment', () => {
+    render(<FloorplanTile {...props([{ ...COOLANT, equipment_id: 'gone' }])} />)
+    expect(items()).toEqual(['Coolant, —, Equipment removed'])
+  })
+})
+
+describe('values', () => {
+  it.each([
+    [{ 'builtin:anchor.set': 0 }, { 'builtin:anchor.set': null }, 'Anchor, Not anchored'],
+    [{ 'builtin:anchor.set': 1, 'builtin:anchor.radius': 40, 'builtin:anchor.distance': 12 }, { 'builtin:anchor.set': 1, 'builtin:anchor.radius': 1, 'builtin:anchor.distance': 1 }, 'Anchor, 12 of 40 m'],
+    [{ 'builtin:anchor.set': 1, 'builtin:anchor.radius': 40, 'builtin:anchor.distance': null }, { 'builtin:anchor.set': 1 }, 'Anchor, —'],
+    [{ 'builtin:anchor.set': 1, 'builtin:anchor.radius': 40, 'builtin:anchor.distance': 12 }, { 'builtin:anchor.set': 200 }, 'Anchor, —, No reading for 3m'],
+  ])('anchor %#', (values, ages, expected) => {
+    render(<FloorplanTile {...props([built('anchor')], { values, ages })} />)
+    expect(items()).toEqual([expected])
+  })
+
+  it.each([
+    [0, 'Solar, 240 W'],
+    [1, 'Solar, 240 W, 1 solar charger silent'],
+    [2, 'Solar, 240 W, 2 solar chargers silent'],
+  ])('solar with %s silent', (silent, expected) => {
+    render(<FloorplanTile {...props([built('solar')], {
+      values: { 'builtin:solar.power': 240, 'builtin:solar.silent': silent }, ages: { 'builtin:solar.power': 1, 'builtin:solar.silent': 0 },
+    })} />)
+    expect(items()).toEqual([expected])
+  })
+
+  it('shows true wind in knots with degrees true', () => {
+    render(<FloorplanTile {...props([built('true-wind')], {
+      values: { 'builtin:true-wind.speed': 7.2, 'builtin:true-wind.direction': Math.PI * 0.75 },
+      ages: { 'builtin:true-wind.speed': 1, 'builtin:true-wind.direction': 1 },
+    })} />)
+    expect(items()).toEqual(['True wind, 14 kts 135°T'])
+  })
+
+  it('shows depth in feet for an imperial boat', () => {
+    render(<FloorplanTile {...props([built('depth')], { values: { 'builtin:depth': 4 }, ages: { 'builtin:depth': 1 }, distanceUnits: 'imperial' })} />)
+    expect(items()).toEqual(['Depth, 13.1 ft'])
+  })
+
+  it('draws the house bank charge large', () => {
+    render(<FloorplanTile {...props([built('house-bank')], { values: { 'builtin:house-bank.soc': 0.82 }, ages: { 'builtin:house-bank.soc': 1 } })} />)
+    expect(items()).toEqual(['House bank, 82%'])
+    expect(screen.getByText('82%', { selector: '[data-big]' })).toBeInTheDocument()
+  })
+})
+
+describe('warning levels', () => {
+  it('colours a tank from its own levels and marks the warning level', () => {
+    render(<FloorplanTile {...props([TANK], { values: { [TANK_PATH]: 0.445 }, ages: { [TANK_PATH]: 1 } })} />)
+    expect(items()).toEqual(['Fuel port aft, 44.5%below warning level'])
+    expect(screen.getByRole('img', { name: 'below warning level' })).toBeInTheDocument()
+    expect(screen.getByTestId('level-mark')).toHaveStyle({ left: '50%' })
+  })
+
+  it('has no icon on a healthy tank', () => {
+    render(<FloorplanTile {...props([TANK], { values: { [TANK_PATH]: 0.8 }, ages: { [TANK_PATH]: 1 } })} />)
+    expect(screen.queryByRole('img', { name: /level/ })).toBeNull()
+  })
+
+  it('colours an equipment reading from its profile\'s zones', () => {
+    render(<FloorplanTile {...props([COOLANT], { values: { [COOLANT_PATH]: 368.15 }, ages: { [COOLANT_PATH]: 1 } })} />)
+    expect(items()).toEqual(['Coolant, 95.0 °Cabove warning level'])
+  })
+})
+
+describe('layouts', () => {
+  const pinned = built('depth', { x: 0.5, y: 0.5, label_y: -0.1, side: 'right' })
+  it.each([
+    [1079, 'list'],
+    [1080, 'below'],
+    [1339, 'below'],
+    [1340, 'beside'],
+  ])('%s px is %s', (width, layout) => {
+    bodyWidth = width as number
+    render(<FloorplanTile {...props([built('pressure'), pinned])} />)
+    expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', layout)
+    const lists = screen.getAllByRole('list')
+    if (layout === 'list') {
+      // Dots only on the picture, every reading in one list, pinned first.
+      expect(lists).toHaveLength(1)
+      expect(items()[0]).toContain('Depth')
+      expect(screen.queryByTestId('pin-label')).toBeNull()
+    } else {
+      expect(lists).toHaveLength(2)
+      expect(screen.getByTestId('pin-label')).toBeInTheDocument()
+    }
+    expect(screen.getAllByTestId('pin-dot')).toHaveLength(1)
+  })
+
+  it('puts a label over the picture on a plate, and one outside it not', () => {
+    render(<FloorplanTile {...props([
+      built('depth', { x: 0.2, y: 0.5, label_y: 0.3, side: 'right' }),
+      built('pressure', { x: 0.6, y: 0.5, label_y: 1.1, side: 'left' }),
+    ])} />)
+    const [inside, outside] = screen.getAllByTestId('pin-label')
+    expect(inside.className).toContain('bg-card')
+    expect(outside.className).not.toContain('bg-card')
+  })
+})
+
+describe('the picture', () => {
+  it('is the day picture on a light ground, with the plan\'s name as its text', () => {
+    render(<FloorplanTile {...props([])} />)
+    expect(screen.getByRole('img', { name: 'Main deck' }).getAttribute('src')).toContain('/api/floorplans/plan-1/day.webp')
+  })
+
+  it('is the night picture on a dark ground', () => {
+    render(<FloorplanTile {...props([], { night: true })} />)
+    expect(screen.getByRole('img', { name: 'Main deck' }).getAttribute('src')).toContain('night.webp')
+  })
+
+  it('says when it cannot load and keeps the readings', () => {
+    render(<FloorplanTile {...props([built('depth')])} />)
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    expect(screen.getByText('The picture couldn\'t be loaded.')).toBeInTheDocument()
+    expect(items()).toHaveLength(1)
+  })
+
+  it('says Floorplan not found and lists every reading', () => {
+    render(<FloorplanTile {...props([built('depth', { x: 0, y: 0, label_y: 0, side: 'right' })], { plans: [] })} />)
+    expect(screen.getByText('Floorplan not found')).toBeInTheDocument()
+    expect(items()).toHaveLength(1)
+  })
+
+  it('says when the list of plans failed to load', () => {
+    render(<FloorplanTile {...props([built('depth')], { plans: null, plansError: 'HTTP 500' })} />)
+    expect(screen.getByText(/Couldn't load the floorplans: HTTP 500/)).toBeInTheDocument()
+    expect(items()).toHaveLength(1)
+  })
+
+  it('asks for a plan when none is chosen', () => {
+    const onConfigure = vi.fn()
+    render(<FloorplanTile {...props([], { config: { plan_id: '', readings: [] }, onConfigure })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a floorplan' }))
+    expect(onConfigure).toHaveBeenCalled()
+  })
+})

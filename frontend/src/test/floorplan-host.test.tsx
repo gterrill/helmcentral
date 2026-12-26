@@ -1,0 +1,31 @@
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+
+import { WidgetHost, type WidgetHostProps } from '@/components/widget-host'
+
+vi.mock('@/components/floorplan-tile', () => ({
+  LiveFloorplanTile: ({ night }: { night: boolean }) => <div>{night ? 'night picture' : 'day picture'}</div>,
+}))
+
+const props = {
+  widget: { i: 'floorplan:a', id: 'floorplan:a', x: 0, y: 0, w: 12, h: 14, floorplan: { plan_id: 'plan-1', readings: [] } },
+  editing: false,
+  interactive: true,
+  distanceUnits: 'metric',
+  readOnly: false,
+  ctx: { items: [], profiles: {}, sources: {} },
+  showAnchorImagery: false,
+  actions: { onConfigure: () => {} },
+} as unknown as Omit<WidgetHostProps, 'isDarkTheme' | 'forceDark'>
+
+describe('which floorplan picture a page shows', () => {
+  // The wall display reaches the tile as isDarkTheme: the shell sets it there.
+  it.each([
+    ['light theme', false, false, 'day picture'],
+    ['dark theme and the wall display', true, false, 'night picture'],
+    ['instrument skin on the light theme', false, true, 'night picture'],
+  ])('%s', (_name, isDarkTheme, forceDark, expected) => {
+    render(<WidgetHost {...props} isDarkTheme={isDarkTheme} forceDark={forceDark} />)
+    expect(screen.getByText(expected)).toBeInTheDocument()
+  })
+})

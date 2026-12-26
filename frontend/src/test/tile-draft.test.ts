@@ -26,7 +26,7 @@ const page: DashboardLayoutItem[] = [
 const BELOW = 8
 
 describe('a new tile starts as a draft', () => {
-  const kinds: TileKind[] = ['gauge', 'gaugeGroup', 'cluster', 'lamps', 'embed', 'poiMap']
+  const kinds: TileKind[] = ['gauge', 'gaugeGroup', 'cluster', 'lamps', 'embed', 'poiMap', 'floorplan']
 
   it.each(kinds)('%s sits at x=0 below every tile on the page with an id of its own kind', (kind) => {
     const draft = newTileDraft(kind, page)

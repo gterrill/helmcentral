@@ -184,6 +184,26 @@ export function useGaugeSubset(paths: readonly string[]): GaugeSubset {
 const sameSubset = (a: GaugeSubset, b: GaugeSubset) => sameShallow(a.values, b.values) && sameShallow(a.ages, b.ages)
 const sameParts = (a: { values: PathMap; ages: PathMap }, b: { values: PathMap; ages: PathMap }) => a.values === b.values && a.ages === b.ages
 
+/** The statuses of several engines, by propulsion id, for a tile that reads more than one. */
+export function useEngineStatuses(ids: readonly string[]): Record<string, EngineStatus> {
+  const key = [...new Set(ids)].join('\n')
+
+  const subscribe = useCallback(
+    (cb: () => void) => store.subscribeKeys(key === '' ? [] : key.split('\n').map(engineKey), cb),
+    [key],
+  )
+  const select = useCallback((snapshot: GaugeState): EngineStates => {
+    const out: EngineStates = {}
+    for (const id of key === '' ? [] : key.split('\n')) {
+      const status = snapshot.engines[id]
+      if (status) out[id] = status
+    }
+    return out
+  }, [key])
+
+  return useSelection({ subscribe, getSnapshot: store.getSnapshot, select, isEqual: sameShallow })
+}
+
 /**
  * Whether one engine reads as running, switched off or lost, by propulsion id
  * (`port`). Undefined when the server cannot classify it, or for no engine.
