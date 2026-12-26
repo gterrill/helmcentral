@@ -23,7 +23,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 - **A Floorplan tile puts your readings on a picture of the boat.** Upload a
   night and day picture, then pin tank levels, equipment readings, house bank
   charge, wind, depth and more where they belong. Warnings show on the picture
-  and old readings show as `—`. Lights in a package aren't shown yet. See
+  and old readings show as `—`. Drag a pin or its label in the tile's settings to
+  move it. Lights in a package aren't shown yet. See
   [Build a floorplan package](docs/how-to/build-a-floorplan-package.md) and
   [Put readings on a floorplan](docs/how-to/put-readings-on-a-floorplan.md).
 

@@ -4,7 +4,7 @@
  * fractions of the picture, never of the box it happens to be drawn in.
  */
 import { apiBaseUrl } from '@/config/api'
-import type { FloorplanPin } from '@/lib/dashboard-widgets'
+import { FLOORPLAN_LABEL_Y_MAX, FLOORPLAN_LABEL_Y_MIN, type FloorplanPin } from '@/lib/dashboard-widgets'
 
 /** A plan as GET /api/floorplans lists it. */
 export interface FloorplanSummary {
@@ -130,16 +130,61 @@ export function containedRect(boxWidth: number, boxHeight: number, size: [number
  * element's client rect, so a scaled dialog scales the tap and the box alike.
  */
 export function tapFraction(clientX: number, clientY: number, box: Box, size: [number, number]): { x: number; y: number } | null {
+  const at = pictureFraction(clientX, clientY, box, size)
+  if (!at || at.x < 0 || at.x > 1 || at.y < 0 || at.y > 1) return null
+  return { x: round(at.x), y: round(at.y) }
+}
+
+/** A client point as fractions of the picture, which run past 0 and 1 off it. Null for a box with no size. */
+export function pictureFraction(clientX: number, clientY: number, box: Box, size: [number, number]): { x: number; y: number } | null {
   const picture = containedRect(box.width, box.height, size)
   if (picture.width <= 0 || picture.height <= 0) return null
-  const x = (clientX - box.left - picture.left) / picture.width
-  const y = (clientY - box.top - picture.top) / picture.height
-  if (x < 0 || x > 1 || y < 0 || y > 1) return null
-  return { x: round(x), y: round(y) }
+  return { x: (clientX - box.left - picture.left) / picture.width, y: (clientY - box.top - picture.top) / picture.height }
 }
 
 // Three decimals is under half a tenth of a percent: finer than a finger.
 const round = (v: number) => Math.round(v * 1000) / 1000
+const onPicture = (v: number) => Math.min(1, Math.max(0, round(v)))
+
+/** Pixels from a dot within which a tap selects it. */
+const DOT_REACH = 22
+
+/** The index of the pin whose dot is nearest a tap, the first of two as near, or null if none is close. */
+export function nearestPin(
+  points: readonly { x: number; y: number }[], clientX: number, clientY: number, box: Box, size: [number, number],
+): number | null {
+  const picture = containedRect(box.width, box.height, size)
+  let nearest: number | null = null
+  let best = Infinity
+  points.forEach((p, i) => {
+    const far = Math.hypot(box.left + picture.left + p.x * picture.width - clientX, box.top + picture.top + p.y * picture.height - clientY)
+    if (far <= DOT_REACH && far < best) {
+      nearest = i
+      best = far
+    }
+  })
+  return nearest
+}
+
+/** The pin with its point dragged to here. */
+export function dragPin(pin: FloorplanPin, x: number, y: number): FloorplanPin {
+  return { ...pin, x: onPicture(x), y: onPicture(y) }
+}
+
+/** The pin with its label dragged to this height, in the whole percent the dialog's field shows. */
+export function dragLabel(pin: FloorplanPin, height: number): FloorplanPin {
+  const label_y = Math.min(FLOORPLAN_LABEL_Y_MAX, Math.max(FLOORPLAN_LABEL_Y_MIN, Math.round(height * 100) / 100))
+  return { ...pin, label_y }
+}
+
+/** Pixels past its line a dragged label goes before it changes side, so a shaky finger doesn't flap it. */
+const SIDE_SLACK = 12
+
+/** The side a dragged label is on, given the pointer and the line it has to cross, both in client pixels. */
+export function labelSide(side: FloorplanPin['side'], pointerX: number, lineX: number): FloorplanPin['side'] {
+  if (side === 'right') return pointerX < lineX - SIDE_SLACK ? 'left' : 'right'
+  return pointerX > lineX + SIDE_SLACK ? 'right' : 'left'
+}
 
 const NUDGE = 0.005
 const NUDGES: Record<string, [number, number]> = {
@@ -150,8 +195,7 @@ const NUDGES: Record<string, [number, number]> = {
 export function nudgePin(pin: FloorplanPin, key: string): FloorplanPin | null {
   const step = NUDGES[key]
   if (!step) return null
-  const clamp = (v: number) => Math.min(1, Math.max(0, round(v)))
-  return { ...pin, x: clamp(pin.x + step[0]), y: clamp(pin.y + step[1]) }
+  return dragPin(pin, pin.x + step[0], pin.y + step[1])
 }
 
 /** A new pin's label stands clear of the picture on the nearer edge. */

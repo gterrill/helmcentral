@@ -151,8 +151,13 @@ only sign. An equipment reading is judged against the profile's thresholds, as i
 alarm is, and the most severe one crossed wins. The bands a gauge draws from them
 overlap, and stop at the end of the scale.
 
-The operator places a pin by tapping the picture in the tile's dialog. Dragging
-comes in the second pull request.
+The operator places a pin by tapping the picture in the tile's dialog, then drags
+the pin or its label. Dragging stays in the dialog, because a tile under 1080 px
+draws no labels to drag, and the dialog already has a draft to cancel. Only the
+selected reading's pin and label can be dragged: handles big enough for a thumb on
+all 24 would cover a phone's picture and leave nowhere to scroll from. Dragging a
+label sets its height, and dragging it across its line changes its side. It has no
+sideways position to save, because the tile spreads labels itself.
 
 ### 4. How it draws
 
@@ -281,7 +286,8 @@ distrusted, the anchor shows no distance.
 1. **Readings.** Upload, both themes, the column, the three layouts, missing
    readings and the built-in readings' own ages, in two pull requests: server, then
    tile. The dialog places a pin by tap.
-2. **Editing and security.** Dragging pins and labels, and the security switch.
+2. **Editing and security.** Dragging pins and labels, then the security switch, in
+   two pull requests.
 3. **Lights, shown.** Pools, lamps and the header's count.
 4. **Lights, switched.** The panel, the route and the pump panel on a tank.
 

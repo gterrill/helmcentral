@@ -50,9 +50,9 @@ const addBuiltin = (id: string) => {
 }
 const DEPTH = { kind: 'builtin' as const, builtin: 'depth' as const, label: '', pin: null }
 
-function preview() {
+function preview(height = 400) {
   const el = screen.getByTestId('floorplan-preview')
-  el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 400, right: 400, bottom: 400, x: 0, y: 0, toJSON: () => ({}) })
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height, right: 400, bottom: height, x: 0, y: 0, toJSON: () => ({}) })
   return el
 }
 function tap(x: number, y: number) {
@@ -134,6 +134,234 @@ describe('placing', () => {
     await open(widget([{ ...DEPTH, pin: { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' } }]))
     fireEvent.change(screen.getByLabelText('Label height (% of the picture)'), { target: { value: '116' } })
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+})
+
+describe('dragging', () => {
+  // The plan is 2:1, so this box is exactly the picture.
+  const picture = () => preview(200)
+  const pinHandle = () => screen.getByTestId('pin-handle')
+  const labelHandle = () => screen.getByTestId('label-handle')
+  const at = (x: number, y: number, pointerId = 1) => ({ pointerId, button: 0, clientX: x, clientY: y })
+  const down = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerDown(el, at(x, y, id))
+  const move = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerMove(el, at(x, y, id))
+  const up = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerUp(el, at(x, y, id))
+  function drag(el: Element, from: [number, number], to: [number, number]) {
+    down(el, ...from)
+    move(el, ...to)
+    up(el, ...to)
+  }
+
+  // The dot at (200, 100), its label below the picture at y 220.
+  const PIN = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const }
+  async function openPinned(pin = PIN) {
+    const result = await open(widget([{ ...DEPTH, pin }]))
+    picture()
+    return result
+  }
+  const saved = (onSave: ReturnType<typeof vi.fn>) => {
+    save()
+    return onSave.mock.calls[0][0].readings[0].pin
+  }
+
+  it('drags the pin, keeping the grab offset', async () => {
+    const { onSave } = await openPinned()
+    // Grabbed 8 px right of and 6 px below the dot.
+    drag(pinHandle(), [208, 106], [248, 126])
+    expect(saved(onSave)).toEqual({ ...PIN, x: 0.6, y: 0.6 })
+  })
+
+  it.each([
+    [[-50, 100], { x: 0, y: 0.5 }],
+    [[500, 100], { x: 1, y: 0.5 }],
+    [[200, -50], { x: 0.5, y: 0 }],
+    [[200, 300], { x: 0.5, y: 1 }],
+  ])('stops the pin at the edge when dragged to %s', async (to, expected) => {
+    const { onSave } = await openPinned()
+    drag(pinHandle(), [200, 100], to as [number, number])
+    expect(saved(onSave)).toEqual({ ...PIN, ...expected })
+  })
+
+  it.each([
+    [-100, -0.15],
+    [400, 1.15],
+  ])('stops the label at the limit when dragged to y %s, leaving the pin', async (y, labelY) => {
+    const { onSave } = await openPinned()
+    drag(labelHandle(), [220, 220], [220, y as number])
+    expect(saved(onSave)).toEqual({ ...PIN, label_y: labelY })
+    expect(screen.getByLabelText('Label height (% of the picture)')).toHaveValue(Math.round((labelY as number) * 100))
+  })
+
+  it('changes the label side only once the pointer is past the line, both ways', async () => {
+    await openPinned()
+    const side = screen.getByLabelText('Label side')
+    const el = labelHandle()
+    down(el, 220, 220)
+    move(el, 189, 220)
+    expect(side).toHaveValue('right')
+    move(el, 187, 220)
+    expect(side).toHaveValue('left')
+    move(el, 211, 220)
+    expect(side).toHaveValue('left')
+    move(el, 213, 220)
+    expect(side).toHaveValue('right')
+  })
+
+  it('takes no notice of a second pointer', async () => {
+    const { onSave } = await openPinned()
+    const el = pinHandle()
+    down(el, 200, 100)
+    move(el, 240, 100)
+    down(el, 200, 100, 2)
+    move(el, 100, 50, 2)
+    up(el, 100, 50, 2)
+    fireEvent.pointerCancel(el, at(100, 50, 2))
+    fireEvent.lostPointerCapture(el, at(100, 50, 2))
+    move(el, 280, 100)
+    up(el, 280, 100)
+    expect(saved(onSave)).toEqual({ ...PIN, x: 0.7 })
+  })
+
+  it.each(['pointerCancel', 'lostPointerCapture'] as const)('puts the pin back on %s', async (event) => {
+    const { onSave } = await openPinned()
+    const el = pinHandle()
+    down(el, 200, 100)
+    move(el, 280, 140)
+    fireEvent[event](el, at(280, 140))
+    move(el, 320, 140)
+    expect(saved(onSave)).toEqual(PIN)
+  })
+
+  it('keeps the drag when capture is lost after release', async () => {
+    const { onSave } = await openPinned()
+    const el = pinHandle()
+    drag(el, [200, 100], [280, 100])
+    fireEvent.lostPointerCapture(el, at(280, 100))
+    expect(saved(onSave)).toEqual({ ...PIN, x: 0.7 })
+  })
+
+  it('puts the pin back on Escape and stays open', async () => {
+    const { onSave, onCancel } = await openPinned()
+    const el = pinHandle()
+    down(el, 200, 100)
+    expect(picture()).toHaveFocus()
+    move(el, 280, 140)
+    fireEvent.keyDown(picture(), { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
+    move(el, 320, 140)
+    up(el, 320, 140)
+    expect(saved(onSave)).toEqual(PIN)
+  })
+
+  it('stays open while the Escape that undid a drag is held down', async () => {
+    const { onCancel } = await openPinned()
+    const el = pinHandle()
+    down(el, 200, 100)
+    move(el, 280, 140)
+    fireEvent.keyDown(picture(), { key: 'Escape' })
+    fireEvent.keyDown(picture(), { key: 'Escape', repeat: true })
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it('takes Escape on a handle that has not moved as letting go of it, not as Cancel', async () => {
+    const { onSave, onCancel } = await openPinned()
+    const el = pinHandle()
+    down(el, 200, 100)
+    fireEvent.keyDown(picture(), { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
+    move(el, 280, 140)
+    up(el, 280, 140)
+    expect(saved(onSave)).toEqual(PIN)
+    fireEvent.keyDown(picture(), { key: 'Escape' })
+    expect(onCancel).toHaveBeenCalled()
+  })
+
+  it('ignores arrow keys while dragging, and takes them afterwards', async () => {
+    const { onSave } = await openPinned()
+    const el = pinHandle()
+    down(el, 200, 100)
+    move(el, 240, 100)
+    fireEvent.keyDown(picture(), { key: 'ArrowRight' })
+    up(el, 240, 100)
+    fireEvent.keyDown(picture(), { key: 'ArrowRight' })
+    expect(saved(onSave)).toEqual({ ...PIN, x: 0.605 })
+  })
+
+  it('takes the finger only on the handles, which assistive technology skips', async () => {
+    await openPinned()
+    for (const el of [pinHandle(), labelHandle()]) {
+      expect(el).toHaveClass('touch-none')
+      expect(el.closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(el).not.toHaveAttribute('tabindex')
+    }
+    expect(picture()).not.toHaveClass('touch-none')
+  })
+
+  it('leaves everything alone when the picture is dragged elsewhere', async () => {
+    const { onSave } = await open(widget([{ ...DEPTH, pin: PIN }, { ...DEPTH, builtin: 'pressure', pin: { ...PIN, x: 0.1 } }]))
+    drag(picture(), [40, 100], [40, 40])
+    expect(screen.getByRole('button', { name: /^Depth/ })).toHaveAttribute('aria-pressed', 'true')
+    save()
+    expect(onSave.mock.calls[0][0].readings.map((r: { pin: unknown }) => r.pin)).toEqual([PIN, { ...PIN, x: 0.1 }])
+  })
+
+  describe('crowded dots', () => {
+    const two = () => widget([{ ...DEPTH, pin: PIN }, { ...DEPTH, builtin: 'pressure', pin: { ...PIN, x: 0.53 } }])
+    const pressed = (name: RegExp) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true'
+
+    it('selects the nearest, and nothing from far off', async () => {
+      await open(two())
+      drag(picture(), [330, 100], [330, 100])
+      expect(pressed(/^Depth/)).toBe(true)
+      drag(picture(), [216, 100], [216, 100])
+      expect(pressed(/^Pressure/)).toBe(true)
+    })
+
+    it('selects a neighbour tapped under the selected pin\'s handle', async () => {
+      await open(two())
+      picture()
+      drag(pinHandle(), [213, 100], [213, 100])
+      expect(pressed(/^Pressure/)).toBe(true)
+    })
+
+    it('places on a dot instead of selecting it, with no handles', async () => {
+      const { onSave } = await open(two())
+      fireEvent.click(screen.getByRole('button', { name: 'Place on picture' }))
+      expect(screen.queryByTestId('pin-handle')).toBeNull()
+      expect(screen.queryByTestId('label-handle')).toBeNull()
+      drag(picture(), [212, 100], [212, 100])
+      expect(pressed(/^Depth/)).toBe(true)
+      save()
+      expect(onSave.mock.calls[0][0].readings[0].pin).toEqual({ ...PIN, x: 0.53 })
+    })
+  })
+
+  it('can be saved after a label drag replaces an invalid typed height', async () => {
+    const { onSave } = await openPinned()
+    fireEvent.change(screen.getByLabelText('Label height (% of the picture)'), { target: { value: '116' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    drag(labelHandle(), [220, 220], [220, 180])
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(saved(onSave)).toEqual({ ...PIN, label_y: 0.9 })
+  })
+
+  it('changes nothing for a press under 5 px, or another button', async () => {
+    const { onSave } = await openPinned()
+    drag(pinHandle(), [200, 100], [203, 103])
+    drag(labelHandle(), [220, 220], [220, 224])
+    const el = pinHandle()
+    fireEvent.pointerDown(el, { ...at(200, 100), button: 2 })
+    move(el, 280, 100)
+    up(el, 280, 100)
+    expect(saved(onSave)).toEqual(PIN)
+  })
+
+  it('hints at dragging only for a pinned reading that is not being placed', async () => {
+    await openPinned()
+    const hint = 'Drag the pin or its label. Tap another pin to select it.'
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Place on picture' }))
+    expect(screen.queryByText(hint)).toBeNull()
   })
 })
 
