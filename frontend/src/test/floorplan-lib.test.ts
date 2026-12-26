@@ -10,7 +10,8 @@ import {
   type FloorplanReading,
 } from '@/lib/dashboard-widgets'
 import {
-  containedRect, defaultPin, fitPicture, floorplanLayout, LABEL_CLEAR, LABEL_GAP, nudgePin, spreadLabels, tapFraction,
+  containedRect, defaultPin, dragLabel, dragPin, fitPicture, floorplanLayout, LABEL_CLEAR, LABEL_GAP, labelSide, nearestPin,
+  nudgePin, pictureFraction, spreadLabels, tapFraction,
 } from '@/lib/floorplan'
 
 const builtin = (b: 'depth' | 'solar'): FloorplanReading => ({ kind: 'builtin', builtin: b, label: '', pin: null })
@@ -55,6 +56,46 @@ describe('placing by keyboard', () => {
   })
   it('ignores other keys', () => {
     expect(nudgePin(pin, 'Enter')).toBeNull()
+  })
+})
+
+describe('dragging', () => {
+  const pin = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const }
+
+  it('says where a point is as fractions of the picture, on it or off it', () => {
+    const box = { left: 10, top: 20, width: 400, height: 400 }
+    expect(pictureFraction(110, 170, box, [2000, 1000])).toEqual({ x: 0.25, y: 0.25 })
+    expect(pictureFraction(-30, 70, box, [2000, 1000])).toEqual({ x: -0.1, y: -0.25 })
+    expect(pictureFraction(0, 0, { left: 0, top: 0, width: 0, height: 0 }, [2000, 1000])).toBeNull()
+  })
+
+  it('keeps a dragged pin on the picture, to the same figures as a tap', () => {
+    expect(dragPin(pin, 0.12345, 0.98765)).toEqual({ ...pin, x: 0.123, y: 0.988 })
+    expect(dragPin(pin, -0.2, 1.4)).toEqual({ ...pin, x: 0, y: 1 })
+    expect(dragPin(pin, 1.2, -0.4)).toEqual({ ...pin, x: 1, y: 0 })
+  })
+
+  it('keeps a dragged label in range, in whole percent', () => {
+    expect(dragLabel(pin, 0.3349)).toEqual({ ...pin, label_y: 0.33 })
+    expect(dragLabel(pin, -0.6)).toEqual({ ...pin, label_y: -0.15 })
+    expect(dragLabel(pin, 1.6)).toEqual({ ...pin, label_y: 1.15 })
+  })
+
+  it('changes side only once the pointer is more than 12 px past the line', () => {
+    expect(labelSide('right', 88, 100)).toBe('right')
+    expect(labelSide('right', 87, 100)).toBe('left')
+    expect(labelSide('left', 112, 100)).toBe('left')
+    expect(labelSide('left', 113, 100)).toBe('right')
+  })
+
+  it('finds the nearest pin within 22 px, the first of two as near', () => {
+    // A 2:1 picture in a 400 x 200 box, so 0.01 across is 4 px.
+    const box = { left: 0, top: 0, width: 400, height: 200 }
+    const points = [{ x: 0.5, y: 0.5 }, { x: 0.55, y: 0.5 }]
+    expect(nearestPin(points, 214, 100, box, [2000, 1000])).toBe(1)
+    expect(nearestPin(points, 210, 100, box, [2000, 1000])).toBe(0)
+    expect(nearestPin(points, 178, 100, box, [2000, 1000])).toBe(0)
+    expect(nearestPin(points, 177, 100, box, [2000, 1000])).toBeNull()
   })
 })
 

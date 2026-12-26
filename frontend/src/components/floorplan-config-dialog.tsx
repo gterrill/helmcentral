@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 
 import { EquipmentPicker, SELECT_CLASS } from '@/components/equipment-picker'
+import { Dot } from '@/components/floorplan-tile'
 import { ConfirmDelete } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -24,7 +25,10 @@ import {
 } from '@/lib/dashboard-widgets'
 import { itemSource, ownSource } from '@/lib/equipment-sources'
 import { findItem, profileOf, type EquipmentTileContext } from '@/lib/equipment-tiles'
-import { defaultPin, floorplanPictureUrl, nudgePin, tapFraction, type FloorplanSummary } from '@/lib/floorplan'
+import {
+  containedRect, defaultPin, dragLabel, dragPin, floorplanPictureUrl, labelSide, nearestPin, nudgePin, pictureFraction, tapFraction,
+  type FloorplanSummary,
+} from '@/lib/floorplan'
 import { bindReading } from '@/lib/floorplan-readings'
 import { SOURCE_KINDS, SOURCE_KIND_NOUNS, type SourceKind } from '@/lib/vessel-settings'
 import { cn } from '@/lib/utils'
@@ -55,6 +59,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
   const [placing, setPlacing] = useState(false)
   // The label height as typed, so "-" and an out of range figure can be seen.
   const [height, setHeight] = useState<string | null>(null)
+  const drag = useRef<Drag | null>(null)
   const { saving, error: saveError, run } = useTileSave(widget.id)
   const { plans, error: plansError } = useFloorplans()
 
@@ -105,8 +110,12 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
       open
       onOpenChange={(open, details) => {
         if (open) return
-        // Escape leaves placing first, not the dialog.
-        if (placing && details?.reason === 'escape-key') setPlacing(false)
+        // Escape undoes a drag or leaves placing first, not the dialog.
+        const escape = details?.reason === 'escape-key'
+        // Held down, the key that undid a drag must not go on to close the dialog.
+        if (escape && details.event.repeat) return
+        if (escape && drag.current) callOff(drag, (start) => patchSelected({ pin: start }))
+        else if (escape && placing) setPlacing(false)
         else onCancel()
       }}
     >
@@ -241,9 +250,12 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
               pins={config.readings.flatMap((r, i) => (r.pin ? [{ index: i, pin: r.pin, name: names[i] }] : []))}
               selected={selected}
               placing={placing}
-              pin={pin}
+              drag={drag}
               onPlace={(next) => patchSelected({ pin: next })}
               onTapped={() => setPlacing(false)}
+              onSelect={(index) => { if (index !== selected) select(index) }}
+              // What was typed would otherwise stay in the field, and could keep Save off.
+              onLabelDrag={() => setHeight(null)}
             />
           )}
         </div>
@@ -417,29 +429,43 @@ function AddEquipmentReading({ ctx, onAdd }: { ctx: EquipmentTileContext; onAdd:
   )
 }
 
-function Preview({ plan, pins, selected, placing, pin, onPlace, onTapped }: {
+function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSelect, onLabelDrag }: {
   plan: FloorplanSummary
   pins: { index: number; pin: FloorplanPin; name: string }[]
   selected: number | null
   placing: boolean
-  pin: FloorplanPin | null
+  drag: RefObject<Drag | null>
   onPlace: (pin: FloorplanPin) => void
   onTapped: () => void
+  onSelect: (index: number) => void
+  onLabelDrag: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const down = useRef<{ id: number; x: number; y: number } | null>(null)
   const [w, h] = plan.size
+  const chosen = pins.find((p) => p.index === selected)
+  const pin = chosen?.pin
 
   // So the arrow keys work straight after Place on picture.
   useEffect(() => {
     if (placing) ref.current?.focus()
   }, [placing])
 
+  const selectAt = (clientX: number, clientY: number) => {
+    const box = ref.current!.getBoundingClientRect()
+    const nearest = nearestPin(pins.map((p) => p.pin), clientX, clientY, box, plan.size)
+    if (nearest !== null) onSelect(pins[nearest].index)
+  }
+
   const pointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const start = down.current
     down.current = null
-    // A drag is a scroll of the dialog, not a tap.
-    if (!placing || !start || start.id !== e.pointerId || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return
+    // A drag is a scroll of the dialog, not a tap. A second finger mid-drag does nothing.
+    if (drag.current || !start || start.id !== e.pointerId || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return
+    if (!placing) {
+      selectAt(e.clientX, e.clientY)
+      return
+    }
     const at = tapFraction(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), plan.size)
     if (!at) return
     onPlace(pin ? { ...pin, ...at } : defaultPin(at.x, at.y))
@@ -451,38 +477,210 @@ function Preview({ plan, pins, selected, placing, pin, onPlace, onTapped }: {
     const next = nudgePin(pin ?? defaultPin(0.5, 0.5), e.key)
     if (!next) return
     e.preventDefault()
-    onPlace(next)
+    if (!drag.current) onPlace(next)
   }
+
+  let label = 'Picture. Tap a pin to select it.'
+  if (placing) label = 'Picture. Tap to place, or use the arrow keys.'
+  else if (pin) label = 'Picture. Tap a pin to select it, or move the selected one with the arrow keys.'
 
   return (
     <div className="flex flex-col gap-1">
-      <div
-        ref={ref}
-        data-testid="floorplan-preview"
-        role="group"
-        aria-label="Picture. Tap to place, or use the arrow keys."
-        tabIndex={0}
-        onPointerDown={(e) => { down.current = { id: e.pointerId, x: e.clientX, y: e.clientY } }}
-        onPointerUp={pointerUp}
-        onPointerCancel={() => { down.current = null }}
-        onKeyDown={keyDown}
-        className={cn('relative mx-auto w-full rounded-md focus-visible:outline-2 focus-visible:outline-ring', placing && 'cursor-crosshair ring-2 ring-primary')}
-        style={{ aspectRatio: `${w} / ${h}`, maxWidth: `${(20 * w) / h}rem` }}
-      >
-        <img src={floorplanPictureUrl(plan, false)} alt={plan.name} draggable={false} className="absolute inset-0 size-full object-contain" />
-        {pins.map(({ index, pin: p, name }) => (
-          <span
-            key={index}
-            className="pointer-events-none absolute flex -translate-y-1/2 items-center gap-1"
-            style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
-          >
-            <span className={cn('size-2.5 shrink-0 -translate-x-1/2 rounded-full border border-background', index === selected ? 'bg-primary ring-2 ring-primary' : 'bg-gauge-primary')} />
-            {/* Every name at once covers the neighbouring pins. */}
-            {index === selected && <span className="rounded-xs bg-card px-1 text-xs whitespace-nowrap">{name}</span>}
-          </span>
-        ))}
+      <div className="mx-auto w-full" style={{ maxWidth: `${(20 * w) / h}rem` }}>
+        <div
+          ref={ref}
+          data-testid="floorplan-preview"
+          role="group"
+          aria-label={label}
+          tabIndex={0}
+          onPointerDown={(e) => { down.current = { id: e.pointerId, x: e.clientX, y: e.clientY } }}
+          onPointerUp={pointerUp}
+          onPointerCancel={() => { down.current = null }}
+          onKeyDown={keyDown}
+          className={cn('relative w-full rounded-md focus-visible:outline-2 focus-visible:outline-ring', placing && 'cursor-crosshair ring-2 ring-primary')}
+          // Room above and below for a label at -15% or 115%: that share of the
+          // picture's height and half a label. A margin's percentage is of the width.
+          style={{ aspectRatio: `${w} / ${h}`, margin: `calc(${(-FLOORPLAN_LABEL_Y_MIN * 100 * h) / w}% + 1.375rem) 0` }}
+        >
+          <img src={floorplanPictureUrl(plan, false)} alt={plan.name} draggable={false} className="absolute inset-0 size-full object-contain" />
+          {chosen && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute w-px -translate-x-1/2 bg-foreground/60"
+              style={{
+                left: `${chosen.pin.x * 100}%`,
+                top: `${Math.min(chosen.pin.y, chosen.pin.label_y) * 100}%`,
+                height: `${Math.abs(chosen.pin.label_y - chosen.pin.y) * 100}%`,
+              }}
+            />
+          )}
+          {pins.map(({ index, pin: p }) => (
+            <Dot
+              key={index}
+              left={`${p.x * 100}%`}
+              top={`${p.y * 100}%`}
+              className={cn('pointer-events-none', index === selected && 'bg-primary ring-2 ring-primary')}
+            />
+          ))}
+          {/* Every name at once covers the neighbouring pins. */}
+          {chosen && (
+            <SelectedPin
+              key={`${plan.id}:${chosen.index}:${placing}`}
+              pin={chosen.pin}
+              name={chosen.name}
+              size={plan.size}
+              draggable={!placing}
+              picture={ref}
+              drag={drag}
+              onDrag={onPlace}
+              onLabelDrag={onLabelDrag}
+              onTap={selectAt}
+            />
+          )}
+        </div>
       </div>
       {placing && <p role="status" className="text-xs text-muted-foreground">Tap the picture, or nudge with the arrow keys.</p>}
+      {!placing && chosen && <p className="text-xs text-muted-foreground">Drag the pin or its label. Tap another pin to select it.</p>}
     </div>
+  )
+}
+
+/** A press on the selected pin or its label, which becomes a drag once it moves. */
+interface Drag {
+  id: number
+  part: 'pin' | 'label'
+  /** The pin as it was, for a drag that is called off. */
+  start: FloorplanPin
+  /** From the pointer to the thing dragged, as fractions of the picture, so nothing jumps. */
+  dx: number
+  dy: number
+  downX: number
+  downY: number
+  moved: boolean
+  side: FloorplanPin['side']
+  flipped: boolean
+}
+
+/** Ends a drag, putting the pin back where it started if it had moved. */
+function callOff(drag: RefObject<Drag | null>, restore: (start: FloorplanPin) => void) {
+  const d = drag.current
+  drag.current = null
+  if (d?.moved) restore(d.start)
+}
+
+/** Pixels a press moves before it is a drag. */
+const DRAG_SLOP = 5
+
+/** The selected reading's name and, while `draggable`, the handles that move it and its pin. */
+function SelectedPin({ pin, name, size, draggable, picture, drag, onDrag, onLabelDrag, onTap }: {
+  pin: FloorplanPin
+  name: string
+  size: [number, number]
+  draggable: boolean
+  picture: RefObject<HTMLDivElement | null>
+  drag: RefObject<Drag | null>
+  onDrag: (pin: FloorplanPin) => void
+  onLabelDrag: () => void
+  onTap: (clientX: number, clientY: number) => void
+}) {
+  // A drag doesn't outlive its handles.
+  useEffect(() => () => { drag.current = null }, [drag])
+
+  const handlers = (part: Drag['part']) => ({
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      e.stopPropagation()
+      if (e.button !== 0 || drag.current) return
+      const at = pictureFraction(e.clientX, e.clientY, picture.current!.getBoundingClientRect(), size)
+      if (!at) return
+      e.preventDefault()
+      // So the arrow keys still move the pin afterwards.
+      picture.current!.focus({ preventScroll: true })
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+      drag.current = {
+        id: e.pointerId, part, start: pin,
+        dx: pin.x - at.x, dy: (part === 'pin' ? pin.y : pin.label_y) - at.y,
+        downX: e.clientX, downY: e.clientY, moved: false, side: pin.side, flipped: false,
+      }
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => {
+      const d = drag.current
+      if (!d || d.id !== e.pointerId) return
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.downX, e.clientY - d.downY) < DRAG_SLOP) return
+        d.moved = true
+        if (d.part === 'label') onLabelDrag()
+      }
+      const box = picture.current!.getBoundingClientRect()
+      const at = pictureFraction(e.clientX, e.clientY, box, size)
+      if (!at) return
+      if (d.part === 'pin') {
+        onDrag(dragPin(d.start, at.x + d.dx, at.y + d.dy))
+        return
+      }
+      const drawn = containedRect(box.width, box.height, size)
+      const line = box.left + drawn.left + d.start.x * drawn.width
+      // A label near the picture's edge is drawn across its own line, and may be
+      // grabbed there: until it has changed side, the slack runs from the grab.
+      const from = d.flipped ? line : (d.side === 'right' ? Math.min : Math.max)(line, d.downX)
+      const side = labelSide(d.side, e.clientX, from)
+      if (side !== d.side) {
+        d.side = side
+        d.flipped = true
+      }
+      onDrag(dragLabel({ ...d.start, side }, at.y + d.dy))
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      e.stopPropagation()
+      const d = drag.current
+      if (!d || d.id !== e.pointerId) return
+      drag.current = null
+      // A tap on a handle may be meant for a dot underneath it.
+      if (!d.moved) onTap(e.clientX, e.clientY)
+    },
+    onPointerCancel: (e: PointerEvent<HTMLElement>) => cancel(e.pointerId),
+    onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
+      // A finger is first captured by what it landed on, which reports losing it to the handle.
+      if (e.target === e.currentTarget) cancel(e.pointerId)
+    },
+    // A long press on a phone opens a menu over the drag.
+    onContextMenu: (e: MouseEvent) => e.preventDefault(),
+  })
+
+  function cancel(pointerId: number) {
+    if (drag.current?.id === pointerId) callOff(drag, onDrag)
+  }
+
+  const HANDLE = 'cursor-grab touch-none select-none active:cursor-grabbing'
+  const right = pin.side === 'right'
+
+  return (
+    <>
+      {/* A row the picture's width: the label starts at its line, and only near an edge is pushed back across it. */}
+      <div
+        aria-hidden="true"
+        className={cn('pointer-events-none absolute inset-x-0 flex h-11 -translate-y-1/2', !right && 'flex-row-reverse')}
+        style={{ top: `${pin.label_y * 100}%` }}
+      >
+        <span style={{ flex: `0 1 calc(${(right ? pin.x : 1 - pin.x) * 100}% + 2px)` }} />
+        <div
+          data-testid={draggable ? 'label-handle' : undefined}
+          className={cn('flex max-w-48 min-w-14 items-center', !right && 'justify-end', draggable && cn('pointer-events-auto', HANDLE))}
+          // Shrinks long before the gap does, so a long name is cut short rather than moved.
+          style={{ flex: '0 10000 auto' }}
+          {...(draggable ? handlers('label') : {})}
+        >
+          <span className="truncate rounded-md bg-card px-1.5 py-0.5 text-xs">{name}</span>
+        </div>
+      </div>
+      {draggable && (
+        <div
+          aria-hidden="true"
+          data-testid="pin-handle"
+          className={cn('absolute z-10 size-11 -translate-x-1/2 -translate-y-1/2 rounded-full', HANDLE)}
+          style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+          {...handlers('pin')}
+        />
+      )}
+    </>
   )
 }

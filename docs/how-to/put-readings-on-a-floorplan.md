@@ -33,10 +33,25 @@ the order, and the bin removes it.
 2. Tap **Place on picture**.
 3. Tap the spot on the picture. Without a pointer, use the arrow keys, which
    move the pin half a percent at a time.
-4. If the label is in the way, change **Label height (% of the picture)**. 0 is
-   the top of the picture and 100 is the bottom. You can go from -15 to 115, so
-   a label can stand just above or below the picture.
-5. Choose **Left** or **Right** under **Label side**.
+4. Drag the pin or its label until both sit where you want them. The pin goes
+   anywhere on the picture. The label moves up and down, and if you drag it
+   across its line, the words change sides.
+
+Only the selected reading can be dragged, so you can't move a pin by accident
+when you scroll. Tap another pin on the picture to select it. If you press
+**Escape** in the middle of a drag, the pin goes back to where it was.
+
+You can also type the label's position:
+
+- **Label height (% of the picture):** 0 is the top of the picture and 100 is
+  the bottom. You can go from -15 to 115, so a label can stand just above or
+  below the picture.
+- **Label side:** choose **Left** or **Right** of the line.
+
+The tile may draw a label a little differently from the settings. It moves
+crowded labels apart, and it changes sides when there's no room for the words.
+On a narrow tile the picture shows only the pins, with every reading in a list
+below it.
 
 To take a reading off the picture, tap **Move to column**. It then sits in the
 list beside or below the picture.
