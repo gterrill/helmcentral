@@ -140,9 +140,16 @@ below the boat, as in "From above", or over the picture, as in "From the port
 quarter". A label over the picture sits on a card-coloured plate: a shadow alone
 can't keep white text legible on a day picture.
 
+Labels above the picture share a row, and so do labels below it. Where they would
+collide, the tile moves them apart sideways, each as little as it can, and its line
+jogs just outside the picture's edge to reach it. Labels keep the order of their
+pins, so lines never cross. The pin itself never moves.
+
 A tank also draws its level bar and its warning mark. A reading at its warning or
 alarm level turns amber or red and gains a warning icon, so colour is never the
-only sign.
+only sign. An equipment reading is judged against the profile's thresholds, as its
+alarm is, and the most severe one crossed wins. The bands a gauge draws from them
+overlap, and stop at the end of the scale.
 
 The operator places a pin by tapping the picture in the tile's dialog. Dragging
 comes in the second pull request.
@@ -167,6 +174,13 @@ The tile measures itself, not the window:
 | 1340 px and over | column beside the picture |
 | 1080 to 1339 px | column below the picture |
 | under 1080 px | picture with dots, then every reading in one list |
+
+A layout also needs 130 px for each label in its fuller row, and gives way to the
+next one down without it. A tile whose body is under 300 px tall, or 420 px with the
+column below, gets the list too, because the list scrolls. The rule counts labels rather than measuring them, so a
+value gaining a digit can't change the layout. In the list, the picture takes at
+most half of a tile of fixed height. Otherwise it would push a reading in alarm out
+of sight.
 
 The list also holds the lights, so a phone needs no accurate tap on a small lamp.
 The tile doesn't suit a 1920 × 360 strip.

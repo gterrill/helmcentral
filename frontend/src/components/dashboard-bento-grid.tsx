@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { BREAKPOINTS, useMinWidth } from '@/lib/breakpoints'
 import { CLUSTER_H } from '@/lib/engine-cluster-layout'
 import { GRID_COLUMNS, GRID_MARGIN, GRID_ROW_HEIGHT, TILE_INSET_H, WALL_ROW_MARGIN, gridPixelHeight, rowsForHeight } from '@/lib/grid-metrics'
-import { isClusterWidgetId, isGaugeGroupWidgetId, isGaugeWidgetId, isEmbedWidgetId, isLampStripWidgetId, isMultiInstanceWidgetId, isPoiMapWidgetId, mergeLayoutGeometry, widgetDisplayName, type BuiltinWidgetId, type DashboardLayoutItem, type DashboardWidgetId, type GaugeDisplay } from '@/lib/dashboard-widgets'
+import { isClusterWidgetId, isGaugeGroupWidgetId, isGaugeWidgetId, isEmbedWidgetId, isFloorplanWidgetId, isLampStripWidgetId, isMultiInstanceWidgetId, isPoiMapWidgetId, mergeLayoutGeometry, widgetDisplayName, type BuiltinWidgetId, type DashboardLayoutItem, type DashboardWidgetId, type GaugeDisplay } from '@/lib/dashboard-widgets'
 import { TileErrorBoundary } from '@/components/tile-error-boundary'
 import { effectiveRowsById } from '@/lib/list-tile-height'
 import { TileHeightScope } from '@/lib/tile-content-height'
@@ -56,6 +56,9 @@ const LAMP_STRIP_WIDGET_CONSTRAINTS = { minW: 3, minH: 2 }
 // floor below or the list column collapses to nothing useful.
 export const POI_MAP_WIDGET_CONSTRAINTS = { minW: 4, minH: 6 }
 export const POI_MAP_SPLIT_MIN_W = 8
+
+// The Floorplan tile: narrower or shorter than this the picture is a thumbnail.
+const FLOORPLAN_WIDGET_CONSTRAINTS = { minW: 4, minH: 6 }
 
 // Everything the cluster canvas sits inside, in the grid cell: the 8px inset
 // above the card (TILE_INSET_H), then the card's own padding. The title sits on
@@ -419,6 +422,8 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
         ...(w.id === heroId ? { static: true } : {}),
         ...(isClusterWidgetId(w.id)
           ? CLUSTER_WIDGET_CONSTRAINTS
+          : isFloorplanWidgetId(w.id)
+          ? FLOORPLAN_WIDGET_CONSTRAINTS
           : isLampStripWidgetId(w.id)
           ? LAMP_STRIP_WIDGET_CONSTRAINTS
           : isEmbedWidgetId(w.id)

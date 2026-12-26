@@ -5,12 +5,14 @@ import {
   duplicateWidget,
   isClusterWidgetId,
   isEmbedWidgetId,
+  isFloorplanWidgetId,
   isGaugeGroupWidgetId,
   isGaugeWidgetId,
   isLampStripWidgetId,
   isPoiMapWidgetId,
   newClusterWidgetId,
   newEmbedWidgetId,
+  newFloorplanWidgetId,
   newGaugeGroupWidgetId,
   newGaugeWidgetId,
   newLampStripWidgetId,
@@ -19,6 +21,7 @@ import {
   type DashboardWidgetId,
   type EmbedWidgetConfig,
   type EngineClusterConfig,
+  type FloorplanWidgetConfig,
   type GaugeGroupWidgetConfig,
   type GaugeWidgetConfig,
   type LampStripWidgetConfig,
@@ -39,7 +42,7 @@ import { POI_CATEGORY_IDS } from '@/lib/poi'
  * Only one tile dialog is open at a time, so there is one draft.
  */
 
-export type TileKind = 'gauge' | 'gaugeGroup' | 'cluster' | 'lamps' | 'embed' | 'poiMap'
+export type TileKind = 'gauge' | 'gaugeGroup' | 'cluster' | 'lamps' | 'embed' | 'poiMap' | 'floorplan'
 
 /** The config each kind keeps, under the key the layout item carries it by. */
 export interface TileConfigs {
@@ -49,6 +52,7 @@ export interface TileConfigs {
   lamps: LampStripWidgetConfig
   embed: EmbedWidgetConfig
   poiMap: PoiMapWidgetConfig
+  floorplan: FloorplanWidgetConfig
 }
 
 type Existing = readonly DashboardLayoutItem[]
@@ -61,6 +65,7 @@ export function tileKindOf(id: DashboardWidgetId): TileKind | null {
   if (isGaugeWidgetId(id)) return 'gauge'
   if (isEmbedWidgetId(id)) return 'embed'
   if (isPoiMapWidgetId(id)) return 'poiMap'
+  if (isFloorplanWidgetId(id)) return 'floorplan'
   return null
 }
 
@@ -108,6 +113,8 @@ const START: { [K in TileKind]: (existing: Existing) => Start } = {
     id: newPoiMapWidgetId(e), w: 12, h: 7,
     poiMap: { title: '', rangeNm: 5, categories: [...POI_CATEGORY_IDS], layout: 'split', showAis: true, showTrail: false },
   }),
+  // Full width: the column sits beside the picture only on a wide tile.
+  floorplan: (e) => ({ id: newFloorplanWidgetId(e), w: 12, h: 14, floorplan: { plan_id: '', readings: [] } }),
 }
 
 /** A blank tile of this kind, placed below the page. Nothing is written. */

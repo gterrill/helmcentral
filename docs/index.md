@@ -99,6 +99,10 @@ Step-by-step instructions for specific jobs.
 - [Pin an indicator ribbon](how-to/pin-an-indicator-ribbon.md)
 - [Set up a wall display](how-to/set-up-a-wall-display.md)
 - [Add a Nearby map](how-to/add-a-nearby-map.md)
+- [Build a floorplan package](how-to/build-a-floorplan-package.md): the
+  pictures and the text file the Floorplan tile takes.
+- [Put readings on a floorplan](how-to/put-readings-on-a-floorplan.md): upload
+  the picture and pin your readings on it.
 - [Reach embed tiles away from the boat](how-to/reach-embed-tiles-away-from-the-boat.md):
   give a camera or Grafana page an address that works aboard and over Tailscale.
 - [Connect an outside assistant](how-to/connect-an-outside-assistant.md): make a

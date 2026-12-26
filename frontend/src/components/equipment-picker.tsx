@@ -12,7 +12,7 @@ import { itemSource, sourcesOf, ownSource } from '@/lib/equipment-sources'
 import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 import { SOURCE_KIND_NOUNS, discoveryRows, notReportingText, type SourceKind } from '@/lib/vessel-settings'
 
-const SELECT_CLASS = 'h-9 w-full rounded-md border bg-transparent px-3 text-sm'
+export const SELECT_CLASS = 'h-9 w-full rounded-md border bg-transparent px-3 text-sm'
 
 interface EquipmentPickerProps {
   /** Namespaces the element ids. */

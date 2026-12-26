@@ -82,7 +82,7 @@ An arrival that falls on another day carries the day, as in "Thu 9.40 AM".
 
 ## Tiles you configure yourself
 
-Six tile types take settings of your own and can appear on a page more than
+Seven tile types take settings of your own and can appear on a page more than
 once, unlike the built-ins above:
 
 | Tile | What it's for |
@@ -93,6 +93,38 @@ once, unlike the built-ins above:
 | Indicators | A row of status lamps, either pinned as the vessel-wide ribbon or placed on one page. A lamp reads a path, or a reading of an engine, generator, charger, inverter or alternator you choose. See [Pin an indicator ribbon](../how-to/pin-an-indicator-ribbon.md). |
 | Embed | Any URL in the grid: a Grafana panel, a camera feed, a windrose. **Frameless** drops the title bar and padding so the embedded page fills the tile. Layout mode still draws the frame, so you can always reconfigure an embed. On a wall display an embed loads when its page comes up and unloads when the page leaves. A camera that serves one viewer at a time is free between laps. Your browser loads the page straight from its device, so a boat address only works aboard. See [Reach embed tiles away from the boat](../how-to/reach-embed-tiles-away-from-the-boat.md). |
 | Nearby map | Points of interest around the vessel. With **Show AIS traffic** on and the map-and-list layout, a Vessels group lists up to four AIS contacts within 5 km. A silent AIS receiver with SignalK still up reads as no vessels. See [Add a Nearby map](../how-to/add-a-nearby-map.md) and [POI categories](poi-categories.md). |
+| Floorplan | Your own picture of the boat with up to 24 readings on it. See [Floorplan fields](#floorplan-fields). |
+
+## Floorplan fields
+
+The tile's title is the plan's name. See [Put readings on a
+floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
+
+| Reading | What it shows |
+| --- | --- |
+| House bank charge | State of charge, as the one large figure. |
+| DC load | Watts. |
+| Solar | Total watts, with "1 solar charger silent" in amber under it when a charger has stopped reporting. |
+| True wind | Speed in knots and direction in degrees true. |
+| Pressure | Millibars. |
+| Depth | Metres or feet, following your units. |
+| Anchor | Your distance from the anchor against the alarm radius, such as "12 of 40 m", or "Not anchored". |
+| Equipment reading | One measure from the item's profile, or its tank level. A tank also gets a thin level bar with a mark at its warning level. |
+
+- **Layout:** A tile 1340 pixels wide or more puts the unpinned readings in a
+  column on the left. From 1080 pixels they sit in a row below. A narrower tile
+  shows the picture with dots and lists every reading under it, pinned ones
+  first. A tile that is short, or has too many labels above or below the
+  picture, drops to a simpler layout.
+- **Crowded labels:** Labels above or below the picture move apart sideways so
+  they don't cover each other. The pin stays where you put it.
+- **Old readings:** A reading more than two minutes old shows `—` and "No
+  reading for 4m". One that has never arrived shows "No reading", and one that
+  arrives with no time shows "No reading time". The tile doesn't dim.
+- **Engine off:** A reading from a switched-off engine says "Off".
+- **Deleted equipment:** The reading says "Equipment removed".
+- **Warning colours:** Equipment readings and tank levels turn amber or red with
+  a warning triangle. The boat-wide readings don't, apart from the solar note.
 
 ## Wind fields
 

@@ -45,6 +45,12 @@ export interface EquipmentTileContext {
    * a caller that builds a context by hand is taken to have loaded when it has items.
    */
   loaded?: boolean
+  /** The equipment list could not be read, so a missing item is not a removed one. */
+  itemsFailed?: boolean
+  /** The profiles have not answered yet. */
+  profilesLoading?: boolean
+  /** The profiles couldn't be read, so none being listed says nothing about an item. */
+  profilesFailed?: boolean
 }
 
 

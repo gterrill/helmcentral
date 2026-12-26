@@ -3,6 +3,7 @@ import { memo, useCallback } from 'react'
 import { EmbedTile } from '@/components/embed-tile'
 import { EngineClusterHost, GaugeGroupHost, LampStripHost } from '@/components/equipment-tile-hosts'
 import { GaugeTile } from '@/components/gauge-tile'
+import { LiveFloorplanTile } from '@/components/floorplan-tile'
 import { LiveHotWaterTile } from '@/components/hot-water-tile'
 import { LiveSecurityAlarmTile } from '@/components/security-alarm-tile'
 import { LiveAlternatorTile } from '@/components/alternator-tile'
@@ -28,6 +29,7 @@ import { type DistanceUnits } from '@/config/app-config'
 import {
   isClusterWidgetId,
   isEmbedWidgetId,
+  isFloorplanWidgetId,
   isGaugeGroupWidgetId,
   isGaugeWidgetId,
   isLampStripWidgetId,
@@ -159,6 +161,21 @@ export const WidgetHost = memo(function WidgetHost({
         editing={editing}
         onConfigure={onConfigure}
         isDarkTheme={isDarkTheme}
+      />
+    )
+  }
+
+  if (isFloorplanWidgetId(id)) {
+    if (!widget.floorplan) return null
+    return (
+      <LiveFloorplanTile
+        config={widget.floorplan}
+        ctx={ctx}
+        distanceUnits={distanceUnits}
+        // A wall display is dark through isDarkTheme.
+        night={isDarkTheme || forceDark}
+        editing={editing}
+        onConfigure={onConfigure}
       />
     )
   }

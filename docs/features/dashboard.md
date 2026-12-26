@@ -42,7 +42,7 @@ they're doing.
 Twenty built-in tiles cover the boat's core systems, from Vessel and Wind
 through Current, Battery & Power, Autopilot, Security Alarm and Forecast
 Conditions. You can
-also build six more types yourself, including these:
+also build seven more types yourself, including these:
 
 - **Gauge:** Shows any single reading that has no dedicated tile of its own.
 - **Engine cluster and gauge group:** Each shows one piece of your equipment.
@@ -51,6 +51,8 @@ also build six more types yourself, including these:
   boat](../how-to/reach-embed-tiles-away-from-the-boat.md).
 - **Nearby map:** Shows the points of interest around the vessel (see [Nearby
   map](#nearby-map) below).
+- **Floorplan:** Shows a picture of your boat with readings on it (see
+  [Floorplan](#floorplan) below).
 
 See [Tiles](../reference/tiles.md) for the full catalogue and every tile's
 fields.
@@ -371,6 +373,30 @@ work out the time left, it reads FILLING.
   alarm level keeps its amber or red bar and percent while it fills, and the
   alarms don't change. It takes a few minutes of filling before the word
   appears, and a restart of Helmcentral makes it start counting again.
+
+## Floorplan
+
+The Floorplan tile shows your own picture of the boat with live readings on it,
+so you can see where each figure belongs. A tank level sits on the tank, and the
+house bank charge sits beside the picture.
+
+- **Your picture:** You upload it as a package with a night and a day version.
+  The tile draws the night one on a dark screen and on wall displays.
+- **Readings:** Pin a reading to a spot on the picture, or leave it in the list
+  beside or below it. On a narrow tile, such as on a phone, the picture shows
+  dots and every reading is listed under it.
+- **Warnings:** A reading that's reached a warning or alarm level turns amber or
+  red and gets a warning triangle. Tanks use the same levels as the Tanks tile,
+  and equipment readings use the bands on the item's profile. Like a gauge,
+  those profile bands raise alarms too.
+- **Missing readings:** A reading that stops reporting shows `—` with how long
+  it's been. The rest of the tile carries on.
+
+Lights in a package aren't shown yet, and you can't switch anything from this
+tile.
+
+See [Build a floorplan package](../how-to/build-a-floorplan-package.md) and [Put
+readings on a floorplan](../how-to/put-readings-on-a-floorplan.md).
 
 ## Nearby map
 
