@@ -39,11 +39,11 @@ func setupDashboardPagesTest(t *testing.T) {
 func loadDashboardPagesForTest(t *testing.T) {
 	t.Helper()
 	dashboardPagesMu.Lock()
-	pages, ribbon, displays, converted := dashboardPagesState, dashboardRibbonState, displaysState, dashboardEquipmentConverted
+	pages, ribbon, displays, converted, loadErr := dashboardPagesState, dashboardRibbonState, displaysState, dashboardEquipmentConverted, dashboardPagesLoadErr
 	dashboardPagesMu.Unlock()
 	t.Cleanup(func() {
 		dashboardPagesMu.Lock()
-		dashboardPagesState, dashboardRibbonState, displaysState, dashboardEquipmentConverted = pages, ribbon, displays, converted
+		dashboardPagesState, dashboardRibbonState, displaysState, dashboardEquipmentConverted, dashboardPagesLoadErr = pages, ribbon, displays, converted, loadErr
 		dashboardPagesMu.Unlock()
 	})
 	loadDashboardPages()

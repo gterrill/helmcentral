@@ -349,6 +349,9 @@ func buildGaugeValuesPayload() map[string]any {
 		}
 	}
 
+	// The Floorplan tile's built-in readings, each with its own leaf's age.
+	addFloorplanBuiltins(values, ages, telemetry, now)
+
 	payload := map[string]any{"values": values, "ages": ages}
 	// Whether each engine is running, switched off or lost (engine_state.go),
 	// so the Engine Cluster tile can say OFF instead of STALE.

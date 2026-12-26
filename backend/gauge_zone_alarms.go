@@ -295,6 +295,14 @@ func zoneDerivedAlarmRules() []alarmRule {
 					}
 				}
 			}
+			// A floorplan's equipment reading raises the alarm a gauge tile would,
+			// under the same id, so the two raise one. A tank's level raises
+			// only the tank's own alarms.
+			for i, r := range widget.Floorplan.equipmentReadings() {
+				if slot := ix.floorplanSlot(r); slot.SourceGroup != string(sourceTank) {
+					collectSlot(widget.ID, i, r.EquipmentID, "", "", slot)
+				}
+			}
 			// A cluster slot's zones alarm like any other gauge's. A fuel bar
 			// raises nothing here: its colours and its alarms are the tank's own
 			// levels (tank_alarms.go, ADR 0214). The index space is flat and stable, so ids survive a restart: ring,

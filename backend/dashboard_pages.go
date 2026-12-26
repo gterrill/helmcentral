@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -369,6 +371,8 @@ type dashboardLayoutItem struct {
 	Cluster *dashboardClusterConfig `json:"cluster,omitempty"`
 	// Present only on `poi-map:` widgets; rejected on any other id.
 	PoiMap *dashboardPoiMapConfig `json:"poiMap,omitempty"`
+	// Present only on `floorplan:` widgets; rejected on any other id.
+	Floorplan *dashboardFloorplanConfig `json:"floorplan,omitempty"`
 }
 
 // dashboardGaugeConfig binds one widget to one SignalK path. Like the embed
@@ -558,6 +562,9 @@ var (
 	// dashboardEquipmentConverted is guarded by dashboardPagesMu and written
 	// back with every save, so the marker is never lost to an unrelated edit.
 	dashboardEquipmentConverted bool
+	// dashboardPagesLoadErr is why the pages file could not be read at load,
+	// guarded by dashboardPagesMu. No pages then means unknown, not none.
+	dashboardPagesLoadErr error
 )
 
 func dashboardPagesFilePath() string {
@@ -633,6 +640,9 @@ func validateEmbedWidget(w dashboardLayoutItem, ownOrigin string) string {
 	if w.PoiMap != nil {
 		return "poi map config not allowed on embed widget: " + w.ID
 	}
+	if w.Floorplan != nil {
+		return "floorplan config not allowed on embed widget: " + w.ID
+	}
 	if w.Embed == nil {
 		return "embed widget requires embed config: " + w.ID
 	}
@@ -680,6 +690,10 @@ func validateDashboardWidgets(widgets []dashboardLayoutItem, ownOrigin string) s
 			if msg := validatePoiMapWidget(w); msg != "" {
 				return msg
 			}
+		} else if strings.HasPrefix(w.ID, floorplanWidgetIDPrefix) {
+			if msg := validateFloorplanWidget(w); msg != "" {
+				return msg
+			}
 		} else {
 			if !validDashboardWidgetIDs[w.ID] {
 				return "unknown widget id: " + w.ID
@@ -703,6 +717,9 @@ func validateDashboardWidgets(widgets []dashboardLayoutItem, ownOrigin string) s
 			}
 			if w.PoiMap != nil {
 				return "poi map config not allowed on widget id: " + w.ID
+			}
+			if w.Floorplan != nil {
+				return "floorplan config not allowed on widget id: " + w.ID
 			}
 		}
 		// Embed tokens are unique per instance, so the duplicate check below
@@ -879,13 +896,22 @@ func loadDashboardPages() {
 	dashboardRibbonState = nil
 	dashboardEquipmentConverted = false
 	displaysState = make(map[string]*displayData)
+	dashboardPagesLoadErr = nil
+	unreadable := func(path string, err error) {
+		log.Printf("dashboard pages: could not read %s: %v", path, err)
+		dashboardPagesLoadErr = err
+	}
 
 	// Try loading new format first
 	data, err := os.ReadFile(dashboardPagesFilePath())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		unreadable(dashboardPagesFilePath(), err)
+	}
 	if err == nil {
 		// New file exists, try to parse it
 		var loaded dashboardPagesFile
-		if err := json.Unmarshal(data, &loaded); err == nil {
+		parseErr := json.Unmarshal(data, &loaded)
+		if parseErr == nil {
 			dashboardRibbonState = loaded.Ribbon
 			dashboardEquipmentConverted = loaded.EquipmentConverted
 			for _, d := range loaded.Displays {
@@ -943,12 +969,16 @@ func loadDashboardPages() {
 			return
 		}
 		// If new file exists but is corrupt, still return empty (don't fall back to legacy)
+		unreadable(dashboardPagesFilePath(), parseErr)
 		return
 	}
 
 	// New file doesn't exist, try legacy migration
 	legacyPath := cacheFilePath("DASHBOARD_LAYOUT_FILE", "data/dashboard-layout.json")
 	legacyData, err := os.ReadFile(legacyPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		unreadable(legacyPath, err)
+	}
 	if err != nil {
 		// Neither file exists: this is a genuinely fresh install. Synthesize
 		// one default page so a fresh dashboard has content on first load,
@@ -977,6 +1007,7 @@ func loadDashboardPages() {
 	var legacy legacyDashboardLayoutData
 	if err := json.Unmarshal(legacyData, &legacy); err != nil {
 		// Legacy file is corrupt, leave state empty
+		unreadable(legacyPath, err)
 		return
 	}
 
@@ -1133,6 +1164,11 @@ func createDashboardPageHandler(c echo.Context) error {
 		dashboardPagesMu.Unlock()
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": msg})
 	}
+	// Inside the lock, so a plan can't be deleted between this and the save.
+	if status, msg := checkFloorplanTilesLocked(page.Widgets, nil); status != 0 {
+		dashboardPagesMu.Unlock()
+		return c.JSON(status, map[string]string{"error": msg})
+	}
 	for _, existing := range dashboardPagesState {
 		if existing.Position >= page.Position {
 			page.Position = existing.Position + 1
@@ -1212,6 +1248,10 @@ func patchDashboardPageHandler(c echo.Context) error {
 	finalWidgets := current.Widgets
 	if body.Widgets != nil {
 		finalWidgets = *body.Widgets
+		// Inside the lock, so a plan can't be deleted between this and the save.
+		if status, msg := checkFloorplanTilesLocked(finalWidgets, current.Widgets); status != 0 {
+			return c.JSON(status, map[string]string{"error": msg})
+		}
 	}
 	// An explicit hero patch is validated against the widget set it will land
 	// on, fail closed exactly like an unknown skin.
@@ -1388,6 +1428,9 @@ func validateGaugeWidget(w dashboardLayoutItem) string {
 	if w.PoiMap != nil {
 		return "poi map config not allowed on gauge widget: " + w.ID
 	}
+	if w.Floorplan != nil {
+		return "floorplan config not allowed on gauge widget: " + w.ID
+	}
 	if w.Gauge == nil {
 		return "gauge widget requires gauge config: " + w.ID
 	}
@@ -1513,7 +1556,7 @@ func validateClusterWidget(w dashboardLayoutItem) string {
 	if !embedWidgetTokenPattern.MatchString(token) {
 		return "invalid cluster widget id: " + w.ID
 	}
-	if w.Embed != nil || w.Gauge != nil || w.GaugeGroup != nil || w.Lamps != nil || w.PoiMap != nil {
+	if w.Embed != nil || w.Gauge != nil || w.GaugeGroup != nil || w.Lamps != nil || w.PoiMap != nil || w.Floorplan != nil {
 		return "only cluster config is allowed on a cluster widget: " + w.ID
 	}
 	if w.Cluster == nil {
@@ -1651,7 +1694,7 @@ func validateLampStripWidget(w dashboardLayoutItem) string {
 	if !embedWidgetTokenPattern.MatchString(token) {
 		return "invalid lamp strip widget id: " + w.ID
 	}
-	if w.Embed != nil || w.Gauge != nil || w.GaugeGroup != nil || w.Cluster != nil || w.PoiMap != nil {
+	if w.Embed != nil || w.Gauge != nil || w.GaugeGroup != nil || w.Cluster != nil || w.PoiMap != nil || w.Floorplan != nil {
 		return "only lamp config is allowed on a lamp strip widget: " + w.ID
 	}
 	if w.Lamps == nil {
@@ -1751,6 +1794,9 @@ func validateGaugeGroupWidget(w dashboardLayoutItem) string {
 	if w.PoiMap != nil {
 		return "poi map config not allowed on gauge group widget: " + w.ID
 	}
+	if w.Floorplan != nil {
+		return "floorplan config not allowed on gauge group widget: " + w.ID
+	}
 	if w.GaugeGroup == nil {
 		return "gauge group widget requires gaugeGroup config: " + w.ID
 	}
@@ -1807,7 +1853,7 @@ func validatePoiMapWidget(w dashboardLayoutItem) string {
 	if !embedWidgetTokenPattern.MatchString(token) {
 		return "invalid poi map widget id: " + w.ID
 	}
-	if w.Embed != nil || w.Gauge != nil || w.GaugeGroup != nil || w.Lamps != nil || w.Cluster != nil {
+	if w.Embed != nil || w.Gauge != nil || w.GaugeGroup != nil || w.Lamps != nil || w.Cluster != nil || w.Floorplan != nil {
 		return "only poi map config is allowed on a poi map widget: " + w.ID
 	}
 	if w.PoiMap == nil {
@@ -1869,6 +1915,11 @@ func gaugeBoundPaths() []string {
 	}
 
 	for _, page := range dashboardPagesState {
+		for _, r := range floorplanEquipmentReadings(page.Widgets) {
+			if path, ok := ix.floorplanReadingPath(r); ok {
+				add(path)
+			}
+		}
 		for _, widget := range page.Widgets {
 			if widget.Gauge != nil {
 				add(widget.Gauge.Path)

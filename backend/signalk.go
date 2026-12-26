@@ -306,11 +306,7 @@ func vesselStateFromTelemetry(t telemetryReader, state vesselStateData, vessel v
 	// normalizes straight to 0-360 with no signed/side step.
 	windDirectionTrueRecent := isRecentTimestamp(declaredTimestamp(t, "environment.wind.directionTrue"), defaultWindMaxAge)
 	if v, ok := t.Number("environment.wind.directionTrue"); ok && windDirectionTrueRecent {
-		windDirectionTrue := v.Value
-		if windDirectionTrue >= -2*math.Pi && windDirectionTrue <= 2*math.Pi {
-			windDirectionTrue = windDirectionTrue * 180 / math.Pi
-		}
-		state.WindDirectionTrueDeg = normalizeDegrees(windDirectionTrue)
+		state.WindDirectionTrueDeg = normalizeDegrees(windDirectionDegrees(v.Value))
 	} else {
 		state.WindDirectionTrueDeg = -1
 	}
@@ -448,6 +444,14 @@ func parseSignalKCurrent(t telemetryReader) (float64, float64, *float64) {
 	return drift, setDeg, driftImpactKts
 }
 
+// dcLoadPowerPaths are the places the DC load is read from, first found wins.
+var dcLoadPowerPaths = []string{"electrical.venus.dcPower", "electrical.dc.12v.power", "electrical.loads.12v.power"}
+
+// solarPowerPaths are where one controller's power is read, first found wins.
+func solarPowerPaths(prefix string) []string {
+	return []string{prefix + ".panelPower", prefix + ".power"}
+}
+
 func fetchSignalKElectricalState(vessel vesselView) (electricalStateData, error) {
 	state := electricalStateData{Datetime: time.Now().UTC(), LastUpdateAge: -1, BatterySocPercent: -1, BatteryCapacityAh: -1, SolarOutputW: -1, ACOutputW: -1, DC12VPowerW: -1, DC12VCurrentA: -1, VoltageReadoutV: -1, ACLoadsW: -1, GeneratorRealPowerW: -1, Charger0: chargerInstanceData{CurrentA: -1, ACIn1CurrentA: -1}}
 
@@ -549,7 +553,7 @@ func electricalStateFromTelemetry(t telemetryReader, state electricalStateData, 
 		}
 	}
 
-	if dc12Power, ok := firstNumber(t, "electrical.venus.dcPower", "electrical.dc.12v.power", "electrical.loads.12v.power"); ok && dc12Power >= 0 {
+	if dc12Power, ok := firstNumber(t, dcLoadPowerPaths...); ok && dc12Power >= 0 {
 		state.DC12VPowerW = roundTo1(dc12Power)
 	}
 
@@ -710,7 +714,7 @@ func readSolarController(t telemetryReader, prefix string, id string, label stri
 		Contribution:  -1,
 	}
 
-	if powerW, ok := firstNumber(t, prefix+".panelPower", prefix+".power"); ok && powerW >= 0 {
+	if powerW, ok := firstNumber(t, solarPowerPaths(prefix)...); ok && powerW >= 0 {
 		controller.CurrentW = roundTo1(powerW)
 	}
 
@@ -1717,6 +1721,15 @@ func signalKAddressFromSettings(settings map[string]any) (string, int) {
 	}
 
 	return address, port
+}
+
+// windDirectionDegrees reads a wind direction as radians when it is within a
+// turn either way, else as degrees already.
+func windDirectionDegrees(value float64) float64 {
+	if value >= -2*math.Pi && value <= 2*math.Pi {
+		return value * 180 / math.Pi
+	}
+	return value
 }
 
 func normalizeDegrees(value float64) float64 {

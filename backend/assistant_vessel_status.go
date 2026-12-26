@@ -617,8 +617,7 @@ func vesselStatusPowerFor(t telemetryReader, vessel vesselView, system string) (
 	if p.SolarW, err = solarWatts(t, system); err != nil {
 		return p, err
 	}
-	if p.DCLoadW, err = firstFreshReading(t, "W", system, "DC load",
-		"electrical.venus.dcPower", "electrical.dc.12v.power", "electrical.loads.12v.power"); err != nil {
+	if p.DCLoadW, err = firstFreshReading(t, "W", system, "DC load", dcLoadPowerPaths...); err != nil {
 		return p, err
 	}
 	return p, nil

@@ -821,7 +821,7 @@ func uploadEquipmentPhotoHandler(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to prepare document storage"})
 	}
 
-	up, err := receiveUploadedFile(c, dir, nil)
+	up, err := receiveUploadedFile(c, dir, documentMaxUploadBytes, nil)
 	if err != nil || c.Response().Committed { // the intake already answered
 		return err
 	}
