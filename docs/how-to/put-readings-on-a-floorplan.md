@@ -56,6 +56,13 @@ below it.
 To take a reading off the picture, tap **Move to column**. It then sits in the
 list beside or below the picture.
 
+## Add the security alarm switch
+
+Turn on **Show the security alarm switch** to have **Off**, **Aboard** and
+**Away** on the tile as well. It's the same switch as the Security Alarm tile, so
+it needs the alarm [set up](set-up-the-security-alarm.md) first and asks for your
+PIN when you turn the alarm off.
+
 Tap **Save** when you're done. See [Floorplan
 fields](../reference/tiles.md#floorplan-fields) for what each reading shows.
 

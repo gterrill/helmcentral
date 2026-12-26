@@ -114,8 +114,8 @@ function ReadingList({ entries, label, flow = 'column' }: { entries: Entry[]; la
         <li
           key={key}
           className={cn(
-            'flex min-w-0 flex-wrap content-start items-baseline gap-x-2 gap-y-1',
-            shown.big ? 'flex-col items-start' : row ? 'min-w-32' : 'justify-between',
+            'flex min-w-0 gap-x-2 gap-y-1',
+            shown.big ? 'flex-col items-start' : cn('flex-wrap content-start items-baseline', row ? 'min-w-32' : 'justify-between'),
           )}
         >
           <span className="min-w-0 truncate text-xs text-muted-foreground">{shown.name}</span>
@@ -124,7 +124,7 @@ function ReadingList({ entries, label, flow = 'column' }: { entries: Entry[]; la
             <Value shown={shown} className={shown.big ? (row ? 'text-5xl' : 'text-6xl') : 'text-[22px]'} />
             <Warning shown={shown} />
           </span>
-          <Notes shown={shown} className="basis-full" />
+          <Notes shown={shown} className={shown.big ? undefined : 'basis-full'} />
           {shown.bar && <LevelBar bar={shown.bar} severity={shown.severity} />}
         </li>
       ))}

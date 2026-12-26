@@ -114,7 +114,7 @@ function SecurityAlarmSwitch({ heard, readOnly }: { heard: SecurityStatus; readO
         onValueChange={(value) => { void choose(value[0] as SecurityMode | undefined) }}
       >
         {MODES.map(({ mode, label }) => (
-          <ToggleGroupItem key={mode} value={mode} className="min-h-11 min-w-0 flex-1">{label}</ToggleGroupItem>
+          <ToggleGroupItem key={mode} value={mode} className="min-h-11 min-w-0 flex-1 aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-primary">{label}</ToggleGroupItem>
         ))}
       </ToggleGroup>
       <p role="status" className="text-sm text-foreground/90">{modeSentence(status)}</p>

@@ -116,6 +116,10 @@ floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
   shows the picture with dots and lists every reading under it, pinned ones
   first. A tile that is short, or has too many labels above or below the
   picture, drops to a simpler layout.
+- **Security alarm switch:** If you turn on **Show the security alarm switch**,
+  the tile gets the Security Alarm tile's own **Off**, **Aboard** and **Away**,
+  and asks for the PIN in the same way. It sits at the top of the column, to the
+  left of a row of readings, or above the picture on a narrower tile.
 - **Crowded labels:** Labels above or below the picture move apart sideways so
   they don't cover each other. The pin stays where you put it.
 - **Old readings:** A reading more than two minutes old shows `—` and "No
