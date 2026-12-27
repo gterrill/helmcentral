@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TanksTile } from '@/components/tanks-tile'
@@ -83,6 +83,14 @@ describe('Tanks tile with pumps', () => {
     fireEvent.click(screen.getByRole('button', { name: /pump controls/i }))
     expect(await screen.findByRole('button', { name: 'Start' })).toBeEnabled()
     expect(screen.getByText('Macerator port')).toBeInTheDocument()
+  })
+
+  it('gives the panel itself the focus, so Enter held on the row never starts the pump', async () => {
+    show({ pumps: [pump()] })
+    const button = screen.getByRole('button', { name: /Opens the pump controls/ })
+    button.focus()
+    fireEvent.click(button, { detail: 0 })
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
   })
 
   it('leaves a tank with no pump as a plain row', () => {

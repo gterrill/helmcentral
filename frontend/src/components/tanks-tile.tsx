@@ -2,8 +2,8 @@ import { faucet } from '@lucide/lab'
 import { Droplet, Droplets, Fuel, Icon } from 'lucide-react'
 import { memo, useState } from 'react'
 
-import { TankPumpsPanel } from '@/components/pump-control'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { TankPumpsPopover } from '@/components/pump-control'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Tile } from '@/components/ui/tile'
 import { usePumpsState, type Pump } from '@/hooks/use-pumps-state'
 import { useTanksState, type TankLevel } from '@/hooks/use-tanks-state'
@@ -227,9 +227,7 @@ export const TanksTile = memo(function TanksTile({
                             {row}
                             <span className="sr-only">. Opens the pump controls.</span>
                           </PopoverTrigger>
-                          <PopoverContent align="center" className="max-h-(--available-height) w-[min(92vw,24rem)] overflow-y-auto p-3">
-                            <TankPumpsPanel tankName={tank.label} level={percent} pumps={tankPumps} live={pumpsLive} readOnly={readOnly} timeZone={timeZone} />
-                          </PopoverContent>
+                          <TankPumpsPopover tankName={tank.label} level={percent} pumps={tankPumps} live={pumpsLive} readOnly={readOnly} timeZone={timeZone} />
                         </Popover>
                       ) : (
                         <div className="flex items-center gap-3">{row}</div>

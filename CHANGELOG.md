@@ -53,6 +53,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Fixed
 
+- **Holding Enter on a tank no longer starts its pump.** On a keyboard, holding
+  Enter on a tank in the Tanks tile opened the pump's controls and then pressed
+  **Start**. Now it only opens the controls.
+
 - **A token pasted with a new ntfy server is kept.** Setting a new ntfy
   **Server** and pasting its **Access token** in the same save used to lose
   the token, so **Send Test** failed with "ntfy returned status 403" until you

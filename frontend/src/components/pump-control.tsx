@@ -1,6 +1,7 @@
 import { memo, useEffect, useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { PopoverContent } from '@/components/ui/popover'
 import { usePump, type Pump } from '@/hooks/use-pumps-state'
 import { usePumpControls, usePumpRuns, type PumpRunRecord } from '@/hooks/use-pump-controls'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
@@ -192,6 +193,24 @@ export function TankPumpsPanel({ tankName, level: tankLevel, pumps, live, readOn
         ))}
       </div>
     </div>
+  )
+}
+
+/** The panel as a tile's popover. Goes inside the Popover whose trigger is the tank. */
+export function TankPumpsPopover({ finalFocus, ...panel }: TankPumpsPanelProps & Pick<React.ComponentProps<typeof PopoverContent>, 'finalFocus'>) {
+  const popup = useRef<HTMLDivElement>(null)
+  return (
+    <PopoverContent
+      ref={popup}
+      align="center"
+      aria-label={panel.tankName}
+      // The panel itself, not Start: Enter held on the tank must not start a pump.
+      initialFocus={popup}
+      finalFocus={finalFocus}
+      className="max-h-(--available-height) w-[min(92vw,24rem)] overflow-y-auto p-3 outline-hidden"
+    >
+      <TankPumpsPanel {...panel} />
+    </PopoverContent>
   )
 }
 

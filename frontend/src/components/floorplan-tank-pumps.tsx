@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react'
 
-import { TankPumpsPanel } from '@/components/pump-control'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { TankPumpsPopover } from '@/components/pump-control'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { usePumpsState, type Pump } from '@/hooks/use-pumps-state'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { cn } from '@/lib/utils'
@@ -38,13 +38,15 @@ interface TankPumpsButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElem
   open: boolean
   /** `press` is where on the screen a pointer pressed the button, if one did. */
   onOpenChange: (open: boolean, press: { x: number; y: number; button: Element } | null) => boolean
+  /** Whether another panel has taken this one's place, and so keeps the focus. */
+  replaced: () => boolean
   live: boolean
   readOnly: boolean
   timeZone: string | undefined
 }
 
 /** A tank's reading as the button that opens its pump panel, the Tanks tile's own. */
-export function TankPumpsButton({ tank, open, onOpenChange, live, readOnly, timeZone, className, ...button }: TankPumpsButtonProps) {
+export function TankPumpsButton({ tank, open, onOpenChange, replaced, live, readOnly, timeZone, className, ...button }: TankPumpsButtonProps) {
   return (
     <Popover
       open={open}
@@ -61,15 +63,19 @@ export function TankPumpsButton({ tank, open, onOpenChange, live, readOnly, time
         type="button"
         className={cn(
           'relative cursor-pointer rounded-md',
-          // A 44px touch target without a taller row: the hit area reaches 10px past it.
-          "after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']",
           'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
           className,
         )}
       />
-      <PopoverContent align="center" aria-label={tank.name} className="max-h-(--available-height) w-[min(92vw,24rem)] overflow-y-auto p-3">
-        <TankPumpsPanel tankName={tank.name} level={tank.level} pumps={tank.pumps} live={live} readOnly={readOnly} timeZone={timeZone} />
-      </PopoverContent>
+      <TankPumpsPopover
+        tankName={tank.name}
+        level={tank.level}
+        pumps={tank.pumps}
+        live={live}
+        readOnly={readOnly}
+        timeZone={timeZone}
+        finalFocus={() => !replaced()}
+      />
     </Popover>
   )
 }

@@ -159,7 +159,7 @@ function ReadingList({ entries, label, flow = 'column', control, pumpButton }: {
             {shown.bar && <LevelBar bar={shown.bar} severity={shown.severity} />}
           </>
         )
-        const pumps = pumpButton?.(entry, { className: cn(shape, 'w-full text-left'), children: content })
+        const pumps = pumpButton?.(entry, { className: cn(shape, 'min-h-11 w-full content-center text-left'), children: content })
         if (pumps) return <li key={key} className="flex min-w-0">{pumps}</li>
         if (!control) return <li key={key} className={shape}>{content}</li>
         return (
@@ -434,7 +434,8 @@ function Stage({ area, pinned, pumpButton, ...picture }: PictureProps & {
           return (
             <li key={key}>
               <Dot left={x * pw} top={top + y * ph} className="pointer-events-none" />
-              {pumpButton?.(entry, label) ?? <div {...label} />}
+              {/* A 44px touch target without a taller label: it reaches 10px past what is drawn. */}
+              {pumpButton?.(entry, { ...label, className: cn(label.className, "after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']") }) ?? <div {...label} />}
             </li>
           )
         })}
@@ -587,8 +588,14 @@ export const FloorplanTile = memo(function FloorplanTile({
   // plan, the layout or the picture has changed.
   useEffect(() => {
     closePanel()
-    setOpenTank(null)
   }, [config.plan_id, layout, picture !== null, editing, pageActive, closePanel]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A tank's panel stays while its button is there somewhere: the picture may
+  // come and go under a pump that somebody is waiting to stop.
+  useEffect(() => { setOpenTank(null) }, [config.plan_id])
+  // The panel open now, for one that is closing to see whether it was replaced.
+  const openNow = useRef<{ light: number | null; tank: number | null }>({ light: null, tank: null })
+  useLayoutEffect(() => { openNow.current = { light: openLight, tank: openTank?.key ?? null } })
 
   const lampElement = (light: number, lamp: number) => pictureBox.current?.querySelector(`[data-lamp-at="${light}-${lamp}"]`) ?? null
   const tap = lights.length > 0 && !editing
@@ -624,6 +631,7 @@ export const FloorplanTile = memo(function FloorplanTile({
         readOnly={readOnly ?? false}
         timeZone={timeZone}
         open={openTank?.key === key}
+        replaced={() => openNow.current.light !== null || (openNow.current.tank !== null && openNow.current.tank !== key)}
         onOpenChange={(open, press) => {
           // The touch area reaches past what is drawn. A press out there that
           // lands on a lamp was meant for the lamp, never for a pump.
@@ -756,7 +764,7 @@ export const FloorplanTile = memo(function FloorplanTile({
           >
             <FloorplanLightPanel
               anchor={shownPanel.anchor}
-              opener={shownPanel.opener}
+              opener={openTank ? null : shownPanel.opener}
               wall={wall}
               onClose={closePanel}
               planId={config.plan_id}

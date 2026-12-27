@@ -502,8 +502,11 @@ describe('a tank reading with a pump', () => {
     expect(pumpButtons()).toHaveLength(1)
     const button = pumpButtons()[0]
     expect(button).toHaveAccessibleName('Black tank, 45.0%. Opens the pump controls.')
-    expect(button).toHaveClass('after:-inset-y-2.5', 'focus-visible:ring-2')
-    expect(button.className).not.toMatch(/min-h-/)
+    expect(button).toHaveClass('focus-visible:ring-2')
+    // 44 px either way: a row really is, and a label only reaches that far.
+    const label = button.dataset.testid === 'pin-label'
+    expect(button.classList.contains('min-h-11')).toBe(!label)
+    expect(button.classList.contains('after:-inset-y-2.5')).toBe(label)
     await openPumps()
     expect(screen.getByText('Black water PORT')).toBeInTheDocument()
     expect(screen.getByText('45%')).toBeInTheDocument()
@@ -589,11 +592,12 @@ describe('a tank reading with a pump', () => {
     expect(pumpPanel()).toBeNull()
   })
 
-  it('closes its panel when the picture fails and the layout changes', async () => {
+  it('keeps its panel when the picture fails and the reading moves to the list', async () => {
     render(<FloorplanTile {...pumped()} />)
     await openPumps()
     fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
-    await waitFor(() => expect(pumpPanel()).toBeNull())
+    expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', 'list')
+    await waitFor(() => expect(pumpPanel()).not.toBeNull())
   })
 })
 
@@ -658,6 +662,36 @@ describe('a tank label beside a lamp', () => {
     fireEvent.click(lightButton)
     expect(await screen.findByRole('dialog', { name: 'Galley' })).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Macerator port')).toBeNull())
+  })
+})
+
+describe('a pump panel that is open', () => {
+  it('has the focus itself, so Enter held on the reading never starts the pump', async () => {
+    render(<FloorplanTile {...pumped()} />)
+    pumpButtons()[0].focus()
+    fireEvent.click(pumpButtons()[0], { detail: 0 })
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+  })
+
+  it('stays open while a picture that failed is asked for again', async () => {
+    vi.useFakeTimers()
+    size.bodyWidth = 500
+    render(<FloorplanTile {...pumped()} />)
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    fireEvent.click(pumpButtons()[0])
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(pumpPanel()).not.toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(pumpPanel()).not.toBeNull()
+    vi.useRealTimers()
+  })
+
+  it('gives a row in the list a real height, not a touch area a scroller would clip', () => {
+    render(<FloorplanTile {...pumped()} />)
+    expect(pumpButtons()[0]).toHaveClass('min-h-11')
+    expect(pumpButtons()[0].className).not.toContain('after:')
   })
 })
 
