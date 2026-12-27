@@ -9,7 +9,8 @@ import { useEngineStatuses, useGaugeSubset, type EngineStatus } from '@/hooks/us
 import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanPin, FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
-import { containedRect, fitPicture, floorplanLayout, floorplanPictureUrl, LABEL_CLEAR, labelOffset, spreadLabels, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
+import { containedRect, fitPicture, floorplanFileUrl, floorplanLayout, floorplanPictureUrl, LABEL_CLEAR, labelOffset, spreadLabels, type FloorplanLayout, type FloorplanLight, type FloorplanSummary } from '@/lib/floorplan'
+import { lightPaths, lightState, lightsSummary, showLight, type LightState } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading, type ShownReading } from '@/lib/floorplan-readings'
 import { severityTextClass } from '@/lib/severity'
 import { cn } from '@/lib/utils'
@@ -151,23 +152,114 @@ export const Dot = ({ left, top, className }: { left: string | number; top: stri
   <span
     data-testid="pin-dot"
     aria-hidden="true"
-    className={cn('absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-gauge-primary', className)}
+    className={cn('absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-background bg-foreground', className)}
     style={{ left, top }}
   />
 )
+
+/** The picture that failed to load. A wall display never reloads, so it is asked for again. */
+function useFailedPicture() {
+  const [failed, setFailed] = useState<string | null>(null)
+  useEffect(() => {
+    if (failed === null) return
+    const timer = setTimeout(() => setFailed(null), PICTURE_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [failed])
+  return [failed, setFailed] as const
+}
+
+/** A dot at each lamp: amber for a lit light, a hollow ring for a silent one. */
+function Lamps({ light, lit }: { light: FloorplanLight; lit: boolean }) {
+  return light.lamps.map(([x, y], i) => (
+    <span
+      key={i}
+      data-testid="lamp"
+      data-lamp={lit ? 'lit' : 'silent'}
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-black/70',
+        lit ? 'bg-amber-500' : 'border border-white',
+      )}
+      style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+    />
+  ))
+}
+
+/** A lit light's picture, with its lamp dots until it arrives: a lit circuit never looks dark. */
+function LitPicture({ light, src, level, onError }: { light: FloorplanLight; src: string; level: number; onError: () => void }) {
+  const [loaded, setLoaded] = useState(false)
+  return (
+    <>
+      <img
+        data-testid="light-picture"
+        src={src}
+        alt=""
+        aria-hidden="true"
+        onLoad={() => setLoaded(true)}
+        onError={onError}
+        className="pointer-events-none absolute inset-0 size-full object-contain mix-blend-plus-lighter"
+        style={{ opacity: level }}
+      />
+      {!loaded && <Lamps light={light} lit />}
+    </>
+  )
+}
+
+/**
+ * One light on the picture. At night a lit one adds its own picture's light; by
+ * day, or while that picture isn't loaded, its lamps are dots. A light that
+ * can't be read has hollow rings, because dark alone reads as off. Nothing here
+ * takes a tap.
+ */
+function Light({ plan, light, state, night }: { plan: FloorplanSummary; light: FloorplanLight; state: LightState; night: boolean }) {
+  const [failed, setFailed] = useFailedPicture()
+  if (state.kind === 'off') return null
+  const lit = state.kind === 'on'
+  const src = floorplanFileUrl(plan, light.image)
+  // Mounted only while it shows: a wall display hasn't the memory to spare.
+  if (lit && night && failed !== src) {
+    return <LitPicture light={light} src={src} level={state.level} onError={() => setFailed(src)} />
+  }
+  return <Lamps light={light} lit={lit} />
+}
+
+interface LightNow {
+  light: FloorplanLight
+  state: LightState
+}
+
+interface PictureProps {
+  plan: FloorplanSummary
+  night: boolean
+  /** The plan's lights, in its order. */
+  lights: LightNow[]
+  onError: () => void
+}
+
+/**
+ * The picture and its lights, in a box the size of the picture. `isolate` keeps
+ * the blending inside it, off the tile behind.
+ */
+function PictureBox({ plan, night, lights, style, onError }: PictureProps & { style: React.CSSProperties }) {
+  return (
+    <div className="absolute isolate" style={style}>
+      <img src={floorplanPictureUrl(plan, night)} alt={plan.name} onError={onError} className="absolute inset-0 size-full object-contain" />
+      {lights.map(({ light, state }, i) => (
+        <Light key={`${plan.id}/${i}`} plan={plan} light={light} state={state} night={night} />
+      ))}
+    </div>
+  )
+}
 
 /**
  * The picture with its pins, fitted into the area it is given. Room is kept
  * above and below only as far as labels that stand off the picture need it.
  */
-function Stage({ area, size, src, alt, pinned, onError }: {
+function Stage({ area, pinned, ...picture }: PictureProps & {
   area: { w: number; h: number }
-  size: [number, number]
-  src: string
-  alt: string
   pinned: Pinned[]
-  onError: () => void
 }) {
+  const { size } = picture.plan
   const outer = (e: Pinned) => ({ off: isAbove(e) ? -e.pin.label_y : e.pin.label_y - 1, height: labelHeight(e.shown) })
   const { height: ph, above: top, below: bottom } = fitPicture(
     area, size[0] / size[1], pinned.filter(isAbove).map(outer), pinned.filter(isBelow).map(outer),
@@ -193,7 +285,7 @@ function Stage({ area, size, src, alt, pinned, onError }: {
 
   return (
     <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: pw, height: top + ph + bottom }}>
-      <img src={src} alt={alt} onError={onError} className="absolute left-0 block max-w-none" style={{ top, width: pw, height: ph }} />
+      <PictureBox {...picture} style={{ left: 0, top, width: pw, height: ph }} />
       <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible fill-none stroke-foreground/60">
         {pinned.map((e) => {
           const { x, y } = e.pin
@@ -260,19 +352,16 @@ function Stage({ area, size, src, alt, pinned, onError }: {
  * out of sight. On a phone the tile grows
  * with its content, a share of that is no limit, and the picture is full width.
  */
-function ListPicture({ size, src, alt, pinned, short, onError }: {
-  size: [number, number]
-  src: string
-  alt: string
+function ListPicture({ pinned, short, ...picture }: PictureProps & {
   pinned: Pinned[]
   short: boolean
-  onError: () => void
 }) {
+  const { size } = picture.plan
   const [ref, box] = useLayoutSize()
   const drawn = containedRect(box.w, box.h, size)
   return (
     <div ref={ref} className={cn('relative w-full shrink-0', short ? 'max-h-1/4' : 'max-h-1/2')} style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
-      <img src={src} alt={alt} onError={onError} className="absolute inset-0 size-full object-contain" />
+      <PictureBox {...picture} style={drawn} />
       {pinned.map(({ key, pin }) => (
         <Dot key={key} left={drawn.left + pin.x * drawn.width} top={drawn.top + pin.y * drawn.height} />
       ))}
@@ -307,14 +396,7 @@ export const FloorplanTile = memo(function FloorplanTile({
 }: FloorplanTileProps) {
   const [bodyRef, body] = useLayoutSize()
   const [areaRef, area] = useLayoutSize()
-  const [failed, setFailed] = useState<string | null>(null)
-
-  // A wall display never reloads, so a picture that failed is asked for again.
-  useEffect(() => {
-    if (failed === null) return
-    const timer = setTimeout(() => setFailed(null), PICTURE_RETRY_MS)
-    return () => clearTimeout(timer)
-  }, [failed])
+  const [failed, setFailed] = useFailedPicture()
 
   const plan = plans?.find((p) => p.id === config.plan_id)
   const src = plan ? floorplanPictureUrl(plan, night) : null
@@ -330,6 +412,11 @@ export const FloorplanTile = memo(function FloorplanTile({
   const column = entries.filter((e) => !e.pin)
   const busiest = Math.max(pinned.filter(isAbove).length, pinned.filter(isBelow).length)
   const layout: FloorplanLayout = picture ? floorplanLayout(body.w, body.h, busiest) : 'list'
+
+  // Known from the plan, so they are listed whether or not its picture loads.
+  const lights: LightNow[] = plan?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? []
+  const lightEntries: Entry[] = lights.map(({ light, state }, key) => ({ key, pin: null, shown: showLight(light, state) }))
+  const summary = lightsSummary(lights.map((l) => l.state))
 
   let problem: string | null = null
   if (config.plan_id !== '' && !plan) {
@@ -354,10 +441,18 @@ export const FloorplanTile = memo(function FloorplanTile({
       fill
       icon={<MapIcon className="h-3.5 w-3.5 text-gauge-secondary" />}
       titleExtra={
-        editing ? (
-          <button type="button" className={tilePillButtonClass} onClick={onConfigure} aria-label={`Configure ${title}`}>
-            <Settings2 className="size-3.5" />
-          </button>
+        summary || editing ? (
+          <>
+            {/* Capped and truncated, so a narrow tile keeps its title and button. */}
+            {summary && (
+              <span data-testid="lights-summary" className="max-w-40 truncate rounded-sm bg-card px-1.5 text-xs text-muted-foreground">{summary}</span>
+            )}
+            {editing && (
+              <button type="button" className={tilePillButtonClass} onClick={onConfigure} aria-label={`Configure ${title}`}>
+                <Settings2 className="size-3.5" />
+              </button>
+            )}
+          </>
         ) : undefined
       }
     >
@@ -389,7 +484,7 @@ export const FloorplanTile = memo(function FloorplanTile({
         )}
         {picture && layout !== 'list' && (
           <div ref={areaRef} className="relative min-h-0 min-w-0 flex-1">
-            <Stage area={area} size={picture.size} src={src!} alt={picture.name} pinned={pinned} onError={() => setFailed(src)} />
+            <Stage area={area} plan={picture} night={night} lights={lights} pinned={pinned} onError={() => setFailed(src)} />
           </div>
         )}
         {layout === 'below' && (
@@ -403,10 +498,17 @@ export const FloorplanTile = memo(function FloorplanTile({
         {layout === 'list' && (
           <>
             {picture && (
-              <ListPicture size={picture.size} src={src!} alt={picture.name} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
+              <ListPicture plan={picture} night={night} lights={lights} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
             )}
             {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" />}
           </>
+        )}
+        {/* Beside a wide picture the lamps say this to the eye; the list says it to a screen reader. */}
+        {lightEntries.length > 0 && (
+          <div className={layout === 'list' ? 'flex shrink-0 flex-col gap-2' : 'sr-only'}>
+            <h3 className="text-xs text-muted-foreground">Lights</h3>
+            <ReadingList entries={lightEntries} label="Lights" flow="columns" />
+          </div>
         )}
       </div>
     </Tile>
@@ -418,7 +520,8 @@ export const LiveFloorplanTile = memo(function LiveFloorplanTile({
 }: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'onOpenSecuritySettings'>) {
   const { plans, error } = useFloorplans()
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
-  const paths = useMemo(() => bound.flatMap((b) => b.paths), [bound])
+  const plan = plans?.find((p) => p.id === config.plan_id)
+  const paths = useMemo(() => [...bound.flatMap((b) => b.paths), ...(plan?.lights.flatMap(lightPaths) ?? [])], [bound, plan])
   const { values, ages } = useGaugeSubset(paths)
   const engines = useEngineStatuses(paths.map(propulsionId).filter((id): id is string => id !== null))
   const tanks = useTankAlarmLevels()

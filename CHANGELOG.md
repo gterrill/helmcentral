@@ -25,7 +25,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   charge, wind, depth and more where they belong. Warnings show on the picture
   and old readings show as `—`. Drag a pin or its label in the tile's settings to
   move it, and turn on **Show the security alarm switch** to have Off, Aboard and
-  Away on the tile too. Lights in a package aren't shown yet. See
+  Away on the tile too. If your package describes lights, the tile shows which
+  are on: lit up on the night picture, amber dots on the day one and hollow rings
+  for a light that isn't reporting, with a count at the top. It can't switch them
+  yet. See
   [Build a floorplan package](docs/how-to/build-a-floorplan-package.md) and
   [Put readings on a floorplan](docs/how-to/put-readings-on-a-floorplan.md).
 

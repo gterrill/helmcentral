@@ -111,6 +111,25 @@ floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
 | Anchor | Your distance from the anchor against the alarm radius, such as "12 of 40 m", or "Not anchored". |
 | Equipment reading | One measure from the item's profile, or its tank level. A tank also gets a thin level bar with a mark at its warning level. |
 
+The lights come from the plan, so there's nothing to set up on the tile. It
+shows them but can't switch them yet.
+
+| Light | On the picture | In the list |
+| --- | --- | --- |
+| On, night picture | Its own picture adds light, as bright as the circuit is dimmed. | "60%", or "On" if it doesn't dim |
+| On, day picture | An amber dot at each lamp. | The same |
+| Off | Nothing. | "Off" |
+| Not reporting | A hollow ring at each lamp. | `—` and why, such as "No reading for 3m" |
+| Doesn't match the plan | A hollow ring at each lamp. | `—` and "The plan doesn't match this circuit" |
+
+- **Header:** The top of the tile counts them: "3 lights on", "All lights off"
+  or "3 lights on, 2 silent". A light that doesn't match the plan counts as
+  silent. When every light is silent it says "Lights not reporting".
+- **Where the list is:** A narrow tile lists the lights by name under the
+  readings. A wider tile draws them on the picture only, though a screen reader
+  still gets the list.
+- **A light picture that won't load:** Its lamps get amber dots, and the tile
+  asks for the picture again after a minute.
 - **Layout:** A tile 1340 pixels wide or more puts the unpinned readings in a
   column on the left. From 1080 pixels they sit in a row below. A narrower tile
   shows the picture with dots and lists every reading under it, pinned ones

@@ -7,7 +7,8 @@ import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 
 const PLAN = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
-  light_count: 0, uploaded_at: '2026-01-01T00:00:00Z',
+  lights: [{ label: 'Galley', image: 'galley.webp', path: 'electrical.switches.czone.galley', dimmable: true, lamps: [[0.5, 0.5]] }],
+  uploaded_at: '2026-01-01T00:00:00Z',
 }
 
 const answer = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body })
@@ -60,6 +61,18 @@ function tap(x: number, y: number) {
   fireEvent.pointerDown(el, { pointerId: 1, clientX: x, clientY: y })
   fireEvent.pointerUp(el, { pointerId: 1, clientX: x, clientY: y })
 }
+
+describe('pins in the preview', () => {
+  it('tells the selected pin from the others', async () => {
+    const pin = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const })
+    await open(widget([{ ...DEPTH, pin: pin(0.2) }, { ...DEPTH, builtin: 'pressure', pin: pin(0.8) }]))
+    tap(80, 200)
+    const [first, second] = screen.getAllByTestId('pin-dot')
+    expect(first).toHaveClass('bg-primary', 'ring-2')
+    expect(second).toHaveClass('bg-foreground')
+    expect(second).not.toHaveClass('ring-2')
+  })
+})
 
 describe('readings', () => {
   it('offers each built-in once', async () => {

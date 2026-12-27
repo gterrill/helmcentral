@@ -2,7 +2,8 @@
 
 The [Floorplan tile](../features/dashboard.md#floorplan) draws a picture of your
 boat with readings on it. You give it the picture as a package, which is a zip
-file holding two pictures and a short text file that describes them.
+file holding two pictures and a short text file that describes them. It can
+also hold a picture for each [light](#lights).
 
 ## Make the pictures
 
@@ -42,9 +43,11 @@ can't start with a dot.
 
 ## Zip it
 
-1. Select the three files themselves, not the folder they're in.
+1. Select the files themselves, not the folder they're in. That's
+   `floorplan.json`, your two pictures and a picture for each light.
 2. Zip them. From a terminal in that folder,
-   `zip -j floorplan.zip floorplan.json night.webp day.webp` does it.
+   `zip -j floorplan.zip floorplan.json night.webp day.webp` does it for a plan
+   with no lights. Add each light's picture to the end of the line.
 
 The package can't be over 25 MiB, either zipped or unzipped. Helmcentral
 refuses a package with folders in it or with a file that `floorplan.json`
@@ -53,18 +56,45 @@ what's wrong when you upload.
 
 ## Lights
 
-A package can also describe up to 32 lights. **The tile doesn't show lights
-yet**, so you can leave them out. Helmcentral still checks any you include.
+A package can also describe up to 32 lights, and the tile shows which of them
+are on. It can't switch them yet. If you don't want lights, leave them out.
 
-Lights go in a `lights` list in `floorplan.json`. Each one has these fields:
+Each light needs a picture of its own. Draw that circuit's light alone on black
+at full brightness, from the same view and at the same size as your night
+picture. The boat itself isn't in it, because the tile adds the light on top of
+the night picture.
+
+Lights go in a `lights` list in `floorplan.json`:
+
+```json
+{
+  "name": "Main deck",
+  "size": [2400, 1200],
+  "night": "night.webp",
+  "day": "day.webp",
+  "lights": [
+    {
+      "label": "Galley lights",
+      "image": "galley-lights.webp",
+      "path": "electrical.switches.czone.galley-lights",
+      "dimmable": true,
+      "lamps": [[0.41, 0.82], [0.47, 0.82]]
+    }
+  ]
+}
+```
 
 | Field | What goes in it |
 | --- | --- |
 | `label` | The light's name, up to 48 characters. |
-| `image` | A picture of the boat with that light on, the same size as the others. |
-| `path` | The switch that works it, under `electrical.switches`. Each light needs its own. |
-| `dimmable` | `true` if the light dims. You can leave it out. |
+| `image` | The file name of the light's picture. Put it in the zip with the others. |
+| `path` | The switch that works it, under `electrical.switches`. Stop before `.state`. Each light needs its own. |
+| `dimmable` | `true` if the circuit dims. Leave it out if it doesn't. |
 | `lamps` | Where the lamps are, as a list of points. Each point is two numbers from 0 to 1, across and then down the picture. |
+
+`dimmable` has to match the circuit. If it doesn't, the light gets hollow rings
+instead of showing as on or off, and a narrow tile says "The plan doesn't match
+this circuit" beside its name.
 
 ## Change a plan later
 

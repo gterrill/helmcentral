@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
 import { SecurityAlarmTile } from '@/components/security-alarm-tile'
@@ -9,6 +9,7 @@ import type { TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 import type { FloorplanSummary } from '@/lib/floorplan'
+import { stubFloorplanSize } from '@/test/helpers/floorplan-size'
 
 let heard: SecurityStatus | null = null
 vi.mock('@/hooks/use-alarms', async (importOriginal) => ({
@@ -17,25 +18,11 @@ vi.mock('@/hooks/use-alarms', async (importOriginal) => ({
 }))
 
 // The tile measures itself; a test says how big it is.
-let bodyWidth = 1400
-const originalObserver = globalThis.ResizeObserver
-beforeEach(() => {
-  bodyWidth = 1400
-  globalThis.ResizeObserver = class {
-    constructor(private callback: ResizeObserverCallback) {}
-    observe(el: Element) {
-      const width = el.getAttribute('data-testid') === 'floorplan-body' ? bodyWidth : 1000
-      this.callback([{ target: el, contentRect: { width, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver)
-    }
-    unobserve() {}
-    disconnect() {}
-  } as unknown as typeof ResizeObserver
-})
-afterEach(() => { globalThis.ResizeObserver = originalObserver })
+const size = stubFloorplanSize()
 
 const PLAN: FloorplanSummary = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
-  light_count: 0, uploaded_at: '2026-01-01T00:00:00Z',
+  lights: [], uploaded_at: '2026-01-01T00:00:00Z',
 }
 
 const ctx: EquipmentTileContext = {
@@ -228,7 +215,7 @@ describe('layouts', () => {
     [1339, 'below'],
     [1340, 'beside'],
   ])('%s px is %s', (width, layout) => {
-    bodyWidth = width as number
+    size.bodyWidth = width as number
     render(<FloorplanTile {...props([built('pressure'), pinned])} />)
     expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', layout)
     const lists = screen.getAllByRole('list')
@@ -244,6 +231,12 @@ describe('layouts', () => {
     expect(screen.getAllByTestId('pin-dot')).toHaveLength(1)
   })
 
+  it.each([1400, 500])('draws reading pins in the text colour, apart from amber lamps, at %s px', (width) => {
+    size.bodyWidth = width
+    render(<FloorplanTile {...props([pinned])} />)
+    expect(screen.getByTestId('pin-dot')).toHaveClass('bg-foreground', 'border-background')
+  })
+
   it('puts a label over the picture on a plate, and one outside it not', () => {
     render(<FloorplanTile {...props([
       built('depth', { x: 0.2, y: 0.5, label_y: 0.3, side: 'right' }),
@@ -255,7 +248,7 @@ describe('layouts', () => {
   })
 
   it('keeps a pin on its spot when the list picture is letterboxed', () => {
-    bodyWidth = 700
+    size.bodyWidth = 700
     render(<FloorplanTile {...props([built('depth', { x: 0.25, y: 0, label_y: -0.1, side: 'right' })])} />)
     // A 2:1 picture in the 1000 x 600 box the observer reports: 50 px down.
     const dot = screen.getByTestId('pin-dot')
@@ -333,7 +326,7 @@ describe('the security alarm switch', () => {
     ['beside', 1400],
     ['below', 1100],
   ])('sits before the readings in the %s layout', (layout, width) => {
-    bodyWidth = width
+    size.bodyWidth = width
     render(<FloorplanTile {...switched([built('depth')])} />)
     expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', layout)
     expect(screen.getByRole('heading', { name: 'Security alarm' })).toBeInTheDocument()
@@ -348,16 +341,17 @@ describe('the security alarm switch', () => {
   })
 
   it('sits above the picture in the list layout', () => {
-    bodyWidth = 500
+    size.bodyWidth = 500
     render(<FloorplanTile {...switched([built('depth')])} />)
     expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', 'list')
     expect(precedes(securityGroup(), screen.getByRole('img', { name: 'Main deck' }))).toBe(true)
   })
 
   it('takes its room from the picture in the list, so a reading in alarm stays in sight', () => {
-    bodyWidth = 500
+    size.bodyWidth = 500
     const { rerender } = render(<FloorplanTile {...switched([built('depth')])} />)
-    const box = () => screen.getByRole('img', { name: 'Main deck' }).parentElement
+    // The picture's own box sits inside the one whose height is capped.
+    const box = () => screen.getByRole('img', { name: 'Main deck' }).parentElement!.parentElement
     expect(box()).toHaveClass('max-h-1/4')
     rerender(<FloorplanTile {...props([built('depth')])} />)
     expect(box()).toHaveClass('max-h-1/2')
@@ -380,7 +374,7 @@ describe('the security alarm switch', () => {
   })
 
   it.each([1400, 1100, 500])('shows alone with no readings at width %s', (width) => {
-    bodyWidth = width
+    size.bodyWidth = width
     render(<FloorplanTile {...switched([])} />)
     expect(securityGroup()).toBeInTheDocument()
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)

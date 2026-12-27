@@ -340,7 +340,6 @@ function PlanSection({ plans, plansError, planId, canAdmin, onChoose }: {
           {plans?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
         {plansError && <FieldDescription className="text-destructive">Couldn't load the floorplans: {plansError}</FieldDescription>}
-        {plan && plan.light_count > 0 && <FieldDescription>The lights in this package aren't shown yet.</FieldDescription>}
       </Field>
 
       {canAdmin ? (
