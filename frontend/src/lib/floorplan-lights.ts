@@ -2,7 +2,7 @@
  * What a floorplan's lights are doing (ADR 0322 §4, §7). A light is judged on
  * its own state and level, and one that can't be judged is never "on".
  */
-import type { FloorplanLight } from '@/lib/floorplan'
+import { nearestPin, type FloorplanLight } from '@/lib/floorplan'
 import { read, type FloorplanLive, type ShownReading } from '@/lib/floorplan-readings'
 
 export type LightState =
@@ -67,9 +67,6 @@ export function levelPercent(level: number): number {
   return Math.max(1, Math.round(level * 100))
 }
 
-/** How near a lamp a tap must land, in CSS px of the picture as laid out. */
-export const TAP_RADIUS = 22
-
 /**
  * The nearest lamp to a tap, or null. `tap` and `rect` are on the screen; the
  * distance is measured in the box's layout size, because a wall display and the
@@ -86,16 +83,9 @@ export function lampAt(
   let x = (tap.x - rect.left) / rect.width
   let y = (tap.y - rect.top) / rect.height
   if (upsideDown) [x, y] = [1 - x, 1 - y]
-  let best: { light: number; lamp: number } | null = null
-  let nearest = TAP_RADIUS
-  lights.forEach(({ lamps }, light) => lamps.forEach(([lx, ly], lamp) => {
-    const away = Math.hypot((x - lx) * layout.w, (y - ly) * layout.h)
-    if (away <= nearest) {
-      best = { light, lamp }
-      nearest = away
-    }
-  }))
-  return best
+  const lamps = lights.flatMap(({ lamps }, light) => lamps.map(([lx, ly], lamp) => ({ light, lamp, x: lx, y: ly })))
+  const nearest = nearestPin(lamps, x * layout.w, y * layout.h, { left: 0, top: 0, width: layout.w, height: layout.h }, [layout.w, layout.h])
+  return nearest === null ? null : { light: lamps[nearest].light, lamp: lamps[nearest].lamp }
 }
 
 /** What the tile's header says of its lights, or null for a plan with none. */

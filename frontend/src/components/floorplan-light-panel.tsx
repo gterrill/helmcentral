@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { DisplayTransform } from '@/components/display-shell'
 import { Button } from '@/components/ui/button'
 import { PopoverContent } from '@/components/ui/popover'
-import type { SentCommand } from '@/hooks/use-floorplan-light'
+import { busy, type SentCommand } from '@/hooks/use-floorplan-light'
 import { useTelemetryStatus } from '@/hooks/use-telemetry-stream'
 import { useApiQuery } from '@/lib/api-query'
 import type { FloorplanLight } from '@/lib/floorplan'
@@ -139,21 +139,22 @@ function LightControls({ planId, index, seq, light, state, open, readOnly, sent,
   const shown = showLight(light, state)
 
   // Why there are no controls, where the state line doesn't already say.
+  const judged = live && state.kind !== 'silent'
   let why: string | null = null
   if (readOnly) why = "View only: this sign-in can't switch the light."
-  else if (live && state.kind !== 'silent') {
+  else if (judged) {
     if (query.error) why = query.error.message
     else if (query.data && !answer) why = 'This floorplan has changed. Reload the page.'
     else if (answer && !answer.can_switch) why = answer.reason
   }
-  const controls = !readOnly && live && state.kind !== 'silent' && why === null
+  const controls = judged && why === null
   const checking = controls && !query.data
-  const out = sent !== undefined && sent.phase !== 'failed'
+  const out = busy(sent)
   const disabled = checking || out
 
   const isOff = state.kind === 'off' && !dimmedOut
   const reading = state.kind === 'on' ? levelPercent(state.level) : dimmedOut ? 0 : null
-  const sentLevel = sent && out && 'level' in sent.command ? Math.round(sent.command.level * 100) : null
+  const sentLevel = busy(sent) && 'level' in sent.command ? Math.round(sent.command.level * 100) : null
 
   return (
     <div className="space-y-3">
@@ -215,7 +216,7 @@ function LightControls({ planId, index, seq, light, state, open, readOnly, sent,
         </>
       )}
 
-      {out && <p role="status" className="text-sm text-muted-foreground">{progressText(sent.command)}</p>}
+      {busy(sent) && <p role="status" className="text-sm text-muted-foreground">{progressText(sent.command)}</p>}
       {sent?.phase === 'failed' && <p role="alert" className="text-sm text-destructive">{sent.message}</p>}
     </div>
   )

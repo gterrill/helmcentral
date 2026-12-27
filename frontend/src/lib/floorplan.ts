@@ -159,7 +159,7 @@ export function pictureFraction(clientX: number, clientY: number, box: Box, size
 const round = (v: number) => Math.round(v * 1000) / 1000
 const onPicture = (v: number) => Math.min(1, Math.max(0, round(v)))
 
-/** Pixels from a dot within which a tap selects it. */
+/** Pixels from a dot, or a lamp, within which a tap selects it. */
 const DOT_REACH = 22
 
 /** The index of the pin whose dot is nearest a tap, the first of two as near, or null if none is close. */

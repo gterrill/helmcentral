@@ -529,6 +529,34 @@ describe('the brightness slider', () => {
   })
 })
 
+describe('a mouse press that ends off the panel', () => {
+  // Safari then sends the click to the page, which looks like a press outside.
+  it('stays open when the press began on the slider', async () => {
+    boat()
+    await open()
+    fireEvent.pointerDown(slider(), { pointerType: 'mouse' })
+    fireEvent.mouseDown(slider())
+    fireEvent.pointerUp(slider(), { pointerType: 'mouse' })
+    fireEvent.mouseUp(slider())
+    await flush()
+    fireEvent.click(document.body)
+    await flush(500)
+    expect(panel()).toBeInTheDocument()
+  })
+
+  it('closes for a press that began outside', async () => {
+    boat()
+    await open()
+    fireEvent.pointerDown(slider(), { pointerType: 'mouse' })
+    fireEvent.pointerUp(slider(), { pointerType: 'mouse' })
+    fireEvent.pointerDown(document.body, { pointerType: 'mouse' })
+    fireEvent.mouseDown(document.body)
+    fireEvent.click(document.body)
+    await flush(500)
+    noPanel()
+  })
+})
+
 describe('on a wall display', () => {
   it.each([[0, false], [180, true]] as const)('turned %s, the panel is turned %s', async (rotate, turned) => {
     boat(props(), { wall: { ...WALL, rotate } })

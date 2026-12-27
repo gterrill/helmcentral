@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import { ApiError, apiRequest } from '@/lib/api-query'
 import { agreesWith, type LightCommand, type LightState } from '@/lib/floorplan-lights'
@@ -31,7 +31,8 @@ type Commands = Record<number, SentCommand>
 
 const NONE: Commands = {}
 
-const busy = (sent: SentCommand | undefined) => sent !== undefined && sent.phase !== 'failed'
+/** Whether a command is still out. */
+export const busy = (sent: SentCommand | undefined): sent is SentCommand => sent !== undefined && sent.phase !== 'failed'
 
 const didntConfirm = (label: string) => `${label} didn't confirm. Check the light.`
 
@@ -77,23 +78,11 @@ export function useFloorplanLight(planId: string, states: readonly LightState[])
   const latest = useRef(commands)
   useLayoutEffect(() => { latest.current = commands })
 
-  // A request outlives the tile and is left to the server; only its answer is
-  // ignored.
-  const alive = useRef(true)
-  const readingTimers = useRef(new Set<ReturnType<typeof setTimeout>>())
-  useEffect(() => {
-    alive.current = true
-    const timers = readingTimers.current
-    return () => {
-      alive.current = false
-      timers.forEach(clearTimeout)
-      timers.clear()
-    }
-  }, [])
-
-  /** Changes one command, if it is still the one sent as `seq`. */
+  /**
+   * Changes one command, if it is still the one sent as `seq`. A request
+   * outlives the tile and is left to the server; its answer then changes nothing.
+   */
   const update = useCallback((index: number, seq: number, change: (sent: SentCommand) => SentCommand) => {
-    if (!alive.current) return
     setStore((prev) => {
       const sent = prev.commands[index]
       return sent?.seq === seq ? { ...prev, commands: { ...prev.commands, [index]: change(sent) } } : prev
@@ -115,14 +104,9 @@ export function useFloorplanLight(planId: string, states: readonly LightState[])
     const timeout = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS)
     apiRequest(`/api/floorplans/${encodeURIComponent(planId)}/lights/${index}`, { method: 'PUT', json: command, signal: abort.signal })
       .then(() => {
-        if (!alive.current) return
         update(index, seq, (now) => ({ ...now, phase: 'waiting' }))
-        const timer = setTimeout(() => {
-          readingTimers.current.delete(timer)
-          // Gone already if the reading agreed in time.
-          update(index, seq, (now) => (now.phase === 'waiting' ? { ...now, phase: 'failed', message: didntConfirm(label) } : now))
-        }, READING_TIMEOUT_MS)
-        readingTimers.current.add(timer)
+        // The command is gone by then if the reading agreed in time.
+        setTimeout(() => fail(didntConfirm(label)), READING_TIMEOUT_MS)
       })
       .catch((err: unknown) => fail(failureText(err, label)))
       .finally(() => clearTimeout(timeout))

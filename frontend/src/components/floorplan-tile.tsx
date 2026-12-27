@@ -1,5 +1,5 @@
 import { Map as MapIcon, Settings2, TriangleAlert } from 'lucide-react'
-import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { DisplayTransformContext } from '@/components/display-shell'
 import { FloorplanLightPanel } from '@/components/floorplan-light-panel'
@@ -273,10 +273,10 @@ interface PictureProps {
   lights: LightNow[]
   /** The lights whose lamps carry the ring. */
   ringed: (number | null)[]
-  /** Which tile this picture is in. */
-  tile: string
+  /** The box the picture and its lamps are drawn in. */
+  boxRef: React.Ref<HTMLDivElement>
   /** A tap on the picture, on a lamp or not. Absent where nothing is a target. */
-  onTap?: (hit: { light: number; lamp: number } | null, box: HTMLElement) => void
+  onTap?: (hit: { light: number; lamp: number } | null) => void
   onError: () => void
 }
 
@@ -287,7 +287,7 @@ interface PictureProps {
  * The box is the one thing that takes a tap, and finds the nearest lamp: lamps
  * sit closer together than a thumb, so each as its own target would overlap.
  */
-function PictureBox({ plan, night, lights, ringed, tile, onTap, style, onError }: PictureProps & { style: React.CSSProperties }) {
+function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError }: PictureProps & { style: React.CSSProperties }) {
   const upsideDown = useContext(DisplayTransformContext)?.rotate === 180
   const pressed = useRef<{ x: number; y: number } | null>(null)
 
@@ -298,13 +298,13 @@ function PictureBox({ plan, night, lights, ringed, tile, onTap, style, onError }
     pressed.current = null
     const scale = rect.width > 0 ? box.clientWidth / rect.width : 1
     if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) * scale > TAP_SLOP) return
-    onTap?.(lampAt({ x: e.clientX, y: e.clientY }, rect, { w: box.clientWidth, h: box.clientHeight }, upsideDown, lights.map((l) => l.light)), box)
+    onTap?.(lampAt({ x: e.clientX, y: e.clientY }, rect, { w: box.clientWidth, h: box.clientHeight }, upsideDown, lights.map((l) => l.light)))
   }
 
   return (
     // The keyboard has a button for each light in the list.
     <div
-      data-floorplan-picture={tile}
+      ref={boxRef}
       className={cn('absolute isolate', onTap && 'cursor-pointer')}
       style={style}
       onPointerDown={onTap ? (e) => { pressed.current = { x: e.clientX, y: e.clientY } } : undefined}
@@ -500,7 +500,7 @@ export const FloorplanTile = memo(function FloorplanTile({
   const summary = lightsSummary(states)
 
   // Switching a light (ADR 0322 §5).
-  const tileId = useId()
+  const pictureBox = useRef<HTMLDivElement>(null)
   const wall = useContext(DisplayTransformContext)
   const pageActive = useWallPageActive()
   const { commands, send, dismiss } = useFloorplanLight(config.plan_id, states)
@@ -518,21 +518,30 @@ export const FloorplanTile = memo(function FloorplanTile({
     if (openLight === null) return
     return () => dismiss(openLight)
   }, [openLight, dismiss])
+  // Where the last press began. A mouse drag on the slider can end anywhere,
+  // and Safari then sends its click to the page behind.
+  const pressedInPanel = useRef(false)
+  useEffect(() => {
+    if (openLight === null) return
+    const note = (e: PointerEvent) => { pressedInPanel.current = e.target instanceof Element && e.target.closest('[role="dialog"]') !== null }
+    window.addEventListener('pointerdown', note, true)
+    return () => window.removeEventListener('pointerdown', note, true)
+  }, [openLight])
   // What the panel stands on has gone: the page is edited or resting, or the
   // plan, the layout or the picture has changed.
   useEffect(() => {
     closePanel()
   }, [config.plan_id, layout, picture !== null, editing, pageActive, closePanel]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lampElement = (from: Element, light: number, lamp: number) => from.querySelector(`[data-lamp-at="${light}-${lamp}"]`)
+  const lampElement = (light: number, lamp: number) => pictureBox.current?.querySelector(`[data-lamp-at="${light}-${lamp}"]`) ?? null
   const tap = lights.length > 0 && !editing
-    ? (hit: { light: number; lamp: number } | null, box: HTMLElement) => {
-      const anchor = hit && lampElement(box, hit.light, hit.lamp)
+    ? (hit: { light: number; lamp: number } | null) => {
+      const anchor = hit && lampElement(hit.light, hit.lamp)
       if (hit && anchor) openPanel(hit.light, anchor, null)
       else closePanel()
     }
     : undefined
-  const onPicture = { lights, ringed: [openLight, focused], tile: tileId, onTap: tap }
+  const onPicture = { lights, ringed: [openLight, focused], boxRef: pictureBox, onTap: tap }
 
   const lightButton = (light: number): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
     // Said outright: a name made up from the row's parts gains stray spaces.
@@ -540,8 +549,7 @@ export const FloorplanTile = memo(function FloorplanTile({
     onClick: (e) => {
       const button = e.currentTarget
       // Beside a wide picture the button is out of sight, so the panel stands at a lamp.
-      const body = button.closest('[data-floorplan-body]')
-      const lamp = layout !== 'list' && body ? lampElement(body, light, 0) : null
+      const lamp = layout !== 'list' ? lampElement(light, 0) : null
       openPanel(light, lamp ?? button, button)
     },
     onFocus: () => setFocused(light),
@@ -590,7 +598,6 @@ export const FloorplanTile = memo(function FloorplanTile({
       <div
         ref={bodyRef}
         data-testid="floorplan-body"
-        data-floorplan-body=""
         data-layout={layout}
         className={cn(
           'flex min-h-0 min-w-0 flex-1 gap-4 pt-2',
@@ -650,7 +657,8 @@ export const FloorplanTile = memo(function FloorplanTile({
               // A press on this picture is the picture's to answer: a lamp moves
               // the panel there, and bare picture closes it.
               const at = details.event.target
-              if (details.reason === 'outside-press' && tap && at instanceof Element && at.closest(`[data-floorplan-picture="${tileId}"]`)) {
+              const onThePicture = tap !== undefined && at instanceof Node && pictureBox.current?.contains(at)
+              if (details.reason === 'outside-press' && (pressedInPanel.current || onThePicture)) {
                 details.cancel()
                 return
               }
