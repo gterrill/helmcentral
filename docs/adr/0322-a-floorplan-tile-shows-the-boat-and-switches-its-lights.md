@@ -211,15 +211,29 @@ centimetres apart on the plan, and a thumb covers several.
 - **The server refuses** a circuit that any equipment item holds as a source, so a
   plan can't get round the rules that guard a pump or the hot water heater. The
   refusal needs the item to exist: see "What it can't do". It also refuses one whose metadata doesn't say it takes commands, and one
-  with no fresh reading.
+  with no fresh reading. If it can't read the equipment items, it switches
+  nothing, on or off.
+- **A level runs from 1% to 100%,** and only while the circuit is on. At level 0 the
+  bridge reads the light as on and On then does nothing, and a level sent to a
+  circuit that is off might light it. A light dimmed to 0 somewhere else is drawn
+  as off but still takes a level, the only way to bring it up.
+- **The login comes before the checks,** because it can take seconds. One forced by a
+  401 has them made again before the command is resent.
 - **One press sends one request,** through ADR 0319's `putSwitchOnce`. Nothing is
-  retried: on some circuits a second press undoes the first. A circuit takes one
-  command at a time, from any screen, and the slider sends when it is let go.
+  retried: on some circuits a second press undoes the first. The slider sends when
+  it is let go. On and Off are sent even when the reading already agrees, because
+  the reading can lag and the bridge sends nothing to a circuit that is there.
+- **A circuit takes one command at a time,** from any screen and through any plan
+  that names it.
+- **A command finishes though the browser leaves.** The server follows it for up to
+  25 seconds and keeps the circuit claimed until it has an answer.
 - **The picture waits for the boat.** The panel says "Turning on" until the reading
   changes. The light is never drawn on because somebody pressed On.
 - **A failure stays in the panel,** in words: "Galley Lights didn't confirm. Check
-  the light." There is no alarm and no time limit. A light left on is not a pump
-  left on.
+  the light." Every failure where the command may have gone reads that way: a
+  5xx, even the bridge's own 503, a dropped connection, a request still pending
+  when the wait ends. There is no alarm and no time limit. A light left on is not
+  a pump left on.
 
 Any session with write access can switch a light, and so can a wall display. A
 wall display can't run a pump because a pump can do harm unattended; a light
@@ -227,9 +241,10 @@ can't. Mate switches nothing, as before.
 
 A circuit that takes no commands shows its state, and its panel says "This light
 can't be switched from here." The live stream carries no metadata, so the server
-reads `supportsPut` from SignalK and answers for the whole plan when the tile
-opens. If it can't, the panel says so and offers no switch. On this boat that covers the cockpit accent and
-floor lights, which the bridge can read but not press.
+reads `supportsPut` from SignalK when a light's panel opens, answering for the
+whole plan, and again on each press. If it can't, the panel says so and offers no
+switch. On this boat that covers the cockpit accent and floor lights, which the
+bridge can read but not press.
 
 ### 6. What else the tile controls
 
@@ -306,10 +321,12 @@ distrusted, the anchor shows no distance.
 3. **Lights, shown.** Pools, lamps and the header's count.
 4. **Lights, switched.** The panel, the route and the pump panel on a tank.
 
-The fourth is not released until every switchable light has gone on, off and, if
-it dims, to a set level, with the operator at the switching display. ADR 0319 set
-that rule after a pump that started would not stop. Before then, every switch on
-the bridge's allowed list that isn't a light must belong to an equipment item.
+The fourth may be released before it is tested, while the bridge's allowed list
+blocks every light. Adding a light to that list is what waits for the test: every
+switchable light goes on, off and, if it dims, to a set level, with the operator
+at the switching display. ADR 0319 set that rule after a pump that started would
+not stop. Before the test, every switch on the allowed list that isn't a light
+must belong to an equipment item.
 
 ## To test at the boat
 
