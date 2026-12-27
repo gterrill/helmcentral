@@ -39,6 +39,8 @@ const (
 	floorplanMaxLights        = 32
 
 	floorplanManifestName = "floorplan.json"
+	// floorplanLightsRouteName is the one picture name a route has taken.
+	floorplanLightsRouteName = "lights"
 	// floorplanMetaName is the server's own file in a plan directory. A picture
 	// name can't start with a dot, so no package can supply or be served it.
 	floorplanMetaName = ".meta.json"
@@ -321,6 +323,10 @@ func unpackFloorplan(zipPath, dir string) (floorplanManifest, error) {
 		return none, err
 	}
 	pictures := manifest.pictures()
+	// GET /api/floorplans/:id/lights would hide a picture of this name.
+	if slices.Contains(pictures, floorplanLightsRouteName) {
+		return none, fmt.Errorf("%q is not a picture name: Helmcentral uses it for the plan's lights", floorplanLightsRouteName)
+	}
 	for _, f := range zr.File {
 		switch {
 		case f.Mode()&fs.ModeSymlink != 0:
@@ -636,6 +642,8 @@ func floorplanRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/api/floorplans", tierRead, listFloorplansHandler},
 		{http.MethodGet, "/api/floorplans/:id/:file", tierRead, getFloorplanFileHandler},
+		{http.MethodGet, "/api/floorplans/:id/lights", tierRead, getFloorplanLightsHandler},
+		{http.MethodPut, "/api/floorplans/:id/lights/:index", tierWrite, putFloorplanLightHandler},
 		// Admin only: a plan decides which circuits the tile can switch.
 		{http.MethodPost, "/api/floorplans", tierAdmin, uploadFloorplanHandler},
 		{http.MethodDelete, "/api/floorplans/:id", tierAdmin, deleteFloorplanHandler},

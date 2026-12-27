@@ -417,6 +417,7 @@ func TestFloorplanRouteTiers(t *testing.T) {
 	want := map[string]apiTier{
 		"GET /api/floorplans": tierRead, "GET /api/floorplans/:id/:file": tierRead,
 		"POST /api/floorplans": tierAdmin, "DELETE /api/floorplans/:id": tierAdmin,
+		"GET /api/floorplans/:id/lights": tierRead, "PUT /api/floorplans/:id/lights/:index": tierWrite,
 	}
 	got := map[string]apiTier{}
 	for _, r := range buildAPIRoutes(nil, nil, &motionAccumulator{}) {
