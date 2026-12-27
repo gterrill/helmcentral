@@ -9,6 +9,7 @@ import { usePumpsState, type Pump } from '@/hooks/use-pumps-state'
 import { useTanksState, type TankLevel } from '@/hooks/use-tanks-state'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { selectTimeZone } from '@/lib/vessel-time'
+import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
 import { fillingWord, isLowBadKind, tankTone, type TankTone } from '@/lib/tank-levels'
 import { worstZoneState, type ZoneState } from '@/lib/severity'
 import { formatDataAge, isStale } from '@/lib/staleness'
@@ -162,14 +163,12 @@ export const TanksTile = memo(function TanksTile({
                   const fillWord = percent !== null && tank.filling ? fillingWord(tank.seconds_to_full) : null
                   const toneWord = percent === null ? NO_VALUE : tankToneWord(tank.kind, tone)
 
-                  // A pump on this tank (the server joins them by the tank's id; an
-                  // empty id joins nothing). Its words replace the status word and
-                  // leave the level's tone alone. A lost pumps stream or a stale tank
-                  // feed shows no PUMPING: neither can vouch for it. STILL ON is the
-                  // pump's own alarm and does not wait for the level.
-                  const tankPumps = tank.id === '' ? [] : pumps.filter((pump) => pump.tank_id === tank.id)
-                  const stillOn = pumpsLive && tankPumps.some((pump) => pump.still_on)
-                  const pumping = !stillOn && pumpsLive && percent !== null && tankPumps.some((pump) => pump.pumping)
+                  // A pump on this tank. Its words replace the status word and
+                  // leave the level's tone alone.
+                  const tankPumps = pumpsOnTank(pumps, tank.id)
+                  const run = tankPumpRun(tankPumps, pumpsLive, percent !== null)
+                  const stillOn = run === 'still_on'
+                  const pumping = run === 'pumping'
                   const pumpWord = stillOn ? 'STILL ON' : pumping ? 'PUMPING' : null
                   // While this row's panel is open the panel announces the pump; saying it here too would be twice.
                   const panelOpen = openTankId === tank.id

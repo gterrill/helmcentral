@@ -78,3 +78,19 @@ export function runStartedText(startedBy: 'helmcentral' | 'switch'): string {
 export const PUMP_LIMIT_MIN_S = 10
 export const PUMP_LIMIT_MAX_S = 600
 export const PUMP_LIMIT_DEFAULT_S = 120
+
+/** The pumps on a tank. The server joins them by the tank's id; an empty id joins nothing. */
+export function pumpsOnTank(pumps: readonly Pump[], tankId: string): Pump[] {
+  return tankId === '' ? [] : pumps.filter((pump) => pump.tank_id === tankId)
+}
+
+/**
+ * What a tank says of its pumps, or nothing. A lost pumps stream or a level
+ * that can't be read shows no pumping: neither can vouch for it. Still on is
+ * the pump's own alarm and does not wait for the level.
+ */
+export function tankPumpRun(tankPumps: readonly Pump[], live: boolean, levelKnown: boolean): 'still_on' | 'pumping' | null {
+  if (!live) return null
+  if (tankPumps.some((pump) => pump.still_on)) return 'still_on'
+  return levelKnown && tankPumps.some((pump) => pump.pumping) ? 'pumping' : null
+}

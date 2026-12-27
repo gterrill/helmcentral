@@ -38,6 +38,8 @@ export interface ShownReading {
   note?: string
   /** A warning that goes with a figure that is good. */
   caution?: string
+  /** What a tank's pump is doing, while there is something to say. */
+  pump?: 'Pumping' | 'Still on'
   severity?: FloorplanSeverity
   /** "below warning level": the icon's name, so colour is never the only sign. */
   levelPhrase?: string
