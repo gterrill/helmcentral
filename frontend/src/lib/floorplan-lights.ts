@@ -7,7 +7,8 @@ import { read, type FloorplanLive, type ShownReading } from '@/lib/floorplan-rea
 
 export type LightState =
   | { kind: 'on'; level: number }
-  | { kind: 'off' }
+  /** `dimmedOut`: the switch is on and the level is 0, so it is dark all the same. */
+  | { kind: 'off'; dimmedOut: boolean }
   /** It can't be judged; `note` says why. */
   | { kind: 'silent'; note: string }
 
@@ -18,6 +19,10 @@ export function lightPaths(light: FloorplanLight): [string, string] {
   return [`${light.path}.state`, `${light.path}.dimmingLevel`]
 }
 
+/**
+ * `floorplanLightState` in backend/floorplan_switch.go repeats this, to check a
+ * command before it goes: change them together.
+ */
 export function lightState(light: FloorplanLight, live: Pick<FloorplanLive, 'values' | 'ages'>): LightState {
   const [statePath, levelPath] = lightPaths(light)
   const state = read(live, statePath)
@@ -37,7 +42,60 @@ export function lightState(light: FloorplanLight, live: Pick<FloorplanLive, 'val
     // Only a level that can be read counts: an old one is ignored.
     return MISMATCH
   }
-  return state.value === 0 || at === 0 ? { kind: 'off' } : { kind: 'on', level: at }
+  if (state.value === 0) return { kind: 'off', dimmedOut: false }
+  return at === 0 ? { kind: 'off', dimmedOut: true } : { kind: 'on', level: at }
+}
+
+/** What one press asks for. A level is 0.01 to 1. */
+export type LightCommand = { on: boolean } | { level: number }
+
+/** How far a reading may be from the level asked for, in percentage points. */
+const LEVEL_TOLERANCE = 1.5
+
+/** Whether the reading is what the command asked for. A light that can't be read never is. */
+export function agreesWith(command: LightCommand, state: LightState): boolean {
+  if ('level' in command) {
+    // The allowance for the arithmetic: 0.615 - 0.6 is a hair over 0.015.
+    return state.kind === 'on' && Math.abs(state.level - command.level) * 100 <= LEVEL_TOLERANCE + 1e-9
+  }
+  if (command.on) return state.kind === 'on'
+  return state.kind === 'off' && !state.dimmedOut
+}
+
+/** A lit level as it is shown: never 0% for a light that is on. */
+export function levelPercent(level: number): number {
+  return Math.max(1, Math.round(level * 100))
+}
+
+/** How near a lamp a tap must land, in CSS px of the picture as laid out. */
+export const TAP_RADIUS = 22
+
+/**
+ * The nearest lamp to a tap, or null. `tap` and `rect` are on the screen; the
+ * distance is measured in the box's layout size, because a wall display and the
+ * hero row scale what they draw. A wall display hung upside down turns it too.
+ */
+export function lampAt(
+  tap: { x: number; y: number },
+  rect: { left: number; top: number; width: number; height: number },
+  layout: { w: number; h: number },
+  upsideDown: boolean,
+  lights: readonly { lamps: readonly (readonly [number, number])[] }[],
+): { light: number; lamp: number } | null {
+  if (rect.width <= 0 || rect.height <= 0) return null
+  let x = (tap.x - rect.left) / rect.width
+  let y = (tap.y - rect.top) / rect.height
+  if (upsideDown) [x, y] = [1 - x, 1 - y]
+  let best: { light: number; lamp: number } | null = null
+  let nearest = TAP_RADIUS
+  lights.forEach(({ lamps }, light) => lamps.forEach(([lx, ly], lamp) => {
+    const away = Math.hypot((x - lx) * layout.w, (y - ly) * layout.h)
+    if (away <= nearest) {
+      best = { light, lamp }
+      nearest = away
+    }
+  }))
+  return best
 }
 
 /** What the tile's header says of its lights, or null for a plan with none. */
@@ -56,8 +114,7 @@ export function showLight(light: FloorplanLight, state: LightState): ShownReadin
   const row = { name: light.label, big: false }
   switch (state.kind) {
     case 'on':
-      // Never "0%" for a light that is on.
-      return { ...row, text: light.dimmable ? `${Math.max(1, Math.round(state.level * 100))}%` : 'On' }
+      return { ...row, text: light.dimmable ? `${levelPercent(state.level)}%` : 'On' }
     case 'off':
       return { ...row, text: 'Off' }
     case 'silent':

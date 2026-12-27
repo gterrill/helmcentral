@@ -1,21 +1,28 @@
 import { Map as MapIcon, Settings2, TriangleAlert } from 'lucide-react'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { DisplayTransformContext } from '@/components/display-shell'
+import { FloorplanLightPanel } from '@/components/floorplan-light-panel'
 import { LiveSecurityAlarmControl } from '@/components/security-alarm-tile'
 import { Button } from '@/components/ui/button'
+import { Popover } from '@/components/ui/popover'
 import { Tile, tilePillButtonClass } from '@/components/ui/tile'
+import { useFloorplanLight } from '@/hooks/use-floorplan-light'
 import { useFloorplans } from '@/hooks/use-floorplans'
 import { useEngineStatuses, useGaugeSubset, type EngineStatus } from '@/hooks/use-gauge-values'
 import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanPin, FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
 import { containedRect, fitPicture, floorplanFileUrl, floorplanLayout, floorplanPictureUrl, LABEL_CLEAR, labelOffset, spreadLabels, type FloorplanLayout, type FloorplanLight, type FloorplanSummary } from '@/lib/floorplan'
-import { lightPaths, lightState, lightsSummary, showLight, type LightState } from '@/lib/floorplan-lights'
+import { lampAt, lightPaths, lightState, lightsSummary, showLight, type LightState } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading, type ShownReading } from '@/lib/floorplan-readings'
 import { severityTextClass } from '@/lib/severity'
 import { cn } from '@/lib/utils'
+import { useWallPageActive } from '@/lib/wall-page-active'
 
 const PICTURE_RETRY_MS = 60_000
+/** A press that moved farther than this was a drag or a scroll, not a tap. */
+const TAP_SLOP = 10
 
 /**
  * The size an element is laid out at. Layout sizes, never
@@ -107,28 +114,46 @@ const LIST_CLASS = {
   columns: 'grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] content-start gap-x-8 gap-y-3',
 }
 
-function ReadingList({ entries, label, flow = 'column' }: { entries: Entry[]; label: string; flow?: keyof typeof LIST_CLASS }) {
+function ReadingList({ entries, label, flow = 'column', control }: {
+  entries: Entry[]
+  label: string
+  flow?: keyof typeof LIST_CLASS
+  /** Makes an entry's row a button. */
+  control?: (key: number) => React.ButtonHTMLAttributes<HTMLButtonElement>
+}) {
   const row = flow === 'row'
   return (
     <ul aria-label={label} className={cn('min-w-0', LIST_CLASS[flow])}>
-      {entries.map(({ key, shown }) => (
-        <li
-          key={key}
-          className={cn(
-            'flex min-w-0 gap-x-2 gap-y-1',
-            shown.big ? 'flex-col items-start' : cn('flex-wrap content-start items-baseline', row ? 'min-w-32' : 'justify-between'),
-          )}
-        >
-          <span className="min-w-0 truncate text-xs text-muted-foreground">{shown.name}</span>
-          <Pause />
-          <span className="flex items-center gap-1.5">
-            <Value shown={shown} className={shown.big ? (row ? 'text-5xl' : 'text-6xl') : 'text-[22px]'} />
-            <Warning shown={shown} />
-          </span>
-          <Notes shown={shown} className={shown.big ? undefined : 'basis-full'} />
-          {shown.bar && <LevelBar bar={shown.bar} severity={shown.severity} />}
-        </li>
-      ))}
+      {entries.map(({ key, shown }) => {
+        const shape = cn(
+          'flex min-w-0 gap-x-2 gap-y-1',
+          shown.big ? 'flex-col items-start' : cn('flex-wrap content-start items-baseline', row ? 'min-w-32' : 'justify-between'),
+        )
+        const content = (
+          <>
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{shown.name}</span>
+            <Pause />
+            <span className="flex items-center gap-1.5">
+              <Value shown={shown} className={shown.big ? (row ? 'text-5xl' : 'text-6xl') : 'text-[22px]'} />
+              <Warning shown={shown} />
+            </span>
+            <Notes shown={shown} className={shown.big ? undefined : 'basis-full'} />
+            {shown.bar && <LevelBar bar={shown.bar} severity={shown.severity} />}
+          </>
+        )
+        if (!control) return <li key={key} className={shape}>{content}</li>
+        return (
+          <li key={key} className="flex min-w-0">
+            <button
+              type="button"
+              {...control(key)}
+              className={cn(shape, 'min-h-11 w-full cursor-pointer content-center rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring')}
+            >
+              {content}
+            </button>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -168,59 +193,72 @@ function useFailedPicture() {
   return [failed, setFailed] as const
 }
 
-/** A dot at each lamp: amber for a lit light, a hollow ring for a silent one. */
-function Lamps({ light, lit }: { light: FloorplanLight; lit: boolean }) {
-  return light.lamps.map(([x, y], i) => (
-    <span
-      key={i}
-      data-testid="lamp"
-      data-lamp={lit ? 'lit' : 'silent'}
-      aria-hidden="true"
-      className={cn(
-        'pointer-events-none absolute z-10 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-1 ring-black/70',
-        lit ? 'bg-amber-500' : 'border border-white',
-      )}
-      style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
-    />
-  ))
-}
-
-/** A lit light's picture, with its lamp dots until it arrives: a lit circuit never looks dark. */
-function LitPicture({ light, src, level, onError }: { light: FloorplanLight; src: string; level: number; onError: () => void }) {
-  const [loaded, setLoaded] = useState(false)
-  return (
-    <>
-      <img
-        data-testid="light-picture"
-        src={src}
-        alt=""
-        aria-hidden="true"
-        onLoad={() => setLoaded(true)}
-        onError={onError}
-        className="pointer-events-none absolute inset-0 size-full object-contain mix-blend-plus-lighter"
-        style={{ opacity: level }}
-      />
-      {!loaded && <Lamps light={light} lit />}
-    </>
-  )
+/** `none` is a lit lamp whose light's picture shows it. */
+const LAMP_CLASS = {
+  lit: 'size-1.5 bg-amber-500 ring-1 ring-black/70',
+  // Clearly weaker than the other two; the dark ring holds it on a white ground.
+  off: 'size-1 bg-neutral-400/70 ring-1 ring-black/70',
+  silent: 'size-1.5 border border-white ring-1 ring-black/70',
+  none: 'size-1.5',
 }
 
 /**
  * One light on the picture. At night a lit one adds its own picture's light; by
- * day, or while that picture isn't loaded, its lamps are dots. A light that
- * can't be read has hollow rings, because dark alone reads as off. Nothing here
- * takes a tap.
+ * day, or while that picture isn't loaded, its lamps are amber dots, so a lit
+ * circuit never looks dark. A light that is off has small dim dots, and one that
+ * can't be read has hollow rings, because dark alone reads as off.
+ *
+ * The lamps stay mounted whatever the light does: a panel stands against them.
+ * Nothing here takes a tap; the picture's box does.
  */
-function Light({ plan, light, state, night }: { plan: FloorplanSummary; light: FloorplanLight; state: LightState; night: boolean }) {
+function Light({ plan, index, light, state, night, ringed }: {
+  plan: FloorplanSummary
+  index: number
+  light: FloorplanLight
+  state: LightState
+  night: boolean
+  /** Its button has the focus, or its panel is open. */
+  ringed: boolean
+}) {
   const [failed, setFailed] = useFailedPicture()
-  if (state.kind === 'off') return null
-  const lit = state.kind === 'on'
+  const [loaded, setLoaded] = useState(false)
   const src = floorplanFileUrl(plan, light.image)
   // Mounted only while it shows: a wall display hasn't the memory to spare.
-  if (lit && night && failed !== src) {
-    return <LitPicture light={light} src={src} level={state.level} onError={() => setFailed(src)} />
-  }
-  return <Lamps light={light} lit={lit} />
+  const picture = state.kind === 'on' && night && failed !== src
+  if (!picture && loaded) setLoaded(false)
+  const drawn = state.kind === 'on' ? (picture && loaded ? 'none' : 'lit') : state.kind
+  return (
+    <>
+      {picture && (
+        <img
+          data-testid="light-picture"
+          src={src}
+          alt=""
+          aria-hidden="true"
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(src)}
+          className="pointer-events-none absolute inset-0 size-full object-contain mix-blend-plus-lighter"
+          style={{ opacity: state.level }}
+        />
+      )}
+      {light.lamps.map(([x, y], i) => (
+        <span
+          key={i}
+          data-testid="lamp"
+          data-lamp={drawn}
+          data-lamp-at={`${index}-${i}`}
+          aria-hidden="true"
+          className={cn('pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full', LAMP_CLASS[drawn])}
+          style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+        >
+          {ringed && (
+            // White inside black, to be seen on either ground.
+            <span data-testid="lamp-ring" className="absolute left-1/2 top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white ring-2 ring-black" />
+          )}
+        </span>
+      ))}
+    </>
+  )
 }
 
 interface LightNow {
@@ -233,19 +271,48 @@ interface PictureProps {
   night: boolean
   /** The plan's lights, in its order. */
   lights: LightNow[]
+  /** The lights whose lamps carry the ring. */
+  ringed: (number | null)[]
+  /** Which tile this picture is in. */
+  tile: string
+  /** A tap on the picture, on a lamp or not. Absent where nothing is a target. */
+  onTap?: (hit: { light: number; lamp: number } | null, box: HTMLElement) => void
   onError: () => void
 }
 
 /**
  * The picture and its lights, in a box the size of the picture. `isolate` keeps
  * the blending inside it, off the tile behind.
+ *
+ * The box is the one thing that takes a tap, and finds the nearest lamp: lamps
+ * sit closer together than a thumb, so each as its own target would overlap.
  */
-function PictureBox({ plan, night, lights, style, onError }: PictureProps & { style: React.CSSProperties }) {
+function PictureBox({ plan, night, lights, ringed, tile, onTap, style, onError }: PictureProps & { style: React.CSSProperties }) {
+  const upsideDown = useContext(DisplayTransformContext)?.rotate === 180
+  const pressed = useRef<{ x: number; y: number } | null>(null)
+
+  const click = (e: React.MouseEvent<HTMLDivElement>) => {
+    const box = e.currentTarget
+    const rect = box.getBoundingClientRect()
+    const from = pressed.current
+    pressed.current = null
+    const scale = rect.width > 0 ? box.clientWidth / rect.width : 1
+    if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) * scale > TAP_SLOP) return
+    onTap?.(lampAt({ x: e.clientX, y: e.clientY }, rect, { w: box.clientWidth, h: box.clientHeight }, upsideDown, lights.map((l) => l.light)), box)
+  }
+
   return (
-    <div className="absolute isolate" style={style}>
+    // The keyboard has a button for each light in the list.
+    <div
+      data-floorplan-picture={tile}
+      className={cn('absolute isolate', onTap && 'cursor-pointer')}
+      style={style}
+      onPointerDown={onTap ? (e) => { pressed.current = { x: e.clientX, y: e.clientY } } : undefined}
+      onClick={onTap ? click : undefined}
+    >
       <img src={floorplanPictureUrl(plan, night)} alt={plan.name} onError={onError} className="absolute inset-0 size-full object-contain" />
       {lights.map(({ light, state }, i) => (
-        <Light key={`${plan.id}/${i}`} plan={plan} light={light} state={state} night={night} />
+        <Light key={`${plan.id}/${i}`} plan={plan} index={i} light={light} state={state} night={night} ringed={ringed.includes(i)} />
       ))}
     </div>
   )
@@ -286,7 +353,7 @@ function Stage({ area, pinned, ...picture }: PictureProps & {
   return (
     <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: pw, height: top + ph + bottom }}>
       <PictureBox {...picture} style={{ left: 0, top, width: pw, height: ph }} />
-      <svg aria-hidden="true" className="absolute inset-0 size-full overflow-visible fill-none stroke-foreground/60">
+      <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible fill-none stroke-foreground/60">
         {pinned.map((e) => {
           const { x, y } = e.pin
           const at = labelTop(e)
@@ -315,7 +382,7 @@ function Stage({ area, pinned, ...picture }: PictureProps & {
           const drawn = !place && room[side] < 96 && room[other] > room[side] ? other : side
           return (
             <li key={key}>
-              <Dot left={x * pw} top={top + y * ph} />
+              <Dot left={x * pw} top={top + y * ph} className="pointer-events-none" />
               <div
                 data-testid="pin-label"
                 className={cn(
@@ -363,7 +430,7 @@ function ListPicture({ pinned, short, ...picture }: PictureProps & {
     <div ref={ref} className={cn('relative w-full shrink-0', short ? 'max-h-1/4' : 'max-h-1/2')} style={{ aspectRatio: `${size[0]} / ${size[1]}` }}>
       <PictureBox {...picture} style={drawn} />
       {pinned.map(({ key, pin }) => (
-        <Dot key={key} left={drawn.left + pin.x * drawn.width} top={drawn.top + pin.y * drawn.height} />
+        <Dot key={key} left={drawn.left + pin.x * drawn.width} top={drawn.top + pin.y * drawn.height} className="pointer-events-none" />
       ))}
     </div>
   )
@@ -384,11 +451,24 @@ export interface FloorplanTileProps {
   night: boolean
   editing: boolean
   onConfigure: () => void
-  /** For the security switch: the session may not write. */
+  /** The session may not write: no security switch, and no switching lights. */
   readOnly?: boolean
   /** For the security switch; absent where nobody can follow it. */
   onOpenSecuritySettings?: () => void
 }
+
+/** The light whose panel is, or last was, open. */
+interface PanelAt {
+  light: number
+  anchor: Element
+  /** The button it was opened from, to give the focus back to. */
+  opener: HTMLElement | null
+  seq: number
+  open: boolean
+}
+
+/** One number for each panel opened by any tile. */
+let panelsOpened = 0
 
 export const FloorplanTile = memo(function FloorplanTile({
   config, plans, plansError, values, ages, engines, tanks, ctx, distanceUnits, night, editing, onConfigure,
@@ -416,7 +496,58 @@ export const FloorplanTile = memo(function FloorplanTile({
   // Known from the plan, so they are listed whether or not its picture loads.
   const lights: LightNow[] = plan?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? []
   const lightEntries: Entry[] = lights.map(({ light, state }, key) => ({ key, pin: null, shown: showLight(light, state) }))
-  const summary = lightsSummary(lights.map((l) => l.state))
+  const states = lights.map((l) => l.state)
+  const summary = lightsSummary(states)
+
+  // Switching a light (ADR 0322 §5).
+  const tileId = useId()
+  const wall = useContext(DisplayTransformContext)
+  const pageActive = useWallPageActive()
+  const { commands, send, dismiss } = useFloorplanLight(config.plan_id, states)
+  const [panel, setPanel] = useState<PanelAt | null>(null)
+  const [focused, setFocused] = useState<number | null>(null)
+  const openLight = panel?.open ? panel.light : null
+
+  const openPanel = (light: number, anchor: Element, opener: HTMLElement | null) => {
+    const seq = openLight === light && panel ? panel.seq : ++panelsOpened
+    setPanel({ light, anchor, opener, seq, open: true })
+  }
+  const closePanel = useCallback(() => setPanel((now) => (now?.open ? { ...now, open: false } : now)), [])
+  // Once a panel has left a light, the failure it showed there is done with.
+  useEffect(() => {
+    if (openLight === null) return
+    return () => dismiss(openLight)
+  }, [openLight, dismiss])
+  // What the panel stands on has gone: the page is edited or resting, or the
+  // plan, the layout or the picture has changed.
+  useEffect(() => {
+    closePanel()
+  }, [config.plan_id, layout, picture !== null, editing, pageActive, closePanel]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lampElement = (from: Element, light: number, lamp: number) => from.querySelector(`[data-lamp-at="${light}-${lamp}"]`)
+  const tap = lights.length > 0 && !editing
+    ? (hit: { light: number; lamp: number } | null, box: HTMLElement) => {
+      const anchor = hit && lampElement(box, hit.light, hit.lamp)
+      if (hit && anchor) openPanel(hit.light, anchor, null)
+      else closePanel()
+    }
+    : undefined
+  const onPicture = { lights, ringed: [openLight, focused], tile: tileId, onTap: tap }
+
+  const lightButton = (light: number): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
+    // Said outright: a name made up from the row's parts gains stray spaces.
+    'aria-label': `${[lightEntries[light].shown.name, lightEntries[light].shown.text, lightEntries[light].shown.note].filter(Boolean).join(', ')}. Opens the light's controls.`,
+    onClick: (e) => {
+      const button = e.currentTarget
+      // Beside a wide picture the button is out of sight, so the panel stands at a lamp.
+      const body = button.closest('[data-floorplan-body]')
+      const lamp = layout !== 'list' && body ? lampElement(body, light, 0) : null
+      openPanel(light, lamp ?? button, button)
+    },
+    onFocus: () => setFocused(light),
+    onBlur: () => setFocused(null),
+  })
+  const shownPanel = panel && lights[panel.light] ? panel : null
 
   let problem: string | null = null
   if (config.plan_id !== '' && !plan) {
@@ -459,6 +590,7 @@ export const FloorplanTile = memo(function FloorplanTile({
       <div
         ref={bodyRef}
         data-testid="floorplan-body"
+        data-floorplan-body=""
         data-layout={layout}
         className={cn(
           'flex min-h-0 min-w-0 flex-1 gap-4 pt-2',
@@ -484,7 +616,7 @@ export const FloorplanTile = memo(function FloorplanTile({
         )}
         {picture && layout !== 'list' && (
           <div ref={areaRef} className="relative min-h-0 min-w-0 flex-1">
-            <Stage area={area} plan={picture} night={night} lights={lights} pinned={pinned} onError={() => setFailed(src)} />
+            <Stage area={area} plan={picture} night={night} {...onPicture} pinned={pinned} onError={() => setFailed(src)} />
           </div>
         )}
         {layout === 'below' && (
@@ -498,7 +630,7 @@ export const FloorplanTile = memo(function FloorplanTile({
         {layout === 'list' && (
           <>
             {picture && (
-              <ListPicture plan={picture} night={night} lights={lights} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
+              <ListPicture plan={picture} night={night} {...onPicture} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
             )}
             {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" />}
           </>
@@ -507,8 +639,40 @@ export const FloorplanTile = memo(function FloorplanTile({
         {lightEntries.length > 0 && (
           <div className={layout === 'list' ? 'flex shrink-0 flex-col gap-2' : 'sr-only'}>
             <h3 className="text-xs text-muted-foreground">Lights</h3>
-            <ReadingList entries={lightEntries} label="Lights" flow="columns" />
+            <ReadingList entries={lightEntries} label="Lights" flow="columns" control={editing ? undefined : lightButton} />
           </div>
+        )}
+        {shownPanel && (
+          <Popover
+            open={shownPanel.open}
+            onOpenChange={(open, details) => {
+              if (open) return
+              // A press on this picture is the picture's to answer: a lamp moves
+              // the panel there, and bare picture closes it.
+              const at = details.event.target
+              if (details.reason === 'outside-press' && tap && at instanceof Element && at.closest(`[data-floorplan-picture="${tileId}"]`)) {
+                details.cancel()
+                return
+              }
+              closePanel()
+            }}
+          >
+            <FloorplanLightPanel
+              anchor={shownPanel.anchor}
+              opener={shownPanel.opener}
+              wall={wall}
+              onClose={closePanel}
+              planId={config.plan_id}
+              index={shownPanel.light}
+              seq={shownPanel.seq}
+              light={lights[shownPanel.light].light}
+              state={lights[shownPanel.light].state}
+              open={shownPanel.open}
+              readOnly={readOnly ?? false}
+              sent={commands[shownPanel.light]}
+              onSend={(command) => send(shownPanel.light, lights[shownPanel.light].light.label, command, lights[shownPanel.light].state)}
+            />
+          </Popover>
         )}
       </div>
     </Tile>
