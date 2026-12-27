@@ -177,6 +177,8 @@ export const WidgetHost = memo(function WidgetHost({
         editing={editing}
         onConfigure={onConfigure}
         readOnly={readOnly}
+        // A tank's pump is never started from a wall display (ADR 0319).
+        interactive={interactive && !editing}
         onOpenSecuritySettings={actions.onOpenSecuritySettings}
       />
     )

@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { WidgetHost, type WidgetHostProps } from '@/components/widget-host'
 
 vi.mock('@/components/floorplan-tile', () => ({
-  LiveFloorplanTile: ({ night, readOnly, onOpenSecuritySettings }: { night: boolean; readOnly?: boolean; onOpenSecuritySettings?: () => void }) => (
+  LiveFloorplanTile: ({ night, readOnly, interactive, onOpenSecuritySettings }: { night: boolean; readOnly?: boolean; interactive?: boolean; onOpenSecuritySettings?: () => void }) => (
     <div>
       {night ? 'night picture' : 'day picture'}
+      {interactive && <span>pumps tappable</span>}
       {readOnly && <span>view only</span>}
       {onOpenSecuritySettings && <button type="button" onClick={onOpenSecuritySettings}>settings</button>}
     </div>
@@ -43,5 +44,16 @@ describe('which floorplan picture a page shows', () => {
   ])('%s', (_name, isDarkTheme, forceDark, expected) => {
     render(<WidgetHost {...props} isDarkTheme={isDarkTheme} forceDark={forceDark} />)
     expect(screen.getByText(expected)).toBeInTheDocument()
+  })
+})
+
+describe('whether a tank on the floorplan opens its pumps', () => {
+  it.each([
+    ['a page someone is at', true, false, true],
+    ['a wall display', false, false, false],
+    ['a layout being edited', true, true, false],
+  ])('%s', (_name, interactive, editing, tappable) => {
+    render(<WidgetHost {...props} isDarkTheme={false} forceDark={false} interactive={interactive} editing={editing} />)
+    expect(screen.queryByText('pumps tappable') !== null).toBe(tappable)
   })
 })

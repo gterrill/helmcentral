@@ -30,6 +30,7 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   for a light that isn't reporting, with a count at the top. Tap a lamp to turn
   its light on or off and set its brightness. This only works for lights your
   switching system lets SignalK control, and the panel tells you when it doesn't.
+  Tap a tank that has a pump to start or stop the pump, except on a wall display.
   See
   [Build a floorplan package](docs/how-to/build-a-floorplan-package.md) and
   [Put readings on a floorplan](docs/how-to/put-readings-on-a-floorplan.md).
@@ -51,6 +52,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   station. The curve and the highs and lows are still the station's prediction.
 
 ### Fixed
+
+- **Holding Enter on a tank no longer starts its pump.** On a keyboard, holding
+  Enter on a tank in the Tanks tile opened the pump's controls and then pressed
+  **Start**. Now it only opens the controls.
 
 - **A token pasted with a new ntfy server is kept.** Setting a new ntfy
   **Server** and pasting its **Access token** in the same save used to lose

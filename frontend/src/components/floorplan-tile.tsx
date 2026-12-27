@@ -3,6 +3,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 
 import { DisplayTransformContext } from '@/components/display-shell'
 import { FloorplanLightPanel } from '@/components/floorplan-light-panel'
+import { PumpsFeed, TankPumpsButton, type PumpedTank, type PumpsFed } from '@/components/floorplan-tank-pumps'
 import { LiveSecurityAlarmControl } from '@/components/security-alarm-tile'
 import { Button } from '@/components/ui/button'
 import { Popover } from '@/components/ui/popover'
@@ -10,12 +11,14 @@ import { Tile, tilePillButtonClass } from '@/components/ui/tile'
 import { useFloorplanLight } from '@/hooks/use-floorplan-light'
 import { useFloorplans } from '@/hooks/use-floorplans'
 import { useEngineStatuses, useGaugeSubset, type EngineStatus } from '@/hooks/use-gauge-values'
+import type { Pump } from '@/hooks/use-pumps-state'
 import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanPin, FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
 import { containedRect, fitPicture, floorplanFileUrl, floorplanLayout, floorplanPictureUrl, LABEL_CLEAR, labelOffset, spreadLabels, type FloorplanLayout, type FloorplanLight, type FloorplanSummary } from '@/lib/floorplan'
 import { lampAt, lightPaths, lightState, lightsSummary, showLight, type LightState } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading, type ShownReading } from '@/lib/floorplan-readings'
+import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
 import { severityTextClass } from '@/lib/severity'
 import { cn } from '@/lib/utils'
 import { useWallPageActive } from '@/lib/wall-page-active'
@@ -50,9 +53,16 @@ interface Entry {
   key: number
   pin: FloorplanPin | null
   shown: ShownReading
+  /** The tank this reading is the level of, when it has a pump. */
+  tank?: PumpedTank
 }
 
 type Pinned = Entry & { pin: FloorplanPin }
+
+/** An entry's place as the button that opens its pumps, or null where the place is plain. */
+type PumpButton = (entry: Entry, place: React.ButtonHTMLAttributes<HTMLButtonElement> & { 'data-testid'?: string }) => React.ReactNode
+
+const NO_PUMPS: Pump[] = []
 
 function Value({ shown, className }: { shown: ShownReading; className: string }) {
   return (
@@ -89,6 +99,12 @@ function Notes({ shown, className }: { shown: ShownReading; className?: string }
           <span className={cn('text-xs text-amber-600', className)}>{shown.caution}</span>
         </>
       )}
+      {shown.pump && (
+        <>
+          <Pause />
+          <span className={cn('text-xs', shown.pump === 'Still on' ? 'font-semibold text-red-600' : 'text-muted-foreground', className)}>{shown.pump}</span>
+        </>
+      )}
     </>
   )
 }
@@ -114,17 +130,19 @@ const LIST_CLASS = {
   columns: 'grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] content-start gap-x-8 gap-y-3',
 }
 
-function ReadingList({ entries, label, flow = 'column', control }: {
+function ReadingList({ entries, label, flow = 'column', control, pumpButton }: {
   entries: Entry[]
   label: string
   flow?: keyof typeof LIST_CLASS
   /** Makes an entry's row a button. */
   control?: (key: number) => React.ButtonHTMLAttributes<HTMLButtonElement>
+  pumpButton?: PumpButton
 }) {
   const row = flow === 'row'
   return (
     <ul aria-label={label} className={cn('min-w-0', LIST_CLASS[flow])}>
-      {entries.map(({ key, shown }) => {
+      {entries.map((entry) => {
+        const { key, shown } = entry
         const shape = cn(
           'flex min-w-0 gap-x-2 gap-y-1',
           shown.big ? 'flex-col items-start' : cn('flex-wrap content-start items-baseline', row ? 'min-w-32' : 'justify-between'),
@@ -141,6 +159,8 @@ function ReadingList({ entries, label, flow = 'column', control }: {
             {shown.bar && <LevelBar bar={shown.bar} severity={shown.severity} />}
           </>
         )
+        const pumps = pumpButton?.(entry, { className: cn(shape, 'min-h-11 w-full content-center text-left'), children: content })
+        if (pumps) return <li key={key} className="flex min-w-0">{pumps}</li>
         if (!control) return <li key={key} className={shape}>{content}</li>
         return (
           <li key={key} className="flex min-w-0">
@@ -160,12 +180,12 @@ function ReadingList({ entries, label, flow = 'column', control }: {
 
 /** How tall a label is drawn, for keeping it inside the tile. */
 function labelHeight(shown: ShownReading): number {
-  return 42 + (shown.note || shown.caution ? 16 : 0) + (shown.bar ? 8 : 0)
+  return 42 + (shown.note || shown.caution ? 16 : 0) + (shown.pump ? 16 : 0) + (shown.bar ? 8 : 0)
 }
 
 /** About how wide a label is drawn, with its padding: 12 px words, and a 22 px fixed-width value. */
 function labelWidth(shown: ShownReading): number {
-  const words = Math.max(...[shown.name, shown.note, shown.caution].map((text) => (text?.length ?? 0) * 6.8))
+  const words = Math.max(...[shown.name, shown.note, shown.caution, shown.pump].map((text) => (text?.length ?? 0) * 6.8))
   const value = shown.text.length * 13.3 + (shown.levelPhrase ? 22 : 0)
   return Math.max(words, value, shown.bar ? 64 : 0) + 14
 }
@@ -280,6 +300,11 @@ interface PictureProps {
   onError: () => void
 }
 
+/** The lamp a tap on the screen at this point lands on, if any. */
+function lampTapped(box: HTMLElement, at: { x: number; y: number }, upsideDown: boolean, lights: LightNow[]) {
+  return lampAt(at, box.getBoundingClientRect(), { w: box.clientWidth, h: box.clientHeight }, upsideDown, lights.map((l) => l.light))
+}
+
 /**
  * The picture and its lights, in a box the size of the picture. `isolate` keeps
  * the blending inside it, off the tile behind.
@@ -298,7 +323,7 @@ function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError
     pressed.current = null
     const scale = rect.width > 0 ? box.clientWidth / rect.width : 1
     if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) * scale > TAP_SLOP) return
-    onTap?.(lampAt({ x: e.clientX, y: e.clientY }, rect, { w: box.clientWidth, h: box.clientHeight }, upsideDown, lights.map((l) => l.light)))
+    onTap?.(lampTapped(box, { x: e.clientX, y: e.clientY }, upsideDown, lights))
   }
 
   return (
@@ -322,9 +347,10 @@ function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError
  * The picture with its pins, fitted into the area it is given. Room is kept
  * above and below only as far as labels that stand off the picture need it.
  */
-function Stage({ area, pinned, ...picture }: PictureProps & {
+function Stage({ area, pinned, pumpButton, ...picture }: PictureProps & {
   area: { w: number; h: number }
   pinned: Pinned[]
+  pumpButton?: PumpButton
 }) {
   const { size } = picture.plan
   const outer = (e: Pinned) => ({ off: isAbove(e) ? -e.pin.label_y : e.pin.label_y - 1, height: labelHeight(e.shown) })
@@ -380,22 +406,20 @@ function Stage({ area, pinned, ...picture }: PictureProps & {
           const other = side === 'left' ? 'right' : 'left'
           // Over the picture, a side with no room for words gives way to the one that has it.
           const drawn = !place && room[side] < 96 && room[other] > room[side] ? other : side
-          return (
-            <li key={key}>
-              <Dot left={x * pw} top={top + y * ph} className="pointer-events-none" />
-              <div
-                data-testid="pin-label"
-                className={cn(
-                  'absolute flex -translate-y-1/2 flex-col rounded-md px-1.5 py-0.5',
-                  drawn === 'left' ? 'items-end text-right' : 'items-start',
-                  !place && 'bg-card',
-                )}
-                style={{
-                  top: labelTop(entry),
-                  maxWidth: Math.max(0, place ? place.width - 2 : room[drawn]),
-                  ...(drawn === 'left' ? { right: pw - lineX + 2 } : { left: lineX + 2 }),
-                }}
-              >
+          const label = {
+            'data-testid': 'pin-label',
+            className: cn(
+              'absolute flex -translate-y-1/2 flex-col rounded-md px-1.5 py-0.5',
+              drawn === 'left' ? 'items-end text-right' : 'items-start text-left',
+              !place && 'bg-card',
+            ),
+            style: {
+              top: labelTop(entry),
+              maxWidth: Math.max(0, place ? place.width - 2 : room[drawn]),
+              ...(drawn === 'left' ? { right: pw - lineX + 2 } : { left: lineX + 2 }),
+            },
+            children: (
+              <>
                 <span className="max-w-full truncate text-xs text-muted-foreground">{shown.name}</span>
                 <Pause />
                 <span className="flex max-w-full items-center gap-1.5">
@@ -404,7 +428,14 @@ function Stage({ area, pinned, ...picture }: PictureProps & {
                 </span>
                 <Notes shown={shown} />
                 {shown.bar && <span className="mt-1 block w-full min-w-16"><LevelBar bar={shown.bar} severity={shown.severity} /></span>}
-              </div>
+              </>
+            ),
+          }
+          return (
+            <li key={key}>
+              <Dot left={x * pw} top={top + y * ph} className="pointer-events-none" />
+              {/* A 44px touch target without a taller label: it reaches 10px past what is drawn. */}
+              {pumpButton?.(entry, { ...label, className: cn(label.className, "after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']") }) ?? <div {...label} />}
             </li>
           )
         })}
@@ -451,7 +482,14 @@ export interface FloorplanTileProps {
   night: boolean
   editing: boolean
   onConfigure: () => void
-  /** The session may not write: no security switch, and no switching lights. */
+  /** The pumps, joined to tank readings by tank id. */
+  pumps?: Pump[]
+  /** The pumps stream is connected and heard; without it nothing is said of a pump. */
+  pumpsLive?: boolean
+  /** A tank reading with a pump opens the pump panel. False on a wall display. */
+  interactive?: boolean
+  timeZone?: string
+  /** The session may not write: no security switch, no switching lights and no running pumps. */
   readOnly?: boolean
   /** For the security switch; absent where nobody can follow it. */
   onOpenSecuritySettings?: () => void
@@ -472,7 +510,7 @@ let panelsOpened = 0
 
 export const FloorplanTile = memo(function FloorplanTile({
   config, plans, plansError, values, ages, engines, tanks, ctx, distanceUnits, night, editing, onConfigure,
-  readOnly, onOpenSecuritySettings,
+  readOnly, onOpenSecuritySettings, pumps = NO_PUMPS, pumpsLive = false, interactive = false, timeZone,
 }: FloorplanTileProps) {
   const [bodyRef, body] = useLayoutSize()
   const [areaRef, area] = useLayoutSize()
@@ -483,11 +521,23 @@ export const FloorplanTile = memo(function FloorplanTile({
   const picture = plan && src !== failed ? plan : null
   const title = plan?.name ?? 'Floorplan'
 
-  const entries: Entry[] = config.readings.map((reading: FloorplanReading, key) => ({
-    key,
-    pin: reading.pin,
-    shown: showReading(bindReading(reading, ctx), { values, ages, engines, tanks, imperial: distanceUnits === 'imperial' }),
-  }))
+  const entries: Entry[] = config.readings.map((reading: FloorplanReading, key) => {
+    const bound = bindReading(reading, ctx)
+    const shown = showReading(bound, { values, ages, engines, tanks, imperial: distanceUnits === 'imperial' })
+    const entry = { key, pin: reading.pin, shown }
+    const id = bound.tankSource?.slice('tanks.'.length) ?? ''
+    const onTank = pumpsOnTank(pumps, id)
+    if (onTank.length === 0) return entry
+    // A level that can't be read has no bar.
+    const level = shown.bar?.percent ?? null
+    const run = tankPumpRun(onTank, pumpsLive, level !== null)
+    const name = tanks.find((t) => t.id === id)?.label ?? shown.name
+    return {
+      ...entry,
+      shown: run ? { ...shown, pump: run === 'still_on' ? 'Still on' as const : 'Pumping' as const } : shown,
+      tank: { id, name, level, pumps: onTank },
+    }
+  })
   const pinned = entries.filter((e): e is Pinned => e.pin !== null)
   const column = entries.filter((e) => !e.pin)
   const busiest = Math.max(pinned.filter(isAbove).length, pinned.filter(isBelow).length)
@@ -508,7 +558,14 @@ export const FloorplanTile = memo(function FloorplanTile({
   const [focused, setFocused] = useState<number | null>(null)
   const openLight = panel?.open ? panel.light : null
 
+  // A tank's pumps (ADR 0322 §6). Only one panel, a light's or a tank's, is open.
+  const [openTank, setOpenTank] = useState<{ key: number; id: string } | null>(null)
+  const pumpsTappable = interactive && !editing
+  // Its button has gone, so its panel must not come back with it.
+  if (openTank && !(pumpsTappable && entries.some((e) => e.key === openTank.key && e.tank?.id === openTank.id))) setOpenTank(null)
+
   const openPanel = (light: number, anchor: Element, opener: HTMLElement | null) => {
+    setOpenTank(null)
     const seq = openLight === light && panel ? panel.seq : ++panelsOpened
     setPanel({ light, anchor, opener, seq, open: true })
   }
@@ -533,6 +590,13 @@ export const FloorplanTile = memo(function FloorplanTile({
     closePanel()
   }, [config.plan_id, layout, picture !== null, editing, pageActive, closePanel]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A tank's panel stays while its button is there somewhere: the picture may
+  // come and go under a pump that somebody is waiting to stop.
+  useEffect(() => { setOpenTank(null) }, [config.plan_id])
+  // The panel open now, for one that is closing to see whether it was replaced.
+  const openNow = useRef<{ light: number | null; tank: number | null }>({ light: null, tank: null })
+  useLayoutEffect(() => { openNow.current = { light: openLight, tank: openTank?.key ?? null } })
+
   const lampElement = (light: number, lamp: number) => pictureBox.current?.querySelector(`[data-lamp-at="${light}-${lamp}"]`) ?? null
   const tap = lights.length > 0 && !editing
     ? (hit: { light: number; lamp: number } | null) => {
@@ -556,6 +620,39 @@ export const FloorplanTile = memo(function FloorplanTile({
     onBlur: () => setFocused(null),
   })
   const shownPanel = panel && lights[panel.light] ? panel : null
+
+  const pumpButton: PumpButton | undefined = pumpsTappable
+    ? ({ key, shown, tank }, place) => tank && (
+      <TankPumpsButton
+        {...place}
+        aria-label={`${[shown.name, shown.text, shown.levelPhrase, shown.note, shown.caution, shown.pump].filter(Boolean).join(', ')}. Opens the pump controls.`}
+        tank={tank}
+        live={pumpsLive}
+        readOnly={readOnly ?? false}
+        timeZone={timeZone}
+        open={openTank?.key === key}
+        replaced={() => openNow.current.light !== null || (openNow.current.tank !== null && openNow.current.tank !== key)}
+        onOpenChange={(open, press) => {
+          // The touch area reaches past what is drawn. A press out there that
+          // lands on a lamp was meant for the lamp, never for a pump.
+          const box = pictureBox.current
+          if (press && box && tap) {
+            const drawn = press.button.getBoundingClientRect()
+            if (press.y < drawn.top || press.y > drawn.bottom) {
+              const hit = lampTapped(box, press, wall?.rotate === 180, lights)
+              if (hit) {
+                tap(hit)
+                return false
+              }
+            }
+          }
+          if (open) closePanel()
+          setOpenTank(open ? { key, id: tank.id } : null)
+          return true
+        }}
+      />
+    )
+    : undefined
 
   let problem: string | null = null
   if (config.plan_id !== '' && !plan) {
@@ -618,19 +715,19 @@ export const FloorplanTile = memo(function FloorplanTile({
           <div className="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto">
             {security}
             {/* Auto margins centre a short list and, unlike justify-center, leave the top of a long one in reach. */}
-            <div className="my-auto"><ReadingList entries={column} label="Readings" /></div>
+            <div className="my-auto"><ReadingList entries={column} label="Readings" pumpButton={pumpButton} /></div>
           </div>
         )}
         {picture && layout !== 'list' && (
           <div ref={areaRef} className="relative min-h-0 min-w-0 flex-1">
-            <Stage area={area} plan={picture} night={night} {...onPicture} pinned={pinned} onError={() => setFailed(src)} />
+            <Stage area={area} plan={picture} night={night} {...onPicture} pinned={pinned} pumpButton={pumpButton} onError={() => setFailed(src)} />
           </div>
         )}
         {layout === 'below' && (
           <div className="flex shrink-0 items-start gap-8">
             {security}
             {/* Only the readings are capped and scroll: the switch says last why a press was refused. */}
-            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" flow="row" /></div>
+            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
           </div>
         )}
 
@@ -639,7 +736,7 @@ export const FloorplanTile = memo(function FloorplanTile({
             {picture && (
               <ListPicture plan={picture} night={night} {...onPicture} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
             )}
-            {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" />}
+            {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" pumpButton={pumpButton} />}
           </>
         )}
         {/* Beside a wide picture the lamps say this to the eye; the list says it to a screen reader. */}
@@ -667,7 +764,7 @@ export const FloorplanTile = memo(function FloorplanTile({
           >
             <FloorplanLightPanel
               anchor={shownPanel.anchor}
-              opener={shownPanel.opener}
+              opener={openTank ? null : shownPanel.opener}
               wall={wall}
               onClose={closePanel}
               planId={config.plan_id}
@@ -689,7 +786,7 @@ export const FloorplanTile = memo(function FloorplanTile({
 
 export const LiveFloorplanTile = memo(function LiveFloorplanTile({
   config, ...rest
-}: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'onOpenSecuritySettings'>) {
+}: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'interactive' | 'onOpenSecuritySettings'>) {
   const { plans, error } = useFloorplans()
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
   const plan = plans?.find((p) => p.id === config.plan_id)
@@ -697,16 +794,25 @@ export const LiveFloorplanTile = memo(function LiveFloorplanTile({
   const { values, ages } = useGaugeSubset(paths)
   const engines = useEngineStatuses(paths.map(propulsionId).filter((id): id is string => id !== null))
   const tanks = useTankAlarmLevels()
+  // The pumps stream, for a tile that shows a tank and no other.
+  const tanked = bound.some((b) => b.tankSource !== undefined)
+  const [fed, setFed] = useState<PumpsFed | null>(null)
   return (
-    <FloorplanTile
-      config={config}
-      plans={plans}
-      plansError={error}
-      values={values}
-      ages={ages}
-      engines={engines}
-      tanks={tanks}
-      {...rest}
-    />
+    <>
+      {tanked && <PumpsFeed onFed={setFed} />}
+      <FloorplanTile
+        config={config}
+        plans={plans}
+        plansError={error}
+        values={values}
+        ages={ages}
+        engines={engines}
+        tanks={tanks}
+        pumps={fed?.pumps}
+        pumpsLive={fed?.live}
+        timeZone={fed?.timeZone}
+        {...rest}
+      />
+    </>
   )
 })

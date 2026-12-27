@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
+import { FloorplanTile, LiveFloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
+import type { Pump } from '@/hooks/use-pumps-state'
+import { resetQueryStore } from '@/lib/api-query'
+import { json, pump } from './fixtures/pumps'
 import { SecurityAlarmTile } from '@/components/security-alarm-tile'
 import { SecurityPinDialog } from '@/components/security-pin-dialog'
 import type { SecurityStatus } from '@/hooks/use-alarms'
@@ -16,6 +19,12 @@ vi.mock('@/hooks/use-alarms', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/use-alarms')>()),
   useSecurityStatus: () => heard,
 }))
+
+const pumpsRead = vi.hoisted(() => vi.fn())
+vi.mock('@/hooks/use-pumps-state', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/hooks/use-pumps-state')>()
+  return { ...real, usePumpsState: () => { pumpsRead(); return real.usePumpsState() } }
+})
 
 // The tile measures itself; a test says how big it is.
 const size = stubFloorplanSize()
@@ -447,5 +456,266 @@ describe('the security alarm switch', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+const BLACK_PATH = 'tanks.blackWater.1.currentLevel'
+const BLACK: FloorplanReading = { kind: 'equipment', equipment_id: 'black-1', suffix: 'currentLevel', label: '', pin: null }
+const pinnedBlack = (label_y = 1.1): FloorplanReading => ({ ...BLACK, pin: { x: 0.5, y: 0.5, label_y, side: 'right' } })
+const blackCtx: EquipmentTileContext = { ...ctx, items: [...ctx.items, { id: 'black-1', name: 'Black tank', sources: { tank: 'tanks.blackWater.1' }, profile_id: '' }] }
+const blackTanks = [{ id: 'blackWater.1', label: 'Black water PORT', kind: 'waste', warn_percent: 80, alarm_percent: 90 } as TankLevel]
+const macerator = (over: Partial<Pump> = {}) => pump({ tank_id: 'blackWater.1', ...over })
+const running = macerator({ state: 'on', pumping: true })
+
+function pumped(readings: FloorplanReading[] = [BLACK], over: Partial<FloorplanTileProps> = {}): FloorplanTileProps {
+  return props(readings, {
+    ctx: blackCtx, tanks: blackTanks, values: { [BLACK_PATH]: 0.45 }, ages: { [BLACK_PATH]: 1 },
+    pumps: [macerator()], pumpsLive: true, interactive: true, timeZone: 'UTC', ...over,
+  })
+}
+
+const pumpButtons = () => screen.queryAllByRole('button', { name: /Opens the pump controls\.$/ })
+const pumpPanel = () => screen.queryByRole('button', { name: /^(Start|Stop)$/ })
+const openPumps = async () => {
+  fireEvent.click(pumpButtons()[0])
+  await screen.findByText('Macerator port')
+}
+
+describe('a tank reading with a pump', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json({ runs: [] }))))
+  })
+  afterEach(() => {
+    resetQueryStore()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['a row beside the picture', 1400, [BLACK]],
+    ['a label on the picture', 1400, [pinnedBlack()]],
+    ['a row under the picture', 1100, [BLACK]],
+    ['a row in the list', 500, [BLACK]],
+    ['a pinned reading in the list', 500, [pinnedBlack()]],
+  ])('is one button as %s', async (_name, width, readings) => {
+    size.bodyWidth = width
+    render(<FloorplanTile {...pumped(readings)} />)
+    expect(pumpButtons()).toHaveLength(1)
+    const button = pumpButtons()[0]
+    expect(button).toHaveAccessibleName('Black tank, 45.0%. Opens the pump controls.')
+    expect(button).toHaveClass('focus-visible:ring-2')
+    // 44 px either way: a row really is, and a label only reaches that far.
+    const label = button.dataset.testid === 'pin-label'
+    expect(button.classList.contains('min-h-11')).toBe(!label)
+    expect(button.classList.contains('after:-inset-y-2.5')).toBe(label)
+    await openPumps()
+    expect(screen.getByText('Black water PORT')).toBeInTheDocument()
+    expect(screen.getByText('45%')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
+  })
+
+  it('names the warning and the pump in the button', () => {
+    render(<FloorplanTile {...pumped([BLACK], { values: { [BLACK_PATH]: 0.85 }, pumps: [running] })} />)
+    expect(pumpButtons()[0]).toHaveAccessibleName('Black tank, 85.0%, above warning level, Pumping. Opens the pump controls.')
+  })
+
+  it('keeps the pumps working with no reading, and gives the panel no level', async () => {
+    render(<FloorplanTile {...pumped([BLACK], { ages: { [BLACK_PATH]: 500 } })} />)
+    expect(pumpButtons()[0]).toHaveAccessibleName('Black tank, —, No reading for 8m. Opens the pump controls.')
+    await openPumps()
+    expect(screen.queryByText('45%')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
+  })
+
+  it('shows state and no buttons to a session that cannot write', async () => {
+    render(<FloorplanTile {...pumped([BLACK], { readOnly: true })} />)
+    await openPumps()
+    expect(screen.getByText("View only: this sign-in can't switch the pump.")).toBeInTheDocument()
+    expect(pumpPanel()).toBeNull()
+  })
+
+  it.each([
+    ['no pump is on the tank', { pumps: [macerator({ tank_id: 'blackWater.2' })] }],
+    ['the pump has no tank id', { pumps: [macerator({ tank_id: '' })] }],
+    ['the tile is on a wall display', { interactive: false }],
+    ['the layout is being edited', { editing: true }],
+  ])('is plain when %s', (_name, over) => {
+    render(<FloorplanTile {...pumped([BLACK, pinnedBlack()], over)} />)
+    expect(pumpButtons()).toHaveLength(0)
+  })
+
+  it.each([1400, 500])('says Pumping on a wall display too, at %s px', (width) => {
+    size.bodyWidth = width
+    render(<FloorplanTile {...pumped([BLACK], { interactive: false, pumps: [running] })} />)
+    expect(screen.getByText('Pumping')).toHaveClass('text-muted-foreground')
+    expect(items()).toEqual(['Black tank, 45.0%, Pumping'])
+  })
+
+  it('says Still on in red, even with no level', () => {
+    render(<FloorplanTile {...pumped([pinnedBlack()], { pumps: [macerator({ state: 'on', still_on: true, pumping: true })], values: {}, ages: {} })} />)
+    expect(screen.getByText('Still on')).toHaveClass('text-red-600')
+    expect(screen.queryByText('Pumping')).toBeNull()
+  })
+
+  it.each([
+    ['the pumps stream is lost', { pumpsLive: false, pumps: [running] }],
+    ['the pumps stream is lost, with a pump left on', { pumpsLive: false, pumps: [macerator({ state: 'on', still_on: true })] }],
+    ['the level is old', { pumps: [running], ages: { [BLACK_PATH]: 500 } }],
+    ['the pump is idle', { pumps: [macerator()] }],
+  ])('says nothing of the pump when %s', (_name, over) => {
+    render(<FloorplanTile {...pumped([BLACK], over)} />)
+    expect(screen.queryByText('Pumping')).toBeNull()
+    expect(screen.queryByText('Still on')).toBeNull()
+  })
+
+  it('makes room for the pump line in a label off the picture', () => {
+    const lineTop = (pumps: Pump[]) => {
+      const view = render(<FloorplanTile {...pumped([pinnedBlack(1.01)], { pumps })} />)
+      const top = parseFloat(screen.getByTestId('pin-label').style.top)
+      view.unmount()
+      return top
+    }
+    expect(lineTop([running])).not.toBe(lineTop([macerator()]))
+  })
+
+  it.each([
+    ['the layout is edited', { editing: true }],
+    ['the tile stops being interactive', { interactive: false }],
+    ['the pump leaves the list', { pumps: [] }],
+    ['the plan changes', { config: { plan_id: 'plan-2', readings: [BLACK] } }],
+  ])('closes its panel when %s, and keeps it closed', async (_name, over) => {
+    const view = render(<FloorplanTile {...pumped()} />)
+    await openPumps()
+    view.rerender(<FloorplanTile {...pumped([BLACK], over)} />)
+    await waitFor(() => expect(pumpPanel()).toBeNull())
+    view.rerender(<FloorplanTile {...pumped()} />)
+    expect(pumpButtons()).toHaveLength(1)
+    expect(pumpPanel()).toBeNull()
+  })
+
+  it('keeps its panel when the picture fails and the reading moves to the list', async () => {
+    render(<FloorplanTile {...pumped()} />)
+    await openPumps()
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    expect(screen.getByTestId('floorplan-body')).toHaveAttribute('data-layout', 'list')
+    await waitFor(() => expect(pumpPanel()).not.toBeNull())
+  })
+})
+
+describe('a tank label beside a lamp', () => {
+  const LAMP_PLAN: FloorplanSummary = {
+    ...PLAN,
+    lights: [{ label: 'Galley', image: 'galley.webp', path: 'electrical.switches.czone.galley', dimmable: false, lamps: [[0.5, 0.5]] }],
+  }
+  const lit = (over: Partial<FloorplanTileProps> = {}) => pumped([pinnedBlack(0.5)], {
+    plans: [LAMP_PLAN],
+    values: { [BLACK_PATH]: 0.45, 'electrical.switches.czone.galley.state': 0 },
+    ages: { [BLACK_PATH]: 1, 'electrical.switches.czone.galley.state': 1 },
+    ...over,
+  })
+  const lightPanel = () => screen.queryByRole('dialog', { name: 'Galley' })
+  const rect = (el: Element, top: number, height: number, left = 0, width = 1000) => {
+    el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) })
+  }
+  /** The lamp is at 500, 250 on the screen; the label is drawn from `labelTop`, 42 px tall. */
+  const stand = (labelTop: number) => {
+    const box = screen.getByRole('img', { name: 'Main deck' }).parentElement!
+    rect(box, 0, 500)
+    Object.defineProperty(box, 'clientWidth', { value: 1000, configurable: true })
+    Object.defineProperty(box, 'clientHeight', { value: 500, configurable: true })
+    rect(screen.getByTestId('pin-label'), labelTop, 42, 480, 100)
+  }
+  const tap = (el: Element, y: number) => fireEvent.click(el, { clientX: 500, clientY: y, detail: 1 })
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json({ runs: [], lights: [] }))))
+  })
+  afterEach(() => {
+    resetQueryStore()
+    vi.unstubAllGlobals()
+  })
+
+  it('gives a tap on the lamp, in the label\'s larger touch area, to the lamp', async () => {
+    render(<FloorplanTile {...lit()} />)
+    stand(258)
+    tap(pumpButtons()[0], 250)
+    expect(await screen.findByRole('dialog', { name: 'Galley' })).toBeInTheDocument()
+    expect(screen.queryByText('Macerator port')).toBeNull()
+  })
+
+  it('opens the pumps from a tap on the label itself, and the tap does not reach the picture', async () => {
+    render(<FloorplanTile {...lit()} />)
+    stand(240)
+    tap(pumpButtons()[0], 250)
+    expect(await screen.findByText('Macerator port')).toBeInTheDocument()
+    expect(lightPanel()).toBeNull()
+  })
+
+  it('keeps one panel open: each closes the other', async () => {
+    size.bodyWidth = 500
+    render(<FloorplanTile {...lit()} />)
+    const lightButton = screen.getByRole('button', { name: /Opens the light's controls/ })
+    fireEvent.click(lightButton)
+    expect(await screen.findByRole('dialog', { name: 'Galley' })).toBeInTheDocument()
+    fireEvent.click(pumpButtons()[0])
+    expect(await screen.findByText('Macerator port')).toBeInTheDocument()
+    await waitFor(() => expect(lightPanel()).toBeNull())
+    fireEvent.click(lightButton)
+    expect(await screen.findByRole('dialog', { name: 'Galley' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Macerator port')).toBeNull())
+  })
+})
+
+describe('a pump panel that is open', () => {
+  it('has the focus itself, so Enter held on the reading never starts the pump', async () => {
+    render(<FloorplanTile {...pumped()} />)
+    pumpButtons()[0].focus()
+    fireEvent.click(pumpButtons()[0], { detail: 0 })
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus())
+  })
+
+  it('stays open while a picture that failed is asked for again', async () => {
+    vi.useFakeTimers()
+    size.bodyWidth = 500
+    render(<FloorplanTile {...pumped()} />)
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    fireEvent.click(pumpButtons()[0])
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(pumpPanel()).not.toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    fireEvent.error(screen.getByRole('img', { name: 'Main deck' }))
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(pumpPanel()).not.toBeNull()
+    vi.useRealTimers()
+  })
+
+  it('gives a row in the list a real height, not a touch area a scroller would clip', () => {
+    render(<FloorplanTile {...pumped()} />)
+    expect(pumpButtons()[0]).toHaveClass('min-h-11')
+    expect(pumpButtons()[0].className).not.toContain('after:')
+  })
+})
+
+describe('the pumps stream', () => {
+  beforeEach(() => {
+    pumpsRead.mockClear()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(json([]))))
+  })
+  afterEach(() => {
+    resetQueryStore()
+    vi.unstubAllGlobals()
+  })
+
+  const live = (readings: FloorplanReading[]) => (
+    <LiveFloorplanTile config={{ plan_id: '', readings }} ctx={blackCtx} distanceUnits="metric" night={false} editing={false} interactive onConfigure={() => {}} />
+  )
+
+  it('is read only when some reading is a tank', () => {
+    render(live([built('depth'), COOLANT]))
+    expect(pumpsRead).not.toHaveBeenCalled()
+  })
+
+  it('is read for a tank', () => {
+    render(live([BLACK]))
+    expect(pumpsRead).toHaveBeenCalled()
   })
 })

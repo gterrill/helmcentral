@@ -94,7 +94,7 @@ const selectTanks = (state: TanksStateValue) => state.tanks
 function sameLevels(a: TankLevel[], b: TankLevel[]): boolean {
   return a.length === b.length && a.every((tank, i) => {
     const other = b[i]
-    return tank.id === other.id && tank.kind === other.kind && tank.warn_percent === other.warn_percent
+    return tank.id === other.id && tank.label === other.label && tank.kind === other.kind && tank.warn_percent === other.warn_percent
       && tank.alarm_percent === other.alarm_percent && tank.alarms_off === other.alarms_off
   })
 }
