@@ -261,7 +261,7 @@ export function FloorplanLightPanel({ anchor, opener, wall, onClose, ...controls
       // The panel itself, so no button is one Enter away from a tap.
       initialFocus={popup}
       finalFocus={() => (opener?.isConnected ? opener : false)}
-      className={cn('max-h-(--available-height) w-[min(92vw,18rem)] overflow-y-auto p-3', wall?.rotate === 180 && 'rotate-180')}
+      className={cn('max-h-(--available-height) w-[min(92vw,18rem)] overflow-y-auto p-3', wall?.rotate === 180 && 'origin-center rotate-180')}
       onPointerDown={touched}
       onPointerMove={touched}
       onPointerUp={touched}

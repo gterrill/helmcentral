@@ -562,6 +562,9 @@ describe('on a wall display', () => {
     boat(props(), { wall: { ...WALL, rotate } })
     await open()
     expect(panel().classList.contains('rotate-180')).toBe(turned)
+    // About its own middle: about the lamp, it would swing off the screen.
+    expect(panel().classList.contains('origin-center')).toBe(turned)
+    expect(panel().classList.contains('origin-(--transform-origin)')).toBe(!turned)
   })
 
   it('closes after 30 s without a pointer or a key', async () => {
