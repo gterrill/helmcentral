@@ -172,6 +172,15 @@ The pictures are stacked images in one box, with no canvas and no WebGL.
 A light is **on** when `.state` is 1 and, if it dims, its level is above 0. A
 circuit that doesn't dim draws at full brightness.
 
+A light's picture is mounted only at night and only while the light is on, so a
+wall display isn't holding a full-size picture for every dark circuit. There is
+no fade. Until one has loaded, and if it won't, that light's lamps get amber
+dots; the tile asks for a failed picture again after a minute, so a lit circuit
+never looks dark.
+
+Lamps are amber dots, so reading pins are drawn in the text colour. Two kinds of
+amber dot on one picture couldn't be told apart.
+
 The tile measures itself, not the window:
 
 | Tile width | Layout |
@@ -248,6 +257,9 @@ equipment with rules of its own.
 - **A light that contradicts its manifest,** by reporting a level when it isn't
   marked `dimmable` or the reverse, is treated the same way, and its panel says
   "The plan doesn't match this circuit."
+- **The header counts the lights:** "3 lights on", "All lights off", or "3
+  lights on, 2 silent". A mismatched light counts as silent. "All lights off"
+  needs every light known.
 - **Every light silent:** the header says "Lights not reporting". The readings
   carry on.
 - **Equipment deleted:** the reading says so, and doesn't fall back to a path.

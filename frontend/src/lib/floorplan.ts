@@ -6,6 +6,15 @@
 import { apiBaseUrl } from '@/config/api'
 import { FLOORPLAN_LABEL_Y_MAX, FLOORPLAN_LABEL_Y_MIN, type FloorplanPin } from '@/lib/dashboard-widgets'
 
+/** A lighting circuit a plan names: its switch, its own picture, and where its lamps are. */
+export interface FloorplanLight {
+  label: string
+  image: string
+  path: string
+  dimmable: boolean
+  lamps: [number, number][]
+}
+
 /** A plan as GET /api/floorplans lists it. */
 export interface FloorplanSummary {
   id: string
@@ -13,7 +22,7 @@ export interface FloorplanSummary {
   size: [number, number]
   night: string
   day: string
-  light_count: number
+  lights: FloorplanLight[]
   uploaded_at: string
 }
 
@@ -111,8 +120,12 @@ export function fitPicture(area: { w: number; h: number }, aspect: number, above
   return { height, above: room(above, height), below: room(below, height) }
 }
 
+export function floorplanFileUrl(plan: FloorplanSummary, file: string): string {
+  return `${apiBaseUrl}/api/floorplans/${encodeURIComponent(plan.id)}/${encodeURIComponent(file)}`
+}
+
 export function floorplanPictureUrl(plan: FloorplanSummary, night: boolean): string {
-  return `${apiBaseUrl}/api/floorplans/${encodeURIComponent(plan.id)}/${encodeURIComponent(night ? plan.night : plan.day)}`
+  return floorplanFileUrl(plan, night ? plan.night : plan.day)
 }
 
 interface Box { left: number; top: number; width: number; height: number }

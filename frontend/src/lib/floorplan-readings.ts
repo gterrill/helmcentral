@@ -131,7 +131,7 @@ export interface FloorplanLive {
 type Read = { value: number } | { note: string }
 
 /** One value, or why it can't be shown. */
-function read(live: FloorplanLive, path: string): Read {
+export function read(live: Pick<FloorplanLive, 'values' | 'ages'>, path: string): Read {
   const age = live.ages[path] ?? null
   if (isStale(age)) return { note: `No reading for ${formatDataAge(age)}` }
   const value = live.values[path]

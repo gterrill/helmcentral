@@ -61,7 +61,7 @@ type floorplanLight struct {
 	Label    string      `json:"label"`
 	Image    string      `json:"image"`
 	Path     string      `json:"path"`
-	Dimmable bool        `json:"dimmable,omitempty"`
+	Dimmable bool        `json:"dimmable"`
 	Lamps    [][]float64 `json:"lamps"`
 }
 
@@ -76,19 +76,37 @@ type floorplan struct {
 }
 
 type floorplanSummary struct {
-	ID         string    `json:"id"`
-	Name       string    `json:"name"`
-	Size       []int     `json:"size"`
-	Night      string    `json:"night"`
-	Day        string    `json:"day"`
-	LightCount int       `json:"light_count"`
-	UploadedAt time.Time `json:"uploaded_at"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Size  []int  `json:"size"`
+	Night string `json:"night"`
+	Day   string `json:"day"`
+	// Lights is in manifest order, and never null.
+	Lights     []floorplanLight `json:"lights"`
+	UploadedAt time.Time        `json:"uploaded_at"`
 }
 
 func (p *floorplan) summary() floorplanSummary {
 	m := p.Manifest
 	return floorplanSummary{ID: p.ID, Name: m.Name, Size: m.Size, Night: m.Night, Day: m.Day,
-		LightCount: len(m.Lights), UploadedAt: p.UploadedAt}
+		Lights: append([]floorplanLight{}, m.Lights...), UploadedAt: p.UploadedAt}
+}
+
+// floorplanLightPaths is what the stream has to send for a plan's lights: the
+// state and the level of each, dimmable or not, so the tile can tell a circuit
+// that doesn't match the plan. A missing plan has none. Reads memory only.
+func floorplanLightPaths(id string) []string {
+	floorplans.mu.RLock()
+	defer floorplans.mu.RUnlock()
+	p := floorplans.plans[id]
+	if p == nil {
+		return nil
+	}
+	var paths []string
+	for _, light := range p.Manifest.Lights {
+		paths = append(paths, light.Path+".state", light.Path+".dimmingLevel")
+	}
+	return paths
 }
 
 // floorplans is the manifests held in memory. Lock order: dashboardPagesMu
@@ -475,28 +493,47 @@ func uploadFloorplanHandler(c echo.Context) error {
 		return storeFailed(err)
 	}
 
+	if err := addFloorplan(unpacked, p); err != nil {
+		return storeFailed(err)
+	}
+	return c.JSON(http.StatusCreated, p.summary())
+}
+
+// addFloorplan moves an unpacked plan into service.
+func addFloorplan(unpacked string, p *floorplan) error {
 	floorplans.mu.Lock()
 	defer floorplans.mu.Unlock()
-	if err := os.Rename(unpacked, filepath.Join(dir, p.ID)); err != nil {
-		return storeFailed(err)
+	if err := os.Rename(unpacked, filepath.Join(floorplansDirPath(), p.ID)); err != nil {
+		return err
 	}
 	if floorplans.plans == nil {
 		floorplans.plans = map[string]*floorplan{}
 	}
 	floorplans.plans[p.ID] = p
-	return c.JSON(http.StatusCreated, p.summary())
+	return nil
 }
 
-// GET /api/floorplans
-func listFloorplansHandler(c echo.Context) error {
+// floorplanSummaries is every plan in memory, or why they couldn't be read.
+func floorplanSummaries() ([]floorplanSummary, error) {
 	floorplans.mu.RLock()
 	defer floorplans.mu.RUnlock()
 	if floorplans.err != nil {
-		return floorplanError(c, http.StatusInternalServerError, floorplansUnreadableMessage)
+		return nil, floorplans.err
 	}
 	out := []floorplanSummary{}
 	for _, p := range floorplans.plans {
 		out = append(out, p.summary())
+	}
+	return out, nil
+}
+
+// GET /api/floorplans
+func listFloorplansHandler(c echo.Context) error {
+	// No answer is written under floorplans.mu: the gauge stream takes it on
+	// every build, so a slow client would freeze everybody's readings.
+	out, err := floorplanSummaries()
+	if err != nil {
+		return floorplanError(c, http.StatusInternalServerError, floorplansUnreadableMessage)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].UploadedAt.Equal(out[j].UploadedAt) {

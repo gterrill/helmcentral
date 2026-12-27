@@ -392,8 +392,19 @@ house bank charge sits beside the picture.
 - **Missing readings:** A reading that stops reporting shows `—` with how long
   it's been. The rest of the tile carries on.
 
-Lights in a package aren't shown yet, and you can't switch anything from this
-tile.
+If your package describes [lights](../how-to/build-a-floorplan-package.md#lights),
+the tile shows which are on:
+
+- **By night:** On a dark screen and on wall displays, a light that's on lights up
+  its part of the picture, dimmed as far as the circuit is.
+- **By day:** On a light screen, an amber dot marks each lamp that's on.
+- **Silent lights:** A hollow ring marks each lamp of a light that isn't
+  reporting, because a dark lamp alone would look switched off.
+- **The count:** The top of the tile says how many are on, such as "3 lights on,
+  2 silent".
+
+The tile shows lights but can't switch them yet. It can switch the security
+alarm, if you turn that option on.
 
 See [Build a floorplan package](../how-to/build-a-floorplan-package.md) and [Put
 readings on a floorplan](../how-to/put-readings-on-a-floorplan.md).

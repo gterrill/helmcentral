@@ -122,7 +122,7 @@ func floorplanTest(t *testing.T) string {
 	return dir
 }
 
-func uploadPlan(t *testing.T, packed []byte, role string) (int, map[string]any) {
+func planUploadRequest(t *testing.T, packed []byte) *http.Request {
 	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
@@ -134,6 +134,12 @@ func uploadPlan(t *testing.T, packed []byte, role string) (int, map[string]any) 
 	mw.Close()
 	req := httptest.NewRequest(http.MethodPost, "/api/floorplans", &body)
 	req.Header.Set(echo.HeaderContentType, mw.FormDataContentType())
+	return req
+}
+
+func uploadPlan(t *testing.T, packed []byte, role string) (int, map[string]any) {
+	t.Helper()
+	req := planUploadRequest(t, packed)
 	rec := httptest.NewRecorder()
 	c := echo.New().NewContext(req, rec)
 	if role != "" {
@@ -205,7 +211,7 @@ func TestFloorplanUploadAndList(t *testing.T) {
 	}
 	p := plans[0]
 	if p["id"] != id || p["name"] != "Test deck" || p["night"] != "night.png" || p["day"] != "day.jpg" ||
-		p["light_count"] != float64(1) || p["uploaded_at"] == "" {
+		len(p["lights"].([]any)) != 1 || p["uploaded_at"] == "" {
 		t.Fatalf("summary: %v", p)
 	}
 	if size := p["size"].([]any); size[0] != float64(40) || size[1] != float64(20) {
