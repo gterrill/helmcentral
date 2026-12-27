@@ -129,6 +129,10 @@ The lights come from the plan, so there's nothing to set up on the tile.
   still gets the list.
 - **Switching:** Tap a lamp, or a light's row in the list, to open its panel. The
   tap opens the lamp nearest to your finger.
+- **Tank pumps:** A tank that has a pump opens the pump's controls when you tap
+  its reading, as on the Tanks tile. Its reading says "Pumping" while the pump
+  runs, or "Still on" in red when the pump hasn't stopped as it should. A wall
+  display shows those words but doesn't open the controls.
 - **A light picture that won't load:** Its lamps get amber dots, and the tile
   asks for the picture again after a minute.
 - **Layout:** A tile 1340 pixels wide or more puts the unpinned readings in a

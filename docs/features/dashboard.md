@@ -422,6 +422,10 @@ You can switch the lights from the tile too:
   here." The same goes for a light that isn't reporting. A switch that belongs to
   an item in Equipment, such as a pump, can't be switched here either.
 
+If a tank on the tile has a pump, tap the tank's reading to start or stop it. The
+reading says "Pumping" while the pump runs. You can't run a pump from a wall
+display. See [Tank pumps](tank-pumps.md).
+
 The tile can also switch the security alarm, if you turn that option on.
 
 See [Build a floorplan package](../how-to/build-a-floorplan-package.md) and [Put
