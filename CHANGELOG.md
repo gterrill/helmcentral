@@ -27,8 +27,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   move it, and turn on **Show the security alarm switch** to have Off, Aboard and
   Away on the tile too. If your package describes lights, the tile shows which
   are on: lit up on the night picture, amber dots on the day one and hollow rings
-  for a light that isn't reporting, with a count at the top. It can't switch them
-  yet. See
+  for a light that isn't reporting, with a count at the top. Tap a lamp to turn
+  its light on or off and set its brightness. This only works for lights your
+  switching system lets SignalK control, and the panel tells you when it doesn't.
+  See
   [Build a floorplan package](docs/how-to/build-a-floorplan-package.md) and
   [Put readings on a floorplan](docs/how-to/put-readings-on-a-floorplan.md).
 

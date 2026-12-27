@@ -111,14 +111,13 @@ floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
 | Anchor | Your distance from the anchor against the alarm radius, such as "12 of 40 m", or "Not anchored". |
 | Equipment reading | One measure from the item's profile, or its tank level. A tank also gets a thin level bar with a mark at its warning level. |
 
-The lights come from the plan, so there's nothing to set up on the tile. It
-shows them but can't switch them yet.
+The lights come from the plan, so there's nothing to set up on the tile.
 
 | Light | On the picture | In the list |
 | --- | --- | --- |
 | On, night picture | Its own picture adds light, as bright as the circuit is dimmed. | "60%", or "On" if it doesn't dim |
 | On, day picture | An amber dot at each lamp. | The same |
-| Off | Nothing. | "Off" |
+| Off | A small dim dot at each lamp. | "Off" |
 | Not reporting | A hollow ring at each lamp. | `—` and why, such as "No reading for 3m" |
 | Doesn't match the plan | A hollow ring at each lamp. | `—` and "The plan doesn't match this circuit" |
 
@@ -128,6 +127,8 @@ shows them but can't switch them yet.
 - **Where the list is:** A narrow tile lists the lights by name under the
   readings. A wider tile draws them on the picture only, though a screen reader
   still gets the list.
+- **Switching:** Tap a lamp, or a light's row in the list, to open its panel. The
+  tap opens the lamp nearest to your finger.
 - **A light picture that won't load:** Its lamps get amber dots, and the tile
   asks for the picture again after a minute.
 - **Layout:** A tile 1340 pixels wide or more puts the unpinned readings in a
@@ -148,6 +149,20 @@ shows them but can't switch them yet.
 - **Deleted equipment:** The reading says "Equipment removed".
 - **Warning colours:** Equipment readings and tank levels turn amber or red with
   a warning triangle. The boat-wide readings don't, apart from the solar note.
+
+| In the panel | What it does |
+| --- | --- |
+| On, Off | Sends one command. The panel says "Turning on…" or "Turning off…" until the light reports the change. |
+| Brightness | From 1% to 100%, for a light that dims. It's sent when you let go. While the light is off it says "Turn the light on first." |
+
+| The panel says | What it means |
+| --- | --- |
+| "This light can't be switched from here." | Your switching system doesn't let SignalK control this light. |
+| "Galley Lights didn't confirm. Check the light." | The command may have been sent, but the light didn't report the change. |
+| "On, but dimmed to 0%." | The light is on with no brightness, so the picture shows it as off. Move the slider to bring it up. |
+| "Galley Lights belongs to Galley pump in Equipment, so it can't be switched here." | An item in Equipment has this switch. |
+| "This floorplan has changed. Reload the page." | The plan was replaced or deleted. |
+| "View only: this sign-in can't switch the light." | Sign in as someone who can make changes. |
 
 ## Wind fields
 

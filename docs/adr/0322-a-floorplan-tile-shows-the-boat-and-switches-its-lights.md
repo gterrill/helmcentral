@@ -172,6 +172,9 @@ The pictures are stacked images in one box, with no canvas and no WebGL.
 A light is **on** when `.state` is 1 and, if it dims, its level is above 0. A
 circuit that doesn't dim draws at full brightness.
 
+A light that is off has a small dim dot at each lamp, day and night. Without one
+there would be nothing to aim at.
+
 A light's picture is mounted only at night and only while the light is on, so a
 wall display isn't holding a full-size picture for every dark circuit. There is
 no fade. Until one has loaded, and if it won't, that light's lamps get amber
@@ -205,6 +208,15 @@ Tapping a lamp opens a panel with the light's name, On and Off, and a level slid
 if it dims. The first tap switches nothing. Lamps on different circuits sit
 centimetres apart on the plan, and a thumb covers several.
 
+The picture is one surface: a tap goes to the nearest lamp within 22 px, a tap on
+a label goes nowhere, and a press that moves more than 10 px is a scroll. Separate
+buttons that size would overlap. Each light also has one real button, in the list,
+for the keyboard and a screen reader. The open light's lamps wear a ring. While
+the page is being edited nothing can be tapped.
+
+On a wall display the panel closes after 30 seconds untouched and when the page
+turns, so the next person doesn't find a slider under their hand.
+
 - **The browser names a light, never a path.** It sends the plan, the light's index
   and `{"on": true}` or `{"level": 0.6}`. The server finds the path in the
   manifest.
@@ -228,7 +240,7 @@ centimetres apart on the plan, and a thumb covers several.
 - **A command finishes though the browser leaves.** The server follows it for up to
   25 seconds and keeps the circuit claimed until it has an answer.
 - **The picture waits for the boat.** The panel says "Turning on" until the reading
-  changes. The light is never drawn on because somebody pressed On.
+  changes, or for 5 seconds after the command is accepted. The light is never drawn on because somebody pressed On.
 - **A failure stays in the panel,** in words: "Galley Lights didn't confirm. Check
   the light." Every failure where the command may have gone reads that way: a
   5xx, even the bridge's own 503, a dropped connection, a request still pending
@@ -267,7 +279,7 @@ equipment with rules of its own.
   never keeps its last value. Each reading is judged alone: a dead tank sender
   says nothing about the wind.
 - **A light with no fresh reading** draws dark. Its lamps show a hollow ring, not
-  nothing, because dark alone reads as off. Its panel says "No reading" and offers
+  the dim dot, which means off. Its panel says "No reading" and offers
   no switch.
 - **A light that contradicts its manifest,** by reporting a level when it isn't
   marked `dimmable` or the reverse, is treated the same way, and its panel says
@@ -326,7 +338,9 @@ blocks every light. Adding a light to that list is what waits for the test: ever
 switchable light goes on, off and, if it dims, to a set level, with the operator
 at the switching display. ADR 0319 set that rule after a pump that started would
 not stop. Before the test, every switch on the allowed list that isn't a light
-must belong to an equipment item.
+must belong to an equipment item, and the bridge must be the version that judges
+commands from the display's current session and refuses a level for a light that
+is off.
 
 ## To test at the boat
 
