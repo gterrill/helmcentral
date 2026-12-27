@@ -98,6 +98,7 @@ import { useForecastSunTimes } from '@/hooks/use-weather-forecast'
 import { useAuth } from '@/hooks/use-auth'
 import { useDarkMode } from '@/hooks/use-dark-mode'
 import { selectTimeZone } from '@/lib/vessel-time'
+import { WALL_IDLE_CLOSE_MS } from '@/lib/wall-idle'
 import { FORECAST_REFRESH_SECONDS, fallbackAssistantVoiceConfig } from '@/config/app-config'
 import { useAppConfig } from '@/hooks/use-app-config'
 import { useMateVoice } from '@/hooks/use-mate-voice'
@@ -303,9 +304,6 @@ const NOTE_EDITOR_PREFETCH_IDLE_TIMEOUT_MS = 2000
 // How long the full screen swipe-paging toast (the page name + "n / total"
 // pill) stays up after a swipe changes the page, before it clears itself.
 const SWIPE_PAGE_TOAST_MS = 1500
-
-// How long a wall display's PIN prompt waits untouched before it cancels itself.
-const WALL_PIN_IDLE_MS = 30_000
 
 /**
  * ADR 0110: `/` (and every other collapse-to-first-page case — an unknown
@@ -1889,7 +1887,7 @@ function AppShell() {
             <DisplayUpdatedNotice current={versionWatch.current} />
             {/* The wall has no keyboard: it types on the keypad, and a prompt
                 left alone closes so it never stays over the wall's pages. */}
-            <SecurityPinDialog idleCancelMs={WALL_PIN_IDLE_MS} upsideDown={wallDisplay.rotate === 180} focusBox={false} />
+            <SecurityPinDialog idleCancelMs={WALL_IDLE_CLOSE_MS} upsideDown={wallDisplay.rotate === 180} focusBox={false} />
           </>
         }
       >

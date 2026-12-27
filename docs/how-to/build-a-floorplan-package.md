@@ -57,7 +57,12 @@ what's wrong when you upload.
 ## Lights
 
 A package can also describe up to 32 lights, and the tile shows which of them
-are on. It can't switch them yet. If you don't want lights, leave them out.
+are on. Tapping a lamp opens a panel that switches its light, if your switching
+system lets SignalK control it. If you don't want lights, leave them out.
+
+Only list lights here. Anything you list can be switched with a tap, so don't
+add a pump or a heater as a light. Add those to Equipment instead, where they
+get a time limit and their own alarms.
 
 Each light needs a picture of its own. Draw that circuit's light alone on black
 at full brightness, from the same view and at the same size as your night

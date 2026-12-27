@@ -398,13 +398,31 @@ the tile shows which are on:
 - **By night:** On a dark screen and on wall displays, a light that's on lights up
   its part of the picture, dimmed as far as the circuit is.
 - **By day:** On a light screen, an amber dot marks each lamp that's on.
+- **Lights that are off:** A small dim dot marks each lamp, so that you can see
+  where to tap.
 - **Silent lights:** A hollow ring marks each lamp of a light that isn't
-  reporting, because a dark lamp alone would look switched off.
+  reporting, because a dim dot would look switched off.
 - **The count:** The top of the tile says how many are on, such as "3 lights on,
   2 silent".
 
-The tile shows lights but can't switch them yet. It can switch the security
-alarm, if you turn that option on.
+You can switch the lights from the tile too:
+
+- **Opening a light:** Tap a lamp, or the light's row on a narrow tile. A panel
+  opens with **On**, **Off** and, if the light dims, a **Brightness** slider. The
+  tap itself never switches anything, because lamps can sit close together. The
+  light you opened gets a ring around its lamps.
+- **Waiting for the boat:** The panel says "Turning on…" until the light reports
+  that it's on. If it doesn't, the panel says so and asks you to check the light.
+  Helmcentral never sends the command again by itself.
+- **Brightness:** The slider only works while the light is on.
+- **Wall displays:** You can switch lights there as well. The panel closes after
+  30 seconds untouched and when the page changes.
+- **Lights it can't switch:** Your switching system has to let SignalK control
+  the light. When it doesn't, the panel says "This light can't be switched from
+  here." The same goes for a light that isn't reporting. A switch that belongs to
+  an item in Equipment, such as a pump, can't be switched here either.
+
+The tile can also switch the security alarm, if you turn that option on.
 
 See [Build a floorplan package](../how-to/build-a-floorplan-package.md) and [Put
 readings on a floorplan](../how-to/put-readings-on-a-floorplan.md).
