@@ -53,6 +53,12 @@ type assistantPromptContext struct {
 
 	Latitude  float64
 	Longitude float64
+	// Status is the vessel state's own status ("moored", "anchored", ...), empty
+	// when it could not be read.
+	Status string
+	// PositionDoubt is why Latitude and Longitude may not be where the boat is,
+	// empty when boatPosition accepts them.
+	PositionDoubt string
 	// BoatTime is the zone the boat keeps (ADR 0230): the zone at the fix, the
 	// zone of the last fix, or UTC before any fix. The clock line reads it.
 	BoatTime boatTime
@@ -459,6 +465,22 @@ func anchorWatchScreenLine(active bool, loadErr string) string {
 	return "No watch is set."
 }
 
+// positionDoubt is why boatPosition refuses the state's position, empty when it
+// accepts it.
+func positionDoubt(state vesselStateData) string {
+	if _, _, missing := boatPosition(state); missing == "" {
+		return ""
+	}
+	if _, _, err := boatOwnPosition(state, nil); err != nil {
+		return err.Error()
+	}
+	age, known := secondsAge(state.PositionLastUpdateAge)
+	if !known {
+		return "the fix gives no timestamp, so its age is unknown"
+	}
+	return fmt.Sprintf("the last fix arrived %s ago", describeAge(age))
+}
+
 // collectAssistantPromptContext reads settings once via readSettings +
 // buildSettingsPayload, the live vessel state, the anchor watch's pinned
 // place name (winning over the roaming one), and the forecast warnings
@@ -502,6 +524,8 @@ func collectAssistantPromptContext(settingsPath string, now time.Time) assistant
 	pc.BoatTime = boatTimeForState(state, stateErr)
 	if stateErr == nil {
 		pc.VesselName = state.Name
+		pc.Status = state.Status
+		pc.PositionDoubt = positionDoubt(state)
 		pc.Latitude = state.Latitude
 		pc.Longitude = state.Longitude
 		pc.HeadingTrue = state.HeadingTrue
@@ -943,8 +967,8 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 	b.WriteString("The operator keeps passage plans on the Forecast page: stops with arrival dates and nights. Read them with get_plans, which lists " +
 		"every plan and gives the current one in full, or the one you name, with the plan's own verdict for each leg. For a leg of a plan " +
 		"quote the plan's own verdict and its limiting figure as get_plans gives them, and call assess_passage_window only for a date or time " +
-		"that is not in a plan. For a leg of a plan, " + rulePlanLegWording + ". When they mention the marina, the stay or being there, use the stop get_plans shows and its lat and lon for " +
-		"get_wind_forecast and get_tides.\n\n" +
+		"that is not in a plan. For a leg of a plan, " + rulePlanLegWording + ". When they mention a plan's marina or stay, or being there on it, use the stop get_plans shows and its lat and lon for " +
+		"get_wind_forecast and get_tides; a return from a trip ends where the trip began, as said below.\n\n" +
 
 		"You can create a plan or replace one with propose_changes on the plan record (read it first with get_plans for the id and the " +
 		"version, and with describe_record_type for the fields). The operator taps Apply, and you never say the plan is saved. " +
@@ -1169,6 +1193,13 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 		"error, say the marina could not be checked and why.\n\n" +
 		marinaMapGuidance(pc.WebSearch) +
 
+		"A return (\"back\", \"back to the marina\", \"home again\" after a trip) ends where the trip began. For a trip not yet " +
+		"started, that is the position the boat is moored or anchored at now. Once the boat is away, even at anchor, it is where this conversation says it left from. Pass that " +
+		"position to estimate_passage and get_tides. The home marina in get_vessel_particulars is a record, and is the " +
+		"destination only when the operator says home marina or names it. If the starting place isn't known, ask which " +
+		"marina. Work out the date before looking up a tide or a wind: the morning after a night away that starts " +
+		"tomorrow is the day after tomorrow. Name the weekday and date in the answer and take figures only from that day.\n\n" +
+
 		"Shape an anchorage or passage answer as a pilotage briefing, not a forecast readout. For each anchorage: " +
 		"the wind directions it is sheltered from and which would make it a lee shore, reasoned from the " +
 		"coastline and the direction it faces, plus holding, depths, swinging room and hazards where you know " +
@@ -1361,6 +1392,15 @@ func assistantSystemPromptParts(pc assistantPromptContext) (stable, live string)
 			fmt.Fprintf(&lb, "Position: %.4f, %.4f (near %s).\n\n", pc.Latitude, pc.Longitude, place)
 		} else {
 			fmt.Fprintf(&lb, "Position: %.4f, %.4f.\n\n", pc.Latitude, pc.Longitude)
+		}
+		if pc.PositionDoubt != "" {
+			fmt.Fprintf(&lb, "The position may be wrong: %s. Do not take it as the boat's berth or anchorage.\n\n", pc.PositionDoubt)
+		} else if isAnchoredOrMooredState(pc.Status) {
+			held := "anchored"
+			if strings.EqualFold(strings.TrimSpace(pc.Status), "moored") {
+				held = "moored"
+			}
+			fmt.Fprintf(&lb, "The boat is %s at this position.\n\n", held)
 		}
 	} else {
 		lb.WriteString("Position unknown: ask the operator for the vessel's position or a place name to plan around.\n\n")

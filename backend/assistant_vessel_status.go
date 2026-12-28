@@ -186,18 +186,22 @@ type vesselStatusCalibration struct {
 	// TidePercentOfStation is k as a percentage: how much of the station's range
 	// the water here runs. TideMinutesLater is how many minutes later the tide
 	// here runs than the station's; negative means it runs earlier.
-	TidePercentOfStation *float64        `json:"tide_percent_of_station,omitempty"`
-	TidePercentHalfWidth *float64        `json:"tide_percent_half_width,omitempty"`
-	TideMinutesLater     *int            `json:"tide_minutes_later,omitempty"`
-	StationDepthAtLow    *statusValue    `json:"station_depth_at_low,omitempty"`
-	ShallowestSounded    *statusInterval `json:"shallowest_sounded,omitempty"`
-	HighTideTime         string          `json:"high_tide_time,omitempty"`
-	HighNotAvailableWhy  string          `json:"high_not_available_why,omitempty"`
-	HighAtBoat           *statusInterval `json:"high_at_boat,omitempty"`
-	DeepestSounded       *statusInterval `json:"deepest_sounded,omitempty"`
-	StationName          string          `json:"station_name,omitempty"`
-	StationDistanceM     *float64        `json:"station_distance_m,omitempty"`
-	StationMatchNote     string          `json:"station_match_note,omitempty"`
+	TidePercentOfStation *float64 `json:"tide_percent_of_station,omitempty"`
+	TidePercentHalfWidth *float64 `json:"tide_percent_half_width,omitempty"`
+	TideMinutesLater     *int     `json:"tide_minutes_later,omitempty"`
+	// TimingUnknownWhy replaces the minutes, the percentages, the
+	// match note and the low and high tide times when the search ran
+	// out before the timing was found (lowWaterCalibration.TimingAtLimit).
+	TimingUnknownWhy    string          `json:"timing_unknown_why,omitempty"`
+	StationDepthAtLow   *statusValue    `json:"station_depth_at_low,omitempty"`
+	ShallowestSounded   *statusInterval `json:"shallowest_sounded,omitempty"`
+	HighTideTime        string          `json:"high_tide_time,omitempty"`
+	HighNotAvailableWhy string          `json:"high_not_available_why,omitempty"`
+	HighAtBoat          *statusInterval `json:"high_at_boat,omitempty"`
+	DeepestSounded      *statusInterval `json:"deepest_sounded,omitempty"`
+	StationName         string          `json:"station_name,omitempty"`
+	StationDistanceM    *float64        `json:"station_distance_m,omitempty"`
+	StationMatchNote    string          `json:"station_match_note,omitempty"`
 }
 
 // statusInterval is a depth with the half width of its 95% interval, both with
@@ -239,7 +243,7 @@ func calibrationWhy(code string, isPoint bool) string {
 	return calibrationNotReadyWhy[code]
 }
 
-const lowWaterStatusNote = "depth_now is the sounder's reading at the boat's own position. depth_at_low is the estimated depth there at the next low tide, less the draft (clearance), compared with the margin the operator set in Settings, Anchor Watch. method says how depth_at_low was worked out: \"station\" is depth_now less the fall the tide station predicts (tide_fall), and has no interval; \"calibrated\" is the depth the sounder's own readings at this anchorage or berth point to, with depth_at_low_half_width the 95% interval, and no tide_fall. Always name the method and give a calibrated figure with its half width. The calibration block has the hours of readings used, the tide here as a percentage of the station's, tide_minutes_later (how many minutes later the tide here runs than the station's, negative if earlier), the shallowest sounded spot, the next high and station_match_note, which you may quote; none of its figures is there until ready is true, and not_ready_why says what is missing. The verdict is too_shallow when the bottom of the interval of the most cautious figure (cautious_source) is under draft plus margin. It is the same check the Anchor Watch page shows. When tide_is_model is true the tide comes from a worldwide tide model that follows the boat, not from a tide station: say \"tide model\", never \"tide station\" or \"station\", and read \"the station\" in the lines above as the tide model."
+const lowWaterStatusNote = "depth_now is the sounder's reading at the boat's own position. depth_at_low is the estimated depth there at the next low tide, less the draft (clearance), compared with the margin the operator set in Settings, Anchor Watch. method says how depth_at_low was worked out: \"station\" is depth_now less the fall the tide station predicts (tide_fall), and has no interval; \"calibrated\" is the depth the sounder's own readings at this anchorage or berth point to, with depth_at_low_half_width the 95% interval, and no tide_fall. Always name the method and give a calibrated figure with its half width. The calibration block has the hours of readings used, the tide here as a percentage of the station's, tide_minutes_later (how many minutes later the tide here runs than the station's, negative if earlier; when timing_unknown_why is there instead, give that, and no minutes or time for the low or high here), the shallowest sounded spot, the next high and station_match_note, which you may quote; none of its figures is there until ready is true, and not_ready_why says what is missing. The verdict is too_shallow when the bottom of the interval of the most cautious figure (cautious_source) is under draft plus margin. It is the same check the Anchor Watch page shows. When tide_is_model is true the tide comes from a worldwide tide model that follows the boat, not from a tide station: say \"tide model\", never \"tide station\" or \"station\", and read \"the station\" in the lines above as the tide model."
 
 var lowWaterWhy = map[string]string{
 	lowWaterNoDepth:         "the sounder has no fresh depth reading",
@@ -884,18 +888,26 @@ func (d assistantToolDeps) calibratorFor(state vesselStateData, watch anchorWatc
 	return d.calibrateLowWater(state, watch, watchSet)
 }
 
+// lowWaterCheckFor runs the Anchor Watch's low-water check on the state and
+// watch the caller read. get_vessel_status and get_tides' local_tide both come
+// through here, so their calibration is the same one. tileTide and
+// anchorSettings must be wired.
+func (d assistantToolDeps) lowWaterCheckFor(ctx context.Context, state vesselStateData, watch anchorWatchData, watchSet bool, now time.Time) (lowWaterClearance, error) {
+	return buildLowWater(state,
+		func() (tideTodayResponse, error) { return d.tileTide(ctx, state, now) },
+		func() (float64, error) {
+			s, err := d.anchorSettings()
+			return s.MinClearanceAtLowM, err
+		}, d.calibratorFor(state, watch, watchSet), now)
+}
+
 // vesselStatusLowWaterFor runs the Anchor Watch's low-water check for the boat's
 // spot. It gives the reason there is no check
 // when the margin cannot be read, and an error only when a figure cannot be
 // shown in the operator's units. tileTide and anchorSettings are required
 // dependencies (vesselStatusMissingDeps).
 func (d assistantToolDeps) vesselStatusLowWaterFor(ctx context.Context, state vesselStateData, watch anchorWatchData, watchSet bool, system string, now time.Time) (*vesselStatusLowWater, string, error) {
-	res, err := buildLowWater(state,
-		func() (tideTodayResponse, error) { return d.tileTide(ctx, state, now) },
-		func() (float64, error) {
-			s, err := d.anchorSettings()
-			return s.MinClearanceAtLowM, err
-		}, d.calibratorFor(state, watch, watchSet), now)
+	res, err := d.lowWaterCheckFor(ctx, state, watch, watchSet, now)
 	if err != nil {
 		return nil, "the low-water clearance could not be worked out: " + firstErrorLine(err), nil
 	}
@@ -929,7 +941,9 @@ func (d assistantToolDeps) vesselStatusLowWaterFor(ctx context.Context, state ve
 			return nil, "", err
 		}
 	}
-	if res.LowTideTime != "" {
+	// A calibrated low time is the station's moved by the calibrated minutes: with no
+	// measured minutes there is no time to give.
+	if res.LowTideTime != "" && (res.Calibration == nil || res.Calibration.TimingAtLimit == "") {
 		at, perr := time.Parse(time.RFC3339, res.LowTideTime)
 		if perr != nil {
 			return nil, "", fmt.Errorf("get_vessel_status: the next low tide time %q: %w", res.LowTideTime, perr)
@@ -953,8 +967,7 @@ func (d assistantToolDeps) vesselStatusLowWaterFor(ctx context.Context, state ve
 func (d assistantToolDeps) vesselStatusCalibrationFor(c *lowWaterCalibration, figure func(*float64) (*statusValue, error)) (*vesselStatusCalibration, error) {
 	out := &vesselStatusCalibration{
 		Ready: c.Ready, NotReady: c.NotReady, HoursOfReadings: c.HoursOfReadings,
-		StationName: c.StationName, StationMatchNote: c.StationMatchNote,
-		TideMinutesLater: c.TideMinutesLater,
+		StationName: c.StationName,
 	}
 	if c.StationDistanceM != nil {
 		out.StationDistanceM = floatPtr(roundTo(*c.StationDistanceM, 0))
@@ -971,11 +984,17 @@ func (d assistantToolDeps) vesselStatusCalibrationFor(c *lowWaterCalibration, fi
 			out.HighNotAvailableWhy += " (" + c.HighNotAvailableDetail + ")"
 		}
 	}
-	if c.K != nil {
-		out.TidePercentOfStation = floatPtr(roundTo(*c.K*100, 0))
-	}
-	if c.KHalfWidth != nil {
-		out.TidePercentHalfWidth = floatPtr(roundTo(*c.KHalfWidth*100, 0))
+	if c.TimingAtLimit != "" {
+		out.TimingUnknownWhy = timingLeftOutWhy(c)
+	} else {
+		out.TideMinutesLater = c.TideMinutesLater
+		out.StationMatchNote = c.StationMatchNote
+		if c.K != nil {
+			out.TidePercentOfStation = floatPtr(roundTo(*c.K*100, 0))
+		}
+		if c.KHalfWidth != nil {
+			out.TidePercentHalfWidth = floatPtr(roundTo(*c.KHalfWidth*100, 0))
+		}
 	}
 	var err error
 	if out.StationDepthAtLow, err = figure(c.StationDepthAtLowM); err != nil {
@@ -1003,7 +1022,7 @@ func (d assistantToolDeps) vesselStatusCalibrationFor(c *lowWaterCalibration, fi
 			return nil, err
 		}
 	}
-	if c.HighTideTime != "" {
+	if c.HighTideTime != "" && c.TimingAtLimit == "" {
 		at, perr := time.Parse(time.RFC3339, c.HighTideTime)
 		if perr != nil {
 			return nil, fmt.Errorf("get_vessel_status: the next high tide time %q: %w", c.HighTideTime, perr)

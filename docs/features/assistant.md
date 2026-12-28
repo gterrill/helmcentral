@@ -92,6 +92,12 @@ wind, the current place name, and whatever marine warning is in force for your
 zone. If a reading is unavailable, Mate says so rather than guessing: an
 unknown wind reads as "unknown", not as a number that happens to be wrong.
 
+Mate also knows when you're moored or anchored. That way "back to the marina"
+after a trip means the spot you're leaving from, not your home marina. It's the
+same with the tide. Once the sounder has
+[learned how the tide runs there](anchor-watch.md#at-a-berth), Mate gives you
+the times of high and low water at your own spot.
+
 On request, it can look up more than that. Here is what it can do:
 
 - **Forecasts for any place:** It can look up wind, wave and tide forecasts for

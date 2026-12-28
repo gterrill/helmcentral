@@ -79,6 +79,40 @@ type lowWaterCalibration struct {
 	StationName        string   `json:"-"`
 	StationDistanceM   *float64 `json:"-"`
 	StationDepthAtLowM *float64 `json:"-"`
+	// Source names the prediction the calibration is measured against
+	// (tideCalSourceID).
+	Source string `json:"-"`
+	// TideMinutesLaterMin and Max span TideMinutesLater over every offset the
+	// readings cannot rule out.
+	TideMinutesLaterMin *int `json:"-"`
+	TideMinutesLaterMax *int `json:"-"`
+	// TimingAtLimit is set when the search ran out before the timing was found:
+	// TideMinutesLater is then no measurement. See tideTimingAtLimit.
+	TimingAtLimit string `json:"-"`
+}
+
+// Why a ready calibration's timing is not a measurement.
+const (
+	// tideTimingAtLimit: the best offset is the last one searched, and the
+	// readings rule out the station's own time, so the tide here is at least as
+	// far off as the nearest offset they allow.
+	tideTimingAtLimit = "at_limit"
+	// tideTimingUnsettled: the readings allow an offset at the end of the search,
+	// and with it others too different to say which way or how far.
+	tideTimingUnsettled = "unsettled"
+)
+
+// timingAtLimit says whether the search's end cut the timing short, for a best
+// offset of later minutes and lo to hi the readings cannot rule out.
+func timingAtLimit(later, lo, hi int) string {
+	limit := int(tideCalOffsetSearchSpan / time.Minute)
+	switch {
+	case later == limit && lo > 0, later == -limit && hi < 0:
+		return tideTimingAtLimit
+	case hi == limit, lo == -limit:
+		return tideTimingUnsettled
+	}
+	return ""
 }
 
 // calibrationResult is what a lowWaterCalibrator found: an estimate when the
@@ -92,6 +126,8 @@ type calibrationResult struct {
 	// StationIsPoint is set when the tide comes from a position and not a
 	// station, so the note names no station and no distance.
 	StationIsPoint bool
+	// Source is the fitted chart's Source.
+	Source string
 	// StationFallM is how far the station's curve falls from now to the station
 	// low the local low was shifted from, never below zero. The station figure
 	// for the verdict is the depth now less this, so it and the calibrated depth
@@ -109,7 +145,7 @@ func roundedPtr(v float64, places int) *float64 { return floatPtr(roundTo(v, pla
 // is an ok or too_shallow verdict. Before the calibration is ready the verdict
 // stays the station's, with the calibration's state beside it.
 func applyCalibration(out lowWaterClearance, res *calibrationResult, marginM float64) lowWaterClearance {
-	cal := &lowWaterCalibration{HoursOfReadings: roundTo(res.HoursOfReadings, 2), StationName: res.StationName, StationDistanceM: res.StationDistanceM}
+	cal := &lowWaterCalibration{HoursOfReadings: roundTo(res.HoursOfReadings, 2), StationName: res.StationName, StationDistanceM: res.StationDistanceM, Source: res.Source}
 	if res.StationIsPoint {
 		cal.StationName, cal.StationDistanceM, cal.StationIsPoint = "", nil, true
 	}
@@ -129,6 +165,12 @@ func applyCalibration(out lowWaterClearance, res *calibrationResult, marginM flo
 	cal.KHalfWidth = roundedPtr(fit.KHalf, 3)
 	later := -fit.OffsetMin
 	cal.TideMinutesLater = &later
+	lo, hi := later, later
+	for _, m := range fit.Members {
+		lo, hi = min(lo, -m.OffsetMin), max(hi, -m.OffsetMin)
+	}
+	cal.TideMinutesLaterMin, cal.TideMinutesLaterMax = &lo, &hi
+	cal.TimingAtLimit = timingAtLimit(later, lo, hi)
 	// The station's depth at the same low the calibrated depth is for, which is
 	// not always the tide response's next station low: see publishedCalibrator.
 	stationDepth := *out.DepthNowM - res.StationFallM
@@ -242,6 +284,7 @@ func publishedCalibrator(watch tideCalSubject) lowWaterCalibrator {
 			return res
 		}
 		res.HoursOfReadings, res.StationName, res.StationDistanceM, res.StationIsPoint = e.hours, e.stationName, e.stationDistanceM, e.stationIsPoint
+		res.Source = e.source
 		if e.err != nil {
 			res.Err = e.err
 			return res

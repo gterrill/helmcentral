@@ -288,6 +288,11 @@ func buildMCPToolDefsFor(policies []mcpToolPolicy) []mcpToolDef {
 
 func mcpRunMateTool(mt *mateTool, name string) func(context.Context, assistantToolDeps, json.RawMessage) (string, error) {
 	return func(ctx context.Context, d assistantToolDeps, args json.RawMessage) (string, error) {
+		// get_tides' local_tide block says the boat lies at the place asked
+		// about, which is get_vessel_status' to tell.
+		if name == "get_tides" && !mcpEnabledFrom(ctx)("get_vessel_status") {
+			d.calibrateLowWater = nil
+		}
 		out, _, err := mt.execute(d, ctx, args)
 		if err != nil {
 			return "", err

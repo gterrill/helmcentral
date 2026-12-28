@@ -106,6 +106,53 @@ func readingTidesFor(st assistantResolvedTideStation) string {
 	return readingTides(st.info, st.timeBasis)
 }
 
+// readingLocalTide is what get_tides adds to its reading when it carries a
+// local_tide block, and empty when it does not. modelled is a tide from a
+// position model, which has no station to speak of.
+func readingLocalTide(t *assistantLocalTide, modelled bool) string {
+	source := "the station"
+	if modelled {
+		source = "the tide model"
+	}
+	switch {
+	case t == nil:
+		return ""
+	case t.PlaceUnchecked:
+		return fmt.Sprintf(" It could not be checked whether the place asked about is the boat's own berth or anchorage, so the times here are %s's: say that and give local_tide's not_ready_why.", source)
+	case !t.Ready:
+		return fmt.Sprintf(" local_tide, the tide learned at the boat's own berth or anchorage, is not ready: the times here are %s's, so say that and give its not_ready_why.", source)
+	case t.HereTimesLeftOut != "" || t.TideMinutesLater == nil || t.HoursOfReadings == nil:
+		return fmt.Sprintf(" local_tide is for the boat's own berth or anchorage but gives no times here: the times are %s's, so say that and give its here_times_left_out. Do not work out a time here from it.", source)
+	}
+	timing := fmt.Sprintf("%d minutes later than %s's", *t.TideMinutesLater, source)
+	if *t.TideMinutesLater < 0 {
+		timing = fmt.Sprintf("%d minutes earlier than %s's", -*t.TideMinutesLater, source)
+	}
+	about := ""
+	if lo, hi := t.TideMinutesLaterMin, t.TideMinutesLaterMax; lo != nil && hi != nil && *lo != *hi {
+		var span string
+		switch {
+		case *lo >= 0:
+			span = fmt.Sprintf("between %d and %d minutes later", *lo, *hi)
+		case *hi <= 0:
+			span = fmt.Sprintf("between %d and %d minutes earlier", -*hi, -*lo)
+		default:
+			span = fmt.Sprintf("anywhere from %d minutes earlier to %d minutes later", -*lo, *hi)
+		}
+		timing += ", and " + span + " fits the readings too"
+		about = `Give the time as "about" here_time. `
+	}
+	direction := ""
+	if t.DirectionHere != "" {
+		direction = " direction_here is whether the tide at the boat is rising or falling."
+	}
+	return fmt.Sprintf(" The place asked about is the boat's own berth or anchorage: quote here_time as the time of high or low water there, not time, "+
+		"and say it is learned from the boat's own sounder (%s, from %g hours of readings). %sTime an arrival at slack water from here_time. "+
+		"It is when the water stops rising or falling, and the stream may turn a little earlier or later: say that in one clause at most. "+
+		"Do not send the operator to a tidal stream atlas for the difference from %s, because it is already measured. "+
+		"now is %s's, so do not give its height or direction as the boat's.%s", timing, *t.HoursOfReadings, about, source, source, direction)
+}
+
 // tideDatumNoteFor is the note a result carries when its heights are not from
 // chart datum, and empty when they are.
 func tideDatumNoteFor(datum string) string {
