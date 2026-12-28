@@ -11,6 +11,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-28
+
 ### Breaking
 
 - **The security alarm's Off, Aboard and Away switch has moved to its own
@@ -4894,7 +4896,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - Everything on a dashboard page is called a tile.
 
-[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/gterrill/helmcentral/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/gterrill/helmcentral/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/gterrill/helmcentral/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/gterrill/helmcentral/compare/v0.70.0...v0.71.0
