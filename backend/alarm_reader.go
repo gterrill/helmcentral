@@ -1,5 +1,29 @@
 package main
 
+import "strings"
+
+// switchStateReader is alarmReaderFromView with a switch's true or false read
+// as 1 or 0. SignalK's specification makes electrical.switches.<id>.state a
+// boolean, and some servers send it so. The gauge stream and the floorplan's
+// switch check use it; alarm rules don't.
+func switchStateReader(t telemetryReader) alarmReader {
+	read := alarmReaderFromView(t)
+	return func(path string) alarmSample {
+		id, under := strings.CutPrefix(path, "electrical.switches.")
+		if under && strings.HasSuffix(id, ".state") {
+			sample := t.Sample(path)
+			if on, ok := sample.Value.(bool); ok && sample.Present {
+				value := 0.0
+				if on {
+					value = 1
+				}
+				return alarmSample{Value: value, Present: true, LastSeen: sample.Received}
+			}
+		}
+		return read(path)
+	}
+}
+
 // snapshotAlarmReader reads arbitrary dotted SignalK paths out of the delta
 // stream snapshot (ADR 0037).
 //
