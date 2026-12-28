@@ -3,14 +3,11 @@ import { useLayoutEffect } from 'react'
 import { TankPumpsPopover } from '@/components/pump-control'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { usePumpsState, type Pump } from '@/hooks/use-pumps-state'
-import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { cn } from '@/lib/utils'
-import { selectTimeZone } from '@/lib/vessel-time'
 
 export interface PumpsFed {
   pumps: Pump[]
   live: boolean
-  timeZone: string | undefined
 }
 
 /**
@@ -19,8 +16,7 @@ export interface PumpsFed {
  */
 export function PumpsFeed({ onFed }: { onFed: (fed: PumpsFed) => void }) {
   const { pumps, live } = usePumpsState()
-  const timeZone = useVesselStateSelector(selectTimeZone)
-  useLayoutEffect(() => { onFed({ pumps, live, timeZone }) }, [pumps, live, timeZone, onFed])
+  useLayoutEffect(() => { onFed({ pumps, live }) }, [pumps, live, onFed])
   return null
 }
 
@@ -42,11 +38,10 @@ interface TankPumpsButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElem
   replaced: () => boolean
   live: boolean
   readOnly: boolean
-  timeZone: string | undefined
 }
 
-/** A tank's reading as the button that opens its pump panel, the Tanks tile's own. */
-export function TankPumpsButton({ tank, open, onOpenChange, replaced, live, readOnly, timeZone, className, ...button }: TankPumpsButtonProps) {
+/** A tank's reading as the button that opens its pump panel. */
+export function TankPumpsButton({ tank, open, onOpenChange, replaced, live, readOnly, className, ...button }: TankPumpsButtonProps) {
   return (
     <Popover
       open={open}
@@ -73,7 +68,6 @@ export function TankPumpsButton({ tank, open, onOpenChange, replaced, live, read
         pumps={tank.pumps}
         live={live}
         readOnly={readOnly}
-        timeZone={timeZone}
         finalFocus={() => !replaced()}
       />
     </Popover>

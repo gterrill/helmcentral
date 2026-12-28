@@ -340,8 +340,9 @@ how to change them.
 
 The tile lists only the tanks you've given an equipment item.
 
-If a tank has a pump, its row says PUMPING while the pump runs, and you tap the
-row to start or stop it. See [Tank pumps](tank-pumps.md).
+If a tank has a pump, its row has a power button. Hold it to start the pump and
+tap it once to stop. While the pump runs, the row shows its amps and the time
+left. See [Tank pumps](tank-pumps.md).
 
 While a fresh water or fuel tank is being filled, its state word (OK, LOW or
 CRIT) gives way to the time left to full, as in "12 MIN". Until Helmcentral can

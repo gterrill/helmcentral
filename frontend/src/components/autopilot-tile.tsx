@@ -3,14 +3,9 @@ import { memo, useCallback, useRef, useState } from 'react'
 
 import { Tile, tilePillClass } from '@/components/ui/tile'
 import { useAutopilot, type AutopilotSide, type AutopilotState } from '@/hooks/use-autopilot'
+import { HOLD_TO_CONFIRM_MS } from '@/lib/hold'
 import { cn } from '@/lib/utils'
 import { useVesselStateSelector, type VesselStateValue } from '@/hooks/use-vessel-state'
-
-// Change who is steering the boat, so a slip of the finger must not trigger
-// them (ADR 0041). The heading nudges below are deliberately NOT held to —
-// they're the controls used constantly, and a confirm on them would make the
-// widget useless.
-const HOLD_TO_CONFIRM_MS = 800
 
 /** How far one dodge nudge steers off the target course. */
 const DODGE_STEP_DEG = 5
@@ -60,7 +55,10 @@ interface HoldToConfirmButtonProps {
 /**
  * A button that only fires after being held for HOLD_TO_CONFIRM_MS. Releasing
  * early — a short tap — cancels it silently rather than firing on release,
- * so an accidental brush of the tile can't engage/disengage/tack/gybe.
+ * so an accidental brush of the tile can't engage/disengage/tack/gybe: these
+ * change who is steering the boat (ADR 0041). The heading nudges below are
+ * deliberately NOT held to. They're the controls used constantly, and a confirm
+ * on them would make the widget useless.
  */
 function HoldToConfirmButton({ label, ariaLabel, disabled, onConfirm, className }: HoldToConfirmButtonProps) {
   const [holding, setHolding] = useState(false)

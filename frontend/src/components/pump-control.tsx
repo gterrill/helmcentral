@@ -5,7 +5,7 @@ import { PopoverContent } from '@/components/ui/popover'
 import { usePump, type Pump } from '@/hooks/use-pumps-state'
 import { usePumpControls, usePumpRuns, type PumpRunRecord } from '@/hooks/use-pump-controls'
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
-import { RUN_END_TEXT, STARTED_AT_SWITCH_LINE, pumpAnnouncement, pumpDuration, pumpStateLine, runStartedText, sayingStartedAtSwitch } from '@/lib/pumps'
+import { RUN_END_TEXT, STARTED_AT_SWITCH_LINE, STILL_ON_LINE, VIEW_ONLY_LINE, pumpActions, pumpAnnouncement, pumpDuration, pumpStateLine, pumpStopBusy, runStartedText, sayingStartedAtSwitch } from '@/lib/pumps'
 import { formatTimeOrDayTime, selectTimeZone } from '@/lib/vessel-time'
 import { cn } from '@/lib/utils'
 
@@ -95,24 +95,18 @@ interface PumpControlProps {
   live: boolean
   /** The session may not write: state only, no buttons. The server refuses a press from one anyway. */
   readOnly: boolean
-  timeZone: string | undefined
 }
 
 /**
- * One pump: its state line from the server's numbers, Start or Stop, the
- * server's message and the recent runs. The tile's panel and the pump's own
- * equipment page both draw this.
+ * One pump: its state line from the server's numbers, Start or Stop and the
+ * server's message. The floorplan's panel and the pump's own equipment page
+ * both draw this.
  */
-export const PumpControl = memo(function PumpControl({ pump, live, readOnly, timeZone }: PumpControlProps) {
+export const PumpControl = memo(function PumpControl({ pump, live, readOnly }: PumpControlProps) {
   const controls = usePumpControls(pump.item_id)
   const nameId = useId()
   const busy = controls.pending !== null
-  const active = pump.state === 'starting' || pump.state === 'on' || pump.state === 'stopping'
-  // Start needs a state we can vouch for: off, read just now, on a switch that takes commands.
-  const showStart = !readOnly && live && pump.can_switch && pump.state === 'off'
-  // Stop is never gated on what we think we know: with the feed lost, or the switch unreadable, it is the one thing worth offering.
-  const showStop = !readOnly && (!live || active || pump.run !== null || pump.state === 'unknown')
-  const stopping = live && pump.state === 'stopping'
+  const offer = pumpActions(pump, live, readOnly)
   const stillOn = live && pump.still_on
 
   return (
@@ -131,7 +125,7 @@ export const PumpControl = memo(function PumpControl({ pump, live, readOnly, tim
               <p className="text-xs text-muted-foreground">{STARTED_AT_SWITCH_LINE}</p>
             )}
             {stillOn && (
-              <p className="text-sm font-semibold text-red-600">Still on, or not confirmed off. Stop it at its own switch.</p>
+              <p className="text-sm font-semibold text-red-600">{STILL_ON_LINE}</p>
             )}
           </>
         ) : (
@@ -146,23 +140,21 @@ export const PumpControl = memo(function PumpControl({ pump, live, readOnly, tim
       )}
       {controls.error && <p role="alert" className="text-sm text-destructive">{controls.error}</p>}
 
-      {(showStart || showStop) && (
+      {(offer.start || offer.stop) && (
         <div className="flex gap-2">
-          {showStart && (
+          {offer.start && (
             <Button type="button" className="h-11 min-w-24 flex-1" aria-describedby={nameId} aria-busy={controls.pending === 'start' || undefined} disabled={busy} onClick={() => void controls.start()}>
               Start
             </Button>
           )}
-          {showStop && (
-            <Button type="button" className="h-11 min-w-24 flex-1" aria-describedby={nameId} aria-busy={controls.pending === 'stop' || undefined} disabled={controls.pending === 'stop' || stopping} onClick={() => void controls.stop()}>
+          {offer.stop && (
+            <Button type="button" className="h-11 min-w-24 flex-1" aria-describedby={nameId} aria-busy={controls.pending === 'stop' || undefined} disabled={pumpStopBusy(pump, live, controls.pending)} onClick={() => void controls.stop()}>
               Stop
             </Button>
           )}
         </div>
       )}
-      {readOnly && <p className="text-xs text-muted-foreground">View only: this sign-in can&apos;t switch the pump.</p>}
-
-      <PumpRuns pumpId={pump.item_id} running={pump.run !== null} timeZone={timeZone} />
+      {readOnly && <p className="text-xs text-muted-foreground">{VIEW_ONLY_LINE}</p>}
     </div>
   )
 })
@@ -174,11 +166,10 @@ interface TankPumpsPanelProps {
   pumps: Pump[]
   live: boolean
   readOnly: boolean
-  timeZone: string | undefined
 }
 
-/** What the tank row opens: the tank, its level, and each of its pumps. */
-export function TankPumpsPanel({ tankName, level: tankLevel, pumps, live, readOnly, timeZone }: TankPumpsPanelProps) {
+/** What a floorplan's tank reading opens: the tank, its level, and each of its pumps. */
+export function TankPumpsPanel({ tankName, level: tankLevel, pumps, live, readOnly }: TankPumpsPanelProps) {
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -188,7 +179,7 @@ export function TankPumpsPanel({ tankName, level: tankLevel, pumps, live, readOn
       <div className="divide-y divide-border/60">
         {pumps.map((pump) => (
           <div key={pump.item_id} className="py-3 first:pt-0 last:pb-0">
-            <PumpControl pump={pump} live={live} readOnly={readOnly} timeZone={timeZone} />
+            <PumpControl pump={pump} live={live} readOnly={readOnly} />
           </div>
         ))}
       </div>
@@ -196,7 +187,7 @@ export function TankPumpsPanel({ tankName, level: tankLevel, pumps, live, readOn
   )
 }
 
-/** The panel as a tile's popover. Goes inside the Popover whose trigger is the tank. */
+/** The panel as the floorplan's popover. Goes inside the Popover whose trigger is the tank. */
 export function TankPumpsPopover({ finalFocus, ...panel }: TankPumpsPanelProps & Pick<React.ComponentProps<typeof PopoverContent>, 'finalFocus'>) {
   const popup = useRef<HTMLDivElement>(null)
   return (
@@ -214,11 +205,21 @@ export function TankPumpsPopover({ finalFocus, ...panel }: TankPumpsPanelProps &
   )
 }
 
-/** The pump on its own equipment page: the same control, so it can be stopped when its tank has left the tile. */
+/** One pump and, under it, its recent runs. */
+export function PumpWithRuns({ timeZone, ...control }: PumpControlProps & { timeZone: string | undefined }) {
+  return (
+    <div className="space-y-2">
+      <PumpControl {...control} />
+      <PumpRuns pumpId={control.pump.item_id} running={control.pump.run !== null} timeZone={timeZone} />
+    </div>
+  )
+}
+
+/** The pump on its own equipment page, so it can be stopped when its tank has left the tile. The only place its runs are listed. */
 export const LivePumpControl = memo(function LivePumpControl({ itemId, readOnly }: LivePumpControlProps) {
   const { pump, loading, live, error } = usePump(itemId)
   const timeZone = useVesselStateSelector(selectTimeZone)
-  if (pump !== null) return <PumpControl pump={pump} live={live} readOnly={readOnly} timeZone={timeZone} />
+  if (pump !== null) return <PumpWithRuns pump={pump} live={live} readOnly={readOnly} timeZone={timeZone} />
   if (loading) return <p className="text-sm text-muted-foreground">Waiting for the pump state…</p>
   if (error) return <p className="text-sm text-muted-foreground">{error}</p>
   // The server does not list this pump: it is not saved with a switch and a tank yet.

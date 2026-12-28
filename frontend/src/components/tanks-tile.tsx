@@ -1,15 +1,13 @@
 import { faucet } from '@lucide/lab'
 import { Droplet, Droplets, Fuel, Icon } from 'lucide-react'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 
-import { TankPumpsPopover } from '@/components/pump-control'
-import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { PUMP_COLUMN_CLASS } from '@/components/pump-power-button'
+import { TankPumpSlot } from '@/components/tank-pump-slot'
 import { Tile } from '@/components/ui/tile'
 import { usePumpsState, type Pump } from '@/hooks/use-pumps-state'
 import { useTanksState, type TankLevel } from '@/hooks/use-tanks-state'
-import { useVesselStateSelector } from '@/hooks/use-vessel-state'
-import { selectTimeZone } from '@/lib/vessel-time'
-import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
+import { pumpsOnTank } from '@/lib/pumps'
 import { fillingWord, isLowBadKind, tankTone, type TankTone } from '@/lib/tank-levels'
 import { worstZoneState, type ZoneState } from '@/lib/severity'
 import { formatDataAge, isStale } from '@/lib/staleness'
@@ -33,15 +31,21 @@ type TanksTileProps = {
   pumps?: Pump[]
   /** The pumps stream is connected and heard; without it no pump word is shown. */
   pumpsLive?: boolean
-  /** Rows with a pump open the pump panel. False on a wall display and while the layout is edited, where the row is plain. */
+  /** A pump's power button can be pressed. False on a wall display and while the layout is edited, where it is only a mark. */
   interactive?: boolean
-  /** The session may not write: the panel shows state and no buttons. */
+  /** The session may not write: the power button is greyed. */
   readOnly?: boolean
-  timeZone?: string
 }
 
 const NO_PUMPS: Pump[] = []
 const NO_VALUE = '—'
+/**
+ * On a tile under 21rem wide (an iPad held upright) the name takes a line of its
+ * own beside the icon, and the bar, percent and power button go under it. On
+ * one line they would run off the tile, and Stop with them.
+ */
+const NARROW_LABEL_CLASS = '@max-[21rem]:w-auto @max-[21rem]:basis-[calc(100%-2rem)]'
+const STATUS_SLOT_CLASS = 'flex h-3 items-center justify-end gap-1 whitespace-nowrap font-display uppercase leading-none'
 
 function clampPercent(value: number) {
   return Math.max(0, Math.min(100, value))
@@ -112,11 +116,11 @@ export const TanksTile = memo(function TanksTile({
   pumpsLive = false,
   interactive = false,
   readOnly = false,
-  timeZone,
 }: TanksTileProps) {
-  const [openTankId, setOpenTankId] = useState<string | null>(null)
   const feedStale = isStale(lastUpdateAgeS)
   const visibleTanks = tanks.slice(0, 8)
+  // With a pump anywhere on the tile, every row keeps the button's column.
+  const hasPumps = visibleTanks.some((tank) => pumpsOnTank(pumps, tank.id).length > 0)
   // The server lists tanks grouped by category; each run of one category is
   // drawn as a group with a faint rule between groups.
   const tankGroups = visibleTanks.reduce<TankLevel[][]>((groups, tank) => {
@@ -141,6 +145,7 @@ export const TanksTile = memo(function TanksTile({
   return (
     <Tile
       title="Tanks"
+      className="@container"
       state={state}
       icon={<Droplets className="h-3.5 w-3.5 text-gauge-secondary" />}
       stale={feedStale}
@@ -163,76 +168,69 @@ export const TanksTile = memo(function TanksTile({
                   const fillWord = percent !== null && tank.filling ? fillingWord(tank.seconds_to_full) : null
                   const toneWord = percent === null ? NO_VALUE : tankToneWord(tank.kind, tone)
 
-                  // A pump on this tank. Its words replace the status word and
-                  // leave the level's tone alone.
                   const tankPumps = pumpsOnTank(pumps, tank.id)
-                  const run = tankPumpRun(tankPumps, pumpsLive, percent !== null)
-                  const stillOn = run === 'still_on'
-                  const pumping = run === 'pumping'
-                  const pumpWord = stillOn ? 'STILL ON' : pumping ? 'PUMPING' : null
-                  // While this row's panel is open the panel announces the pump; saying it here too would be twice.
-                  const panelOpen = openTankId === tank.id
-                  const announce = panelOpen ? '' : stillOn ? `${tank.label}: pump still on` : pumping ? `${tank.label}: pumping` : ''
-
-                  const row = (
-                    <>
-                      <span className="grid h-6 w-6 shrink-0 place-items-center">{tankKindIcon(tank.kind)}</span>
-                      <span className={cn('w-28 shrink-0 font-display text-sm uppercase leading-tight tracking-[0.08em] sm:w-32', toneTextClass(tone))}>
-                        {tank.label}
-                      </span>
-                      <span className="block h-5 min-w-0 flex-1 overflow-hidden rounded-md border bg-muted/30">
-                        <span className={cn('block h-full transition-[width] duration-500', toneBarClass(tone))} style={{ width: `${percent ?? 0}%` }} />
-                      </span>
-                      <span className="flex w-20 shrink-0 flex-col items-end">
-                        <span className={cn('font-display text-2xl leading-none tabular-nums', toneTextClass(tone))}>{percentLabel}</span>
-                        <span
-                          className={cn(
-                            'font-display text-[10px] uppercase leading-none',
-                            stillOn
-                              ? 'font-semibold tracking-[0.12em] text-red-600'
-                              : pumpWord || fillWord ? 'tracking-[0.06em] text-muted-foreground' : cn('tracking-[0.12em]', toneWordClass(tone)),
-                          )}
-                        >
-                          {pumpWord ? (
-                            pumpWord
-                          ) : fillWord ? (
-                            <>
-                              <span aria-hidden="true">{fillWord.text}</span>
-                              <span className="sr-only">{fillWord.spoken}</span>
-                            </>
-                          ) : (
-                            toneWord
-                          )}
-                        </span>
-                      </span>
-                    </>
+                  const word = (
+                    <span
+                      className={cn(
+                        'font-display text-[10px] uppercase leading-none',
+                        fillWord ? 'tracking-[0.06em] text-muted-foreground' : cn('tracking-[0.12em]', toneWordClass(tone)),
+                      )}
+                    >
+                      {fillWord ? (
+                        <>
+                          <span aria-hidden="true">{fillWord.text}</span>
+                          <span className="sr-only">{fillWord.spoken}</span>
+                        </>
+                      ) : (
+                        toneWord
+                      )}
+                    </span>
                   )
 
-                  if (tankPumps.length === 0) {
-                    return <div key={tank.id} className="flex items-center gap-3">{row}</div>
+                  // `status` is what a pump says in the word's place; `end` is the power button's column.
+                  const row = (status: React.ReactNode, end: React.ReactNode) => (
+                    <div className={cn('flex items-center @max-[21rem]:flex-wrap @max-[21rem]:gap-x-2 @max-[21rem]:gap-y-1', hasPumps ? 'gap-2 @min-[24rem]:gap-3' : 'gap-3')}>
+                      <span className="grid h-6 w-6 shrink-0 place-items-center">{tankKindIcon(tank.kind)}</span>
+                      <span className={cn('shrink-0 font-display text-sm uppercase leading-tight tracking-[0.08em]', hasPumps ? 'w-24 @min-[24rem]:w-32' : 'w-28 sm:w-32', NARROW_LABEL_CLASS, toneTextClass(tone))}>
+                        {tank.label}
+                      </span>
+                      <span className="block h-5 min-w-0 flex-1 overflow-hidden rounded-md border bg-muted/30 @max-[21rem]:basis-10">
+                        <span className={cn('block h-full transition-[width] duration-500', toneBarClass(tone))} style={{ width: `${percent ?? 0}%` }} />
+                      </span>
+                      <span className={cn('flex shrink-0 flex-col items-end', hasPumps ? 'w-[5.5rem]' : 'w-20')}>
+                        <span className={cn('font-display text-2xl leading-none tabular-nums', toneTextClass(tone))}>{percentLabel}</span>
+                        {/* A fixed height where pumps are shown, so a figure does not make the row taller than a word. */}
+                        {hasPumps ? <span className={STATUS_SLOT_CLASS}>{status ?? word}</span> : word}
+                      </span>
+                      {end}
+                    </div>
+                  )
+                  const spacer = hasPumps ? <span data-testid="pump-column-spacer" className={PUMP_COLUMN_CLASS} /> : null
+                  const pumpProps = { live: pumpsLive, readOnly, interactive }
+
+                  if (tankPumps.length === 1) {
+                    return (
+                      <TankPumpSlot key={`${tank.id} ${tankPumps[0].item_id}`} pump={tankPumps[0]} {...pumpProps}>
+                        {({ status, button }) => row(status, button)}
+                      </TankPumpSlot>
+                    )
                   }
 
                   return (
-                    <div key={tank.id} className="relative">
-                      {interactive ? (
-                        <Popover open={panelOpen} onOpenChange={(open) => setOpenTankId(open ? tank.id : null)}>
-                          <PopoverTrigger
-                            className={cn(
-                              'relative flex w-full cursor-pointer items-center gap-3 rounded-md text-left',
-                              // A 44px touch target without a taller row: the hit area reaches 10px past it.
-                              "after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-['']",
-                              'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                            )}
-                          >
-                            {row}
-                            <span className="sr-only">. Opens the pump controls.</span>
-                          </PopoverTrigger>
-                          <TankPumpsPopover tankName={tank.label} level={percent} pumps={tankPumps} live={pumpsLive} readOnly={readOnly} timeZone={timeZone} />
-                        </Popover>
-                      ) : (
-                        <div className="flex items-center gap-3">{row}</div>
-                      )}
-                      <span role="status" className="sr-only">{announce}</span>
+                    <div key={tank.id} className="space-y-2.5">
+                      {row(null, spacer)}
+                      {tankPumps.map((pump) => (
+                        <TankPumpSlot key={pump.item_id} pump={pump} {...pumpProps}>
+                          {({ status, button }) => (
+                            <div className="flex h-8 items-center gap-2 @min-[24rem]:gap-3 @max-[21rem]:h-auto @max-[21rem]:flex-wrap @max-[21rem]:justify-end">
+                              <span className="w-6 shrink-0 @max-[21rem]:hidden" />
+                              <span className="min-w-0 flex-1 truncate @max-[21rem]:basis-full font-display text-xs uppercase tracking-[0.08em]">{pump.name}</span>
+                              <span className={cn(STATUS_SLOT_CLASS, 'w-[5.5rem] shrink-0')}>{status}</span>
+                              {button}
+                            </div>
+                          )}
+                        </TankPumpSlot>
+                      ))}
                     </div>
                   )
                 })}
@@ -264,6 +262,5 @@ export const TanksTile = memo(function TanksTile({
  */
 export const LiveTanksTile = memo(function LiveTanksTile({ interactive = false, readOnly = false }: { interactive?: boolean; readOnly?: boolean }) {
   const { pumps, live } = usePumpsState()
-  const timeZone = useVesselStateSelector(selectTimeZone)
-  return <TanksTile {...useTanksState()} pumps={pumps} pumpsLive={live} interactive={interactive} readOnly={readOnly} timeZone={timeZone} />
+  return <TanksTile {...useTanksState()} pumps={pumps} pumpsLive={live} interactive={interactive} readOnly={readOnly} />
 })
