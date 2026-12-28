@@ -172,9 +172,11 @@ func (ix equipmentIndex) floorplanReadingPath(r floorplanReading) (string, bool)
 }
 
 // checkFloorplanTilesLocked judges the floorplan tiles of a save against what
-// exists now. previous is the same page's widgets before this save: a plan or
-// a reading it already held is kept, so that a plan gone missing or a profile
-// edited since never stops the page saving. The caller holds dashboardPagesMu.
+// exists now. previous holds the widgets whose plans and readings are accepted
+// as they are: for an edit, the same page's before this save; for a create,
+// every page's, since the new page may be a copy. So a plan gone missing or a
+// profile edited since never stops a page saving or being copied. The caller
+// holds dashboardPagesMu.
 func checkFloorplanTilesLocked(widgets, previous []dashboardLayoutItem) (int, string) {
 	hadPlan := map[string]bool{}
 	for _, w := range previous {

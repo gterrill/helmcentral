@@ -556,6 +556,8 @@ func TestFloorplanDeleteRacesWithSave(t *testing.T) {
 	}
 }
 
+// A missing plan stays on its page and can be copied to a new one, as
+// "Duplicate to" does. A plan no page holds is refused.
 func TestFloorplanUnknownPlanIsKeptOnItsPageButRefusedAsNew(t *testing.T) {
 	floorplanTest(t)
 	id := mustUploadPlan(t)
@@ -573,7 +575,10 @@ func TestFloorplanUnknownPlanIsKeptOnItsPageButRefusedAsNew(t *testing.T) {
 	if code, _ := patchFloorplanPage(t, otherID, floorplanWidget(id)); code != http.StatusBadRequest {
 		t.Fatalf("another page: %d", code)
 	}
-	if code, _ := createFloorplanPage(t, "New", floorplanWidget(id)); code != http.StatusBadRequest {
+	if code, _ := createFloorplanPage(t, "Copy", floorplanWidget(id)); code != http.StatusCreated {
+		t.Fatalf("copy of the page: %d", code)
+	}
+	if code, _ := createFloorplanPage(t, "New", floorplanWidget("no-page-holds-this")); code != http.StatusBadRequest {
 		t.Fatalf("new page: %d", code)
 	}
 	if code, _ := createFloorplanPage(t, "Not configured", floorplanWidget("")); code != http.StatusCreated {
