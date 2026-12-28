@@ -1205,7 +1205,12 @@ func createDashboardPageHandler(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": msg})
 	}
 	// Inside the lock, so a plan can't be deleted between this and the save.
-	if status, msg := checkFloorplanTilesLocked(page.Widgets, nil); status != 0 {
+	// A new page may be a copy of one, so every page's tiles count as held.
+	var held []dashboardLayoutItem
+	for _, existing := range dashboardPagesState {
+		held = append(held, existing.Widgets...)
+	}
+	if status, msg := checkFloorplanTilesLocked(page.Widgets, held); status != 0 {
 		dashboardPagesMu.Unlock()
 		return c.JSON(status, map[string]string{"error": msg})
 	}

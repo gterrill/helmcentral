@@ -103,8 +103,10 @@ operator points the tile at. The readings live on the tile, so they stay put.
 Uploading and deleting are admin only, because a plan decides which circuits the
 tile can switch. A delete and a page save take the dashboard pages lock first and
 the plan store's lock second, so a save can't add a tile for a plan that is being
-deleted. A save still accepts a plan that has gone missing if that page already
-used it, so a page with a missing plan stays editable. If the pages file couldn't
+deleted. An edit still accepts a plan that has gone missing if that page already
+used it, so the page stays editable. A new page accepts one that any page uses,
+because "Duplicate to" creates the copy as a new page. Equipment readings that the
+profile no longer describes follow the same two rules. If the pages file couldn't
 be read, a delete is refused: no pages would look like no tiles.
 
 ### 3. Readings, pinned or in the column

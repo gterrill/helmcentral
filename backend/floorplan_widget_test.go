@@ -203,6 +203,22 @@ func TestFloorplanSaveKeepsAReadingItsPageAlreadyHad(t *testing.T) {
 	}
 }
 
+// "Duplicate to" creates a page from another's tiles, so a create keeps what
+// some page already holds, and nothing else.
+func TestFloorplanCreateCopiesAReadingAPageAlreadyHolds(t *testing.T) {
+	engine, _ := floorplanBoat(t)
+	if code, _ := createFloorplanPage(t, "Engines", floorplanWidget("", equipmentReading(engine, "oilPressure"))); code != http.StatusCreated {
+		t.Fatalf("create: %d", code)
+	}
+	useProfiles(t)
+	if code, _ := createFloorplanPage(t, "Copy", floorplanWidget("", equipmentReading(engine, "oilPressure"))); code != http.StatusCreated {
+		t.Fatalf("copy: %d", code)
+	}
+	if code, _ := createFloorplanPage(t, "New", floorplanWidget("", equipmentReading(engine, "temperature"))); code != http.StatusBadRequest {
+		t.Fatalf("a reading no page holds: %d", code)
+	}
+}
+
 func TestFloorplanGaugeBoundPaths(t *testing.T) {
 	engine, tank := floorplanBoat(t)
 	pinned := equipmentReading(tank, "currentLevel")
