@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-29). Amends
+Accepted (2026-12-29). Amends
 [ADR 0322](0322-a-floorplan-tile-shows-the-boat-and-switches-its-lights.md):
 one tile may hold several plans, and zooming to a level comes into scope. Free
 zoom and pan stay out. Everything ADR 0322 says about readings, lights, pumps
