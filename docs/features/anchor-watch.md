@@ -464,6 +464,8 @@ those figures rest on:
   really has, for example **83% of range**.
 - **Earlier or later:** How many minutes sooner or later the tide turns here than
   at the station. It's left out when the difference is under a minute.
+  Helmcentral looks up to 90 minutes either way, so when it shows **90 min** the
+  real difference may be more.
 - **Hours of readings:** How long Helmcentral has been learning from your
   sounder.
 

@@ -239,6 +239,10 @@ type tideCalChart struct {
 	Search func() []tideStation
 }
 
+// tideCalSourceID names one prediction, the provider and the station id: the
+// form of tideCalChart.Source.
+func tideCalSourceID(providerID, stationID string) string { return providerID + "/" + stationID }
+
 // tideCalChartSource is the configured provider's tide chart; a test stands in
 // its own.
 var tideCalChartSource = liveTideCalChart
@@ -255,7 +259,7 @@ func liveTideCalChart() (tideCalChart, error) {
 	if terr != nil {
 		return tideCalChart{}, terr
 	}
-	out := tideCalChart{tideChartResult: chart, Source: providerID + "/" + chart.Station.StationID, PositionBased: tideProviderPositionBased(provider)}
+	out := tideCalChart{tideChartResult: chart, Source: tideCalSourceID(providerID, chart.Station.StationID), PositionBased: tideProviderPositionBased(provider)}
 	if !out.PositionBased {
 		out.Search = func() []tideStation { return provider.SearchStations("", maxStationsForNearestLookup) }
 	}

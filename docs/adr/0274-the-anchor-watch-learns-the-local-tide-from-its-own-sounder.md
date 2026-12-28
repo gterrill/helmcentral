@@ -12,8 +12,12 @@ Amended 2026-11-10 (see the section below): the page reads the calibration as on
 tide panel and tints the ground the boat has crossed, instead of shading what it
 has not.
 
-Amended 2026-12-22 (see the last section): the calibration runs at a berth too,
+Amended 2026-12-22 (see the section below): the calibration runs at a berth too,
 and the Depth & Tide tile shows it.
+
+Amended 2026-12-28 (see the last two sections): `get_tides` carries the
+calibration near the berth, and the offset search widens from 30 to 90 minutes
+either way.
 
 It builds on position-based tide providers working through the source identity
 below. A provider with no stations, which names its "station" by the boat's
@@ -49,9 +53,9 @@ highs and lows, cosine-interpolated). A cell is a 2.5 m square of seabed in an
 east/north frame from the anchor. `k` is the share of the station's range the
 water here has. `offset` is how far ahead the station's curve is read: a positive
 offset is a local tide that runs earlier than the station's, a negative one
-later. It is searched across plus and minus 30 minutes: a coarse pass in 5 minute
-steps, then every minute (the recording interval) around the best of them.
-Every fit searches the whole span, so the offsets that stay plausible are
+later. It is searched across plus and minus 90 minutes (30 until 2026-12-28): a
+coarse pass in 5 minute steps, then every minute (the recording interval) around
+each step that fits better than its neighbours. Every fit searches the whole span, so the offsets that stay plausible are
 decided by the readings alone.
 
 The fit is Huber-weighted least squares, solved by iterative reweighting. `k`
@@ -482,3 +486,96 @@ provider's prediction. A second, calibrated curve was left out of scope.
   test and starts a new stay. The limit separates one berth from the next. Widen
   it if a mooring turns out to swing further.
 - **A berth for weeks:** the stay grows without pruning, as watches do.
+
+## Amendment 2026-12-28: `get_tides` carries the calibration near the berth
+
+Asked when to leave to get back to the berth at slack water, Mate quoted the tide
+station's times and sent the operator to a tidal stream atlas for the difference.
+The calibration already had the answer. `get_vessel_status` carried it, and
+`get_tides`, the tool Mate reads tide times from, did not.
+
+`get_tides` now adds a `local_tide` block when the boat is anchored, moored or
+under a watch, has a fresh position, and the place asked about lies within 500 m
+of it. A marina's named position isn't the berth's, and the tide's timing doesn't
+change across one marina. A watch still set more than 500 m from the boat gives
+no block, because its calibration belongs to the place left behind. The block
+comes through the same check as `get_vessel_status`, so the two agree.
+
+- **Ready:** each high and low also gets the time it comes here, the station's
+  time plus the calibrated minutes, and `direction_here` says whether the tide
+  here is rising or falling. No local height is given. A water that falls inside
+  the days asked for only once it gets here is listed too.
+- **Not ready:** the block says why.
+- **Another tide:** the calibration carries the provider and station id it was
+  measured against. If `get_tides` resolved another, it gives no local times and
+  says so. Two stations can share a name, so the name is not the test. A tide
+  model's id is a rounded position, which can change inside 500 m, so for a model
+  the provider alone must match.
+- **Timing at the limit of the search:** no local times, no `direction_here`, and
+  no minutes or share of range. The block says what the readings do show; see the
+  next section.
+- **Unreadable:** if the check fails, or has no depth, draft or tide to work
+  from, the station times stand and the block says the calibration could not be
+  read.
+- **Boat's state unreadable:** nothing then ties the place asked about to the
+  boat, so the block says it could not be checked whether this is the boat's own
+  berth or anchorage, and that the times are the station's. It says so for every
+  place asked about, near the boat or far from it.
+
+The minutes are the best fit's, but the fit keeps every offset the readings can't
+rule out. The block gives the smallest and largest of them as
+`tide_minutes_later_min` and `tide_minutes_later_max`. When they differ, Mate
+hears the range and says "about". No width of range withholds the time, unless
+the range reaches the limit of the search.
+
+The block tells whoever reads it that the boat lies within 500 m of the place
+asked about. `get_tides` is also offered to outside assistants, so a token that
+has `get_tides` without `get_vessel_status` gets no block.
+
+Left out: the learned timing isn't kept for a place the boat has left. Once the
+boat is under way, or more than 500 m off, `get_tides` gives the station's times
+alone, even for the berth it left that morning.
+
+## Amendment 2026-12-28: the search widens to 90 minutes
+
+The berth's calibration read "30 minutes later", which was the end of the search
+and not a measurement. A separate fit of 13 hours of recorded depths put the tide
+there about 35 minutes behind the station's. The operator chose to widen the
+search to 90 minutes either way.
+
+### An offset at the limit is not a measurement
+
+A tide further off than 90 minutes still fits best at 90, so the last offset
+searched says only that the search ran out. The server marks the calibration
+when that happens, and `get_tides` gives no local times:
+
+- **The best offset is the limit, and the readings rule out the station's own
+  time:** the tide here runs "at least" so many minutes later or earlier than the
+  station's. The figure is the nearest offset the readings allow, 90 when they
+  allow no other.
+- **The range reaches the limit in any other way:** the readings do not settle
+  yet how far the tide here runs from the station's.
+
+`get_vessel_status` follows the same mark: it says why the timing is unknown and
+leaves out the minutes, the share of range and the times of the next low and high.
+The page still shows the fit's minutes, so there 90 can mean more than 90.
+
+### What it costs
+
+- **Readiness comes a little later.** Early in a stay a wider search leaves more
+  offsets the readings can't rule out, so the interval stays wide for longer. The
+  Great Keppel stay became ready after 2 h 30 min instead of 2 h 20 min. In
+  simulated stays the wait grew by about a quarter of an hour.
+- **An early figure can still be wrong.** The interval is a 95% one. In simulated
+  stays of up to 200 minutes, with a tide less than 90 minutes off, 6 to 8% of
+  ready lows fell outside it, and under 1% were more than half a metre out. With
+  the 30 minute search and a tide 45 minutes off, 75% fell outside.
+- **A short stay can fit two offsets.** Where the station has a double high water,
+  offsets over an hour apart can both fit, and the coarse steps scored the wrong
+  one better in about 1% of simulated fits. The fine pass now runs around every
+  low point of the coarse one.
+- **Each fit takes two to four times as long.** On a laptop a warm refit went from
+  9 to 38 ms for an 80 hour stay and from 14 to 23 ms for a week. The worker
+  refits once a minute.
+- **The curve must reach 90 minutes past each reading.** The providers' charts
+  start a day back and run about a week ahead, so no reading is lost to it.

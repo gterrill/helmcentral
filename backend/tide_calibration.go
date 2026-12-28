@@ -39,9 +39,12 @@ const (
 	// tideCalRecordInterval is how often a reading is stored.
 	tideCalRecordInterval = time.Minute
 	// The time offset is searched across plus and minus tideCalOffsetSearchSpan,
-	// coarsely first and then at the recording interval around the best coarse
-	// offset.
-	tideCalOffsetSearchSpan = 30 * time.Minute
+	// coarsely first and then at the recording interval around each coarse offset
+	// that fits better than its neighbours. A best fit at the edge of the span is
+	// not a measurement: see lowWaterCalibration.TimingAtLimit. The span stays well
+	// under a quarter of a semi-diurnal tide (about 3 hours), past which the rise
+	// fits the fall with k's sign turned.
+	tideCalOffsetSearchSpan = 90 * time.Minute
 	tideCalOffsetCoarseStep = 5 * tideCalRecordInterval
 	// Huber's tuning constant for 95% efficiency on clean data.
 	tideCalHuberC         = 1.345
@@ -525,8 +528,8 @@ func fitTideCalibrationWarm(readings []tideCalReading, anchorLat, anchorLon floa
 	base.loss = base.huberLoss(delta)
 	next.weights[0], next.heights[0] = base.weights, base.heights
 
-	// Coarse offsets across the span, then every recording interval around the
-	// best of them.
+	// Coarse offsets across the span, then every recording interval around each
+	// low point among them.
 	sols := []*tideCalSolution{base}
 	solved := map[int]bool{0: true}
 	span := int(tideCalOffsetSearchSpan / time.Minute)
@@ -554,9 +557,18 @@ func fitTideCalibrationWarm(readings []tideCalReading, anchorLat, anchorLon floa
 	for off := -span; off <= span; off += coarse {
 		try(off, base)
 	}
-	bestCoarse := best
-	for off := bestCoarse.offsetMn - coarse + step; off < bestCoarse.offsetMn+coarse; off += step {
-		try(off, bestCoarse)
+	// A short stay can fit two offsets far apart, and the coarse steps can score
+	// the wrong one better, so every offset that beats its coarse neighbours is
+	// searched around, not only the best.
+	coarseSols := append([]*tideCalSolution(nil), sols...)
+	sort.Slice(coarseSols, func(i, j int) bool { return coarseSols[i].offsetMn < coarseSols[j].offsetMn })
+	for i, s := range coarseSols {
+		if i > 0 && coarseSols[i-1].loss < s.loss || i+1 < len(coarseSols) && coarseSols[i+1].loss < s.loss {
+			continue
+		}
+		for off := s.offsetMn - coarse + step; off < s.offsetMn+coarse; off += step {
+			try(off, s)
+		}
 	}
 
 	bestMember := finishMember(best, rows, cells, cellIndex)

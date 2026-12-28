@@ -35,6 +35,8 @@ type tideCalFitEntry struct {
 	stationName      string
 	stationDistanceM *float64
 	stationIsPoint   bool
+	// source is the chart's Source, the prediction the fit is measured against.
+	source string
 }
 
 // tideCalPublished is the latest fit. The worker is its only writer.
@@ -272,7 +274,7 @@ func tideCalFitNow(watch tideCalSubject, store *passageStore, chart tideCalChart
 		}
 		tideCalStayMu.Unlock()
 	}
-	e := &tideCalFitEntry{setAtMs: setAtMs, lat: watch.Lat, lon: watch.Lon, stationName: chart.Station.Name}
+	e := &tideCalFitEntry{setAtMs: setAtMs, lat: watch.Lat, lon: watch.Lon, stationName: chart.Station.Name, source: chart.Source}
 	if e.stationIsPoint = chart.PositionBased; e.stationIsPoint {
 		// A position has no station: no name, no distance.
 		e.stationName = ""

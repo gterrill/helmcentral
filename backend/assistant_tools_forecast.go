@@ -432,9 +432,16 @@ type assistantTideExtreme struct {
 	ISO     string  `json:"iso"`
 	Type    string  `json:"type"`
 	HeightM float64 `json:"height_m"`
+	// HereTime and HereISO are when this water comes at the boat's own berth or
+	// anchorage, by the local calibration (get_tides' local_tide block).
+	HereTime string `json:"here_time,omitempty"`
+	HereISO  string `json:"here_iso,omitempty"`
 }
 
 type assistantGetTidesResult struct {
+	// LocalTide is what the boat's sounder has learned about the tide at the
+	// boat's own position, there only when the place asked about is that one.
+	LocalTide *assistantLocalTide `json:"local_tide,omitempty"`
 	// Reading names the station, its distance and bearing from the place asked
 	// about, and its time zone.
 	Reading  string               `json:"reading"`
@@ -506,12 +513,23 @@ func (d assistantToolDeps) executeGetTides(ctx context.Context, raw json.RawMess
 	windowStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, loc)
 	windowEnd := windowStart.AddDate(0, 0, days)
 
+	// The local tide comes first: a water outside the window at the station can
+	// come inside it at the boat.
+	localTide := d.localTideAt(ctx, args.Lat, args.Lon, st)
+	later, hasHere := minutesLaterHere(localTide)
+	inWindow := func(t time.Time) bool { return !t.Before(windowStart) && t.Before(windowEnd) }
+
 	extremes := make([]assistantTideExtreme, 0)
 	for _, e := range res.Extremes {
-		if e.Time.Before(windowStart) || !e.Time.Before(windowEnd) {
+		here := e.Time.Add(later)
+		if !inWindow(e.Time) && !(hasHere && inWindow(here)) {
 			continue
 		}
-		extremes = append(extremes, toAssistantTideExtreme(e, loc))
+		extreme := toAssistantTideExtreme(e, loc)
+		if hasHere {
+			extreme.HereTime, extreme.HereISO = boatDayClock(here, loc), here.UTC().Format(time.RFC3339)
+		}
+		extremes = append(extremes, extreme)
 	}
 
 	var cachedAt *string
@@ -521,7 +539,8 @@ func (d assistantToolDeps) executeGetTides(ctx context.Context, raw json.RawMess
 	}
 
 	result := assistantGetTidesResult{
-		Reading:     readingTidesFor(st),
+		LocalTide:   localTide,
+		Reading:     readingTidesFor(st) + readingLocalTide(localTide, st.followsPos),
 		Station:     stationInfo,
 		Provider:    providerID,
 		HeightDatum: st.datum,

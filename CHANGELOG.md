@@ -25,6 +25,19 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 - **The Tanks tile fits a tablet held upright.** The percents used to be cut off
   at the tile's edge. Each tank's name now has a line of its own there, with the
   bar and the percent under it.
+- **Mate brings you back to the berth you left from.** When you ask about getting
+  back to the marina, Mate now takes it to be where the boat is moored or
+  anchored, not your home marina. It also works out which day you're coming back
+  before it looks up the tide.
+- **Mate gives the tide times at your own berth or anchorage.** Once the boat's
+  sounder has learned how the tide there differs from the tide station's, Mate
+  quotes the local times and no longer sends you to a tidal stream atlas for the
+  difference.
+- **The tide calibration now follows a tide up to 90 minutes off the station's.**
+  Before, a tide that ran more than 30 minutes earlier or later than the station's
+  was shown as 30 minutes. A new stay may take a little longer to calibrate,
+  usually by about a quarter of an hour, because there are more timings to rule
+  out.
 
 ## [0.74.0] - 2026-12-28
 
