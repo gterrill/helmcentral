@@ -168,7 +168,7 @@ func readFloorplanLight(light floorplanLight) floorplanLightKind {
 	now := floorplanSwitchNow()
 	connected, _ := globalSignalKSnapshot.status()
 	telemetry := globalSignalKSnapshot.selfTelemetryAt(now)
-	read := alarmReaderFromView(telemetry)
+	read := switchStateReader(telemetry)
 	values, ages := map[string]any{}, map[string]float64{}
 	for _, path := range []string{light.Path + ".state", light.Path + ".dimmingLevel"} {
 		sample := read(path)

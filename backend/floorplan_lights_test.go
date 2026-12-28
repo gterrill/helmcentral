@@ -85,7 +85,7 @@ func TestFloorplanLightPathsFollowTheTilesPlan(t *testing.T) {
 
 func TestFloorplanLightValuesAndAges(t *testing.T) {
 	floorplanTest(t)
-	id := lightsPlan(t, "one", "two")
+	id := lightsPlan(t, "one", "two", "three", "four")
 	now := time.Now().UTC()
 	snapshot := newSignalKSnapshot()
 	snapshot.applyDelta(signalKDelta{Context: "vessels.self", Updates: []signalKUpdate{{
@@ -94,6 +94,9 @@ func TestFloorplanLightValuesAndAges(t *testing.T) {
 			{Path: "electrical.switches.bank.one.state", Value: 1.0},
 			{Path: "electrical.switches.bank.one.dimmingLevel", Value: 0.6},
 			{Path: "electrical.switches.bank.two.state", Value: true},
+			{Path: "electrical.switches.bank.three.state", Value: false},
+			{Path: "electrical.switches.bank.three.dimmingLevel", Value: true},
+			{Path: "electrical.switches.bank.four.state", Value: 0.0},
 		},
 	}}}, now)
 	snapshot.setSelfContext("vessels.self")
@@ -103,9 +106,13 @@ func TestFloorplanLightValuesAndAges(t *testing.T) {
 	b := readBuiltins(t)
 	b.want("electrical.switches.bank.one.state", 1, 30*time.Second)
 	b.want("electrical.switches.bank.one.dimmingLevel", 0.6, 30*time.Second)
-	// SignalK sends numbers for a switch. A boolean is not one.
-	if v, has := b.values["electrical.switches.bank.two.state"]; !has || v != nil {
-		t.Errorf("boolean state: got %v (present %v), want null", v, has)
+	// SignalK's specification makes a switch's state a boolean.
+	b.want("electrical.switches.bank.two.state", 1, 30*time.Second)
+	b.want("electrical.switches.bank.three.state", 0, 30*time.Second)
+	b.want("electrical.switches.bank.four.state", 0, 30*time.Second)
+	// A level is a number, so a boolean there is no level.
+	if v, has := b.values["electrical.switches.bank.three.dimmingLevel"]; !has || v != nil {
+		t.Errorf("boolean level: got %v (present %v), want null", v, has)
 	}
 }
 

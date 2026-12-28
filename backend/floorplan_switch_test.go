@@ -426,9 +426,14 @@ func TestFloorplanSwitchNeedsAFreshReading(t *testing.T) {
 			r.snap.setConnected(true)
 			withGlobalSnapshot(r.t, r.snap)
 		}, 409},
-		"state 2":     {func(r *switchRig) { r.read(0, switchRigOne+".state", 2.0) }, 409},
-		"boolean":     {func(r *switchRig) { r.read(0, switchRigOne+".state", true) }, 409},
-		"quiet level": {func(r *switchRig) { r.now = r.now.Add(130 * time.Second); r.read(0, switchRigOne+".state", 1.0) }, 409},
+		"state 2": {func(r *switchRig) { r.read(0, switchRigOne+".state", 2.0) }, 409},
+		"boolean": {func(r *switchRig) { r.read(0, switchRigOne+".state", true) }, 200},
+		"boolean 121 s": {func(r *switchRig) {
+			r.read(0, switchRigOne+".state", true)
+			r.now = r.now.Add(121 * time.Second)
+		}, 409},
+		"boolean level": {func(r *switchRig) { r.read(0, switchRigOne+".dimmingLevel", true) }, 409},
+		"quiet level":   {func(r *switchRig) { r.now = r.now.Add(130 * time.Second); r.read(0, switchRigOne+".state", 1.0) }, 409},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newSwitchRig(t)
@@ -496,6 +501,40 @@ func TestFloorplanSwitchRaisesALightDimmedToNothing(t *testing.T) {
 	r.want(code, out, 200, "", 1)
 }
 
+// A light whose switch says true or false is judged and switched like one that
+// says 1 or 0.
+func TestFloorplanSwitchReadsABooleanState(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state bool
+		body  string
+		want  floorplanLightKind
+	}{
+		"off, turned on": {false, `{"on":true}`, floorplanLightOff},
+		"on, turned off": {true, `{"on":false}`, floorplanLightOn},
+		"on, levelled":   {true, `{"level":0.8}`, floorplanLightOn},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newSwitchRig(t)
+			r.read(0, switchRigOne+".state", tc.state)
+			light := floorplanLight{Path: switchRigOne, Dimmable: true}
+			if got := readFloorplanLight(light); got != tc.want {
+				t.Errorf("read %d, want %d", got, tc.want)
+			}
+			code, out := r.put(r.plan, "0", tc.body)
+			r.want(code, out, 200, "", 1)
+		})
+	}
+}
+
+// Alarm rules read numbers only, a switch's state included.
+func TestAlarmReaderStillIgnoresABooleanSwitchState(t *testing.T) {
+	r := newSwitchRig(t)
+	r.read(0, switchRigOne+".state", true)
+	if got := snapshotAlarmReader(r.snap)(switchRigOne + ".state"); got.Present {
+		t.Errorf("got %+v, want absent", got)
+	}
+}
+
 // The cases of lightState in frontend/src/lib/floorplan-lights.ts.
 func TestFloorplanLightState(t *testing.T) {
 	const state, level = switchRigOne + ".state", switchRigOne + ".dimmingLevel"
@@ -516,7 +555,6 @@ func TestFloorplanLightState(t *testing.T) {
 		"state 120.1":          {false, true, 1.0, nil, 120.1, -1, floorplanLightNoReading},
 		"state no age":         {false, true, 1.0, nil, -1, -1, floorplanLightNoReading},
 		"state missing":        {false, true, nil, nil, -1, -1, floorplanLightNoReading},
-		"state boolean":        {false, true, true, nil, 1, -1, floorplanLightNoReading},
 		"state half":           {false, true, 0.5, nil, 1, -1, floorplanLightNoReading},
 		"level never sent":     {true, true, 1.0, nil, 1, -1, floorplanLightMismatch},
 		"level over 1":         {true, true, 1.0, 1.1, 1, 1, floorplanLightMismatch},

@@ -53,6 +53,11 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Fixed
 
+- **Indicator lamps and gauges now work with switches that report true or
+  false.** Some switches report 1 or 0 and others report true or false. An
+  indicator lamp or gauge on a true or false switch showed `--`, as if there
+  was no reading. Lamps now show On or Off, and gauges show 1 or 0.
+
 - **Holding Enter on a tank no longer starts its pump.** On a keyboard, holding
   Enter on a tank in the Tanks tile opened the pump's controls and then pressed
   **Start**. Now it only opens the controls.

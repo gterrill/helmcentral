@@ -291,7 +291,7 @@ func buildGaugeValuesPayload() map[string]any {
 	derivedValues, derivedAges := computeDerivedPathsWithStates(telemetry, engineStateOf, now)
 
 	if len(paths) > 0 {
-		read := alarmReaderFromView(telemetry)
+		read := switchStateReader(telemetry)
 		var partsOff map[string]bool
 		partsOffDone := false
 		for _, path := range paths {
