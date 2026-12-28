@@ -13,7 +13,12 @@ switches nothing) and
 [ADR 0311](0311-the-hot-water-heater-is-a-switch-item.md) (a switch belongs to an
 item).
 [ADR 0322](0322-a-floorplan-tile-shows-the-boat-and-switches-its-lights.md)
-opens the pump panel from a floorplan too.
+opens a pump panel from a floorplan.
+
+**Amended 2026-12-28.** The Tanks tile no longer opens a panel. Each tank's row
+carries a power button instead (section 8), and the run history moves to the
+pump's own page. The floorplan keeps its panel, with the amps added and no
+history.
 
 ## Context
 
@@ -104,7 +109,8 @@ Five seconds was the first proposal, but current appears up to 2.5 seconds after
 on, and the stream and the loop can each add another second.
 
 A switch that publishes no current keeps its time limit and loses the rest: no
-PUMPING, no early stop. The panel says which.
+amps, no early stop. The row says ON, and the panels say the switch reports no
+current.
 
 ### 5. An alarm, not a guess
 
@@ -118,7 +124,10 @@ the app, as only the anchor alarm does.
 - **Any session with write access** starts and stops a pump and chooses its
   switch. Admin rights would guard the switch choice from people who can already
   press Start.
-- **No confirmation.** The operator chose this, for runs from off the boat too.
+- **No confirmation dialog.** The operator chose this, for runs from off the
+  boat too. On the tile the hold in section 8 is what guards a start. **Start**
+  on the floorplan's panel and on the pump's page stays a single press, because
+  somebody has already opened the pump to reach it.
 - **A wall display** shows state and offers no buttons. The server can't
   identify a wall display, so the interface enforces this.
 - **Mate** reads nothing it could press, and can't change the limit.
@@ -129,7 +138,23 @@ the app, as only the anchor alarm does.
 ended and the tank level on each side. The level after is read 20 seconds after
 off, because the sender lagged by about nine seconds in the trial. A run begun at
 the switch is stored only if Helmcentral saw it come on and, where current is
-reported, saw it draw some.
+reported, saw it draw some. Only the pump's own page lists them.
+
+### 8. The row is the control
+
+A power button ends the row of each tank that has a pump. Two pumps on one tank
+get a line each. The row's figures are the server's: amps and time left.
+
+- **Hold 800 ms to start.** The popup used to put a second, deliberate press
+  between a finger and a motor. Without it, one stray touch on the tile could
+  start a pump, so the press must last as long as the autopilot's.
+- **One tap to stop.** A stop must never be the harder of the two.
+- **A press keeps the intent it began with.** A hold that starts the pump turns
+  the button into Stop under the finger, and lifting it sends nothing. A press
+  that began as Stop never starts.
+- **A greyed button explains itself** when tapped: SignalK takes no commands for
+  the switch, or the session can only view.
+- **A wall display** draws the same mark and takes no press.
 
 ## What it cannot do
 
@@ -151,7 +176,7 @@ reported, saw it draw some.
   closed, was still ours to stop. Two reviews found four faults in it: it forgot
   across a restart or a second start, and it could stop a pump that somebody had
   started at its own switch. Such a pump now counts as begun at the switch. The
-  panel shows it and offers Stop, and the bridge's maximum on-time is what limits it.
+  row shows it and offers Stop, and the bridge's maximum on-time is what limits it.
 - **Retrying a start.** On a toggle, the second start is a stop.
 
 ## Consequences
@@ -162,4 +187,4 @@ reported, saw it draw some.
 - **A second event,** `pumps-state`, streams every second. `tanks-state` runs every
   ten, too slowly for a run that may last ten seconds.
 - **The tank row needs no level to stop a pump.** A tank whose sender goes quiet
-  leaves the tile, so the same panel sits on the pump's own page.
+  leaves the tile, so the pump's own page has Start and Stop too.

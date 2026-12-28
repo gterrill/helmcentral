@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { PumpControl, TankPumpsPanel } from '@/components/pump-control'
+import { PumpWithRuns, TankPumpsPanel } from '@/components/pump-control'
 import { pressPump } from '@/hooks/use-pump-controls'
 import { resetQueryStore } from '@/lib/api-query'
 import { resetTelemetryStoresForTest } from '@/lib/telemetry-store'
@@ -36,7 +36,7 @@ afterEach(() => {
 })
 
 const renderControl = (over: Parameters<typeof pump>[0] = {}, props: { live?: boolean; readOnly?: boolean } = {}) =>
-  render(<PumpControl pump={pump(over)} live={props.live ?? true} readOnly={props.readOnly ?? false} timeZone="UTC" />)
+  render(<PumpWithRuns pump={pump(over)} live={props.live ?? true} readOnly={props.readOnly ?? false} timeZone="UTC" />)
 
 describe('pump state lines', () => {
   it('says Off for an idle pump', () => {
@@ -47,7 +47,7 @@ describe('pump state lines', () => {
   it('says Starting… and Stopping… from the server state', () => {
     const { rerender } = renderControl({ state: 'starting' })
     expect(screen.getByText('Starting…')).toBeInTheDocument()
-    rerender(<PumpControl pump={pump({ state: 'stopping' })} live readOnly={false} timeZone="UTC" />)
+    rerender(<PumpWithRuns pump={pump({ state: 'stopping' })} live readOnly={false} timeZone="UTC" />)
     expect(screen.getByText('Stopping…')).toBeInTheDocument()
   })
 
@@ -56,8 +56,21 @@ describe('pump state lines', () => {
       state: 'on', pumping: true, current_a: 7.8,
       run: { started_by: 'helmcentral', elapsed_s: 12, stops_in_s: 72 },
     })
-    expect(screen.getByText('Pumping. Stops in 1 min 12 s.')).toBeInTheDocument()
+    expect(screen.getByText('Pumping, 7.8 A. Stops in 1 min 12 s.')).toBeInTheDocument()
     expect(screen.getByText('Running for 12 s.')).toBeInTheDocument()
+  })
+
+  it('gives the amps with one decimal, with and without a limit, and for a run started at the switch', () => {
+    const { unmount } = renderControl({ state: 'on', pumping: true, current_a: 8.24 })
+    expect(screen.getByText('Pumping, 8.2 A.')).toBeInTheDocument()
+    unmount()
+    renderControl({ state: 'on', pumping: true, current_a: 8, run: { started_by: 'switch', elapsed_s: null, stops_in_s: null } })
+    expect(screen.getByText("Pumping, 8.0 A. Started at its own switch, so Helmcentral won't stop it for you.")).toBeInTheDocument()
+  })
+
+  it('keeps the drawing-no-current sentence', () => {
+    renderControl({ state: 'on', pumping: false, current_a: 0 })
+    expect(screen.getByText('On, but drawing no current.')).toBeInTheDocument()
   })
 
   it('names a pump that is on but drawing no current', () => {
@@ -112,7 +125,7 @@ describe('pump state lines', () => {
     const first = line().textContent
     expect(first).toBe('Macerator port: pumping')
     expect(first).not.toMatch(/\d/)
-    view.rerender(<PumpControl pump={pump({ state: 'on', pumping: true, run: run(13, 71) })} live readOnly={false} timeZone="UTC" />)
+    view.rerender(<PumpWithRuns pump={pump({ state: 'on', pumping: true, run: run(13, 71) })} live readOnly={false} timeZone="UTC" />)
     expect(line().textContent).toBe(first)
     expect(screen.getAllByRole('status').filter((el) => el.classList.contains('sr-only'))).toHaveLength(1)
   })
@@ -450,7 +463,7 @@ describe('recent runs', () => {
     await screen.findByText('No runs yet.')
     const before = fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs')).length
     runs = [run(1)]
-    view.rerender(<PumpControl pump={pump({ state: 'off', run: null })} live readOnly={false} timeZone="UTC" />)
+    view.rerender(<PumpWithRuns pump={pump({ state: 'off', run: null })} live readOnly={false} timeZone="UTC" />)
     await screen.findByRole('list', { name: 'Recent runs' })
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs')).length).toBeGreaterThan(before)
   })
@@ -461,7 +474,7 @@ describe('the newest run level_after, read 20 s after the pump goes off', () => 
   const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
   const NOW = new Date('2026-12-16T02:00:00Z')
   const running = { started_by: 'helmcentral' as const, elapsed_s: 5, stops_in_s: 115 }
-  const view = (over: Parameters<typeof pump>[0]) => <PumpControl pump={pump(over)} live readOnly={false} timeZone="UTC" />
+  const view = (over: Parameters<typeof pump>[0]) => <PumpWithRuns pump={pump(over)} live readOnly={false} timeZone="UTC" />
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
@@ -556,6 +569,12 @@ describe('the newest run level_after, read 20 s after the pump goes off', () => 
 })
 
 describe('the panel for a tank', () => {
+  it('shows no run history and reads none', () => {
+    render(<TankPumpsPanel tankName="Black water" level={45} pumps={[pump()]} live readOnly={false} />)
+    expect(screen.queryByText('Recent runs')).toBeNull()
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs'))).toHaveLength(0)
+  })
+
   it('names the tank and its level and lists both pumps', () => {
     render(
       <TankPumpsPanel
@@ -564,7 +583,6 @@ describe('the panel for a tank', () => {
         pumps={[pump(), pump({ item_id: 'pump-2', name: 'Macerator starboard' })]}
         live
         readOnly={false}
-        timeZone="UTC"
       />,
     )
     expect(screen.getByText('Black water')).toBeInTheDocument()
@@ -575,7 +593,7 @@ describe('the panel for a tank', () => {
   })
 
   it('works with the tank level missing', () => {
-    render(<TankPumpsPanel tankName="Black water" level={null} pumps={[pump()]} live readOnly={false} timeZone="UTC" />)
+    render(<TankPumpsPanel tankName="Black water" level={null} pumps={[pump()]} live readOnly={false} />)
     expect(screen.getByText('—')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Start/ })).toBeEnabled()
   })

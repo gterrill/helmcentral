@@ -11,6 +11,21 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Changed
+
+- **A tank's pump now has a power button on its row in the Tanks tile.** Hold it
+  to start the pump and tap it once to stop, so a stray touch can't start one.
+  The row shows the amps and the time left while the pump runs, and a greyed
+  button means the pump can't be switched from that screen. Tapping the row no
+  longer opens the pump's controls, and the recent runs are now only on the
+  pump's page in Inventory.
+
+### Fixed
+
+- **The Tanks tile fits a tablet held upright.** The percents used to be cut off
+  at the tile's edge. Each tank's name now has a line of its own there, with the
+  bar and the percent under it.
+
 ## [0.74.0] - 2026-12-28
 
 ### Breaking

@@ -488,7 +488,6 @@ export interface FloorplanTileProps {
   pumpsLive?: boolean
   /** A tank reading with a pump opens the pump panel. False on a wall display. */
   interactive?: boolean
-  timeZone?: string
   /** The session may not write: no security switch, no switching lights and no running pumps. */
   readOnly?: boolean
   /** For the security switch; absent where nobody can follow it. */
@@ -510,7 +509,7 @@ let panelsOpened = 0
 
 export const FloorplanTile = memo(function FloorplanTile({
   config, plans, plansError, values, ages, engines, tanks, ctx, distanceUnits, night, editing, onConfigure,
-  readOnly, onOpenSecuritySettings, pumps = NO_PUMPS, pumpsLive = false, interactive = false, timeZone,
+  readOnly, onOpenSecuritySettings, pumps = NO_PUMPS, pumpsLive = false, interactive = false,
 }: FloorplanTileProps) {
   const [bodyRef, body] = useLayoutSize()
   const [areaRef, area] = useLayoutSize()
@@ -629,7 +628,6 @@ export const FloorplanTile = memo(function FloorplanTile({
         tank={tank}
         live={pumpsLive}
         readOnly={readOnly ?? false}
-        timeZone={timeZone}
         open={openTank?.key === key}
         replaced={() => openNow.current.light !== null || (openNow.current.tank !== null && openNow.current.tank !== key)}
         onOpenChange={(open, press) => {
@@ -810,7 +808,6 @@ export const LiveFloorplanTile = memo(function LiveFloorplanTile({
         tanks={tanks}
         pumps={fed?.pumps}
         pumpsLive={fed?.live}
-        timeZone={fed?.timeZone}
         {...rest}
       />
     </>

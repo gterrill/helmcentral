@@ -84,6 +84,7 @@ describe('the pump on its own equipment page', () => {
     render(<LivePumpControl itemId="pump-1" readOnly={false} />)
     stream.emit('pumps-state', { pumps: [pump({ state: 'on', pumping: true, run: { started_by: 'helmcentral', elapsed_s: 4, stops_in_s: 116 } })], error: '' })
     expect(screen.getByText('Pumping. Stops in 1 min 56 s.')).toBeInTheDocument()
+    expect(screen.getByText('Recent runs')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/api/pumps/pump-1/stop') && init?.method === 'POST')).toBe(true)
   })
@@ -109,44 +110,48 @@ describe('the pump on its own equipment page', () => {
 })
 
 describe('the live Tanks tile', () => {
-  it('joins pumps to tanks by tank id and shows PUMPING', () => {
+  const on = pump({ state: 'on', pumping: true, current_a: 8.2 })
+
+  it('joins pumps to tanks by tank id and shows the amps and a power button', () => {
     render(<LiveTanksTile interactive readOnly={false} />)
     stream.emit('tanks-state', TANKS)
-    stream.emit('pumps-state', { pumps: [pump({ state: 'on', pumping: true })], error: '' })
-    expect(screen.getByText('PUMPING')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Black water PORT.*pump controls/i })).toBeInTheDocument()
+    stream.emit('pumps-state', { pumps: [on], error: '' })
+    expect(screen.getByText('8.2 A')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop Macerator port' })).toBeInTheDocument()
   })
 
-  it('shows PUMPING but no button when not interactive', () => {
+  it('shows the amps but no button when not interactive', () => {
     render(<LiveTanksTile interactive={false} readOnly={false} />)
     stream.emit('tanks-state', TANKS)
-    stream.emit('pumps-state', { pumps: [pump({ state: 'on', pumping: true })], error: '' })
-    expect(screen.getByText('PUMPING')).toBeInTheDocument()
+    stream.emit('pumps-state', { pumps: [on], error: '' })
+    expect(screen.getByText('8.2 A')).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('does not join a pump whose tank id is empty to every tank', () => {
     render(<LiveTanksTile interactive readOnly={false} />)
     stream.emit('tanks-state', TANKS)
-    stream.emit('pumps-state', { pumps: [pump({ tank_id: '', state: 'on', pumping: true })], error: '' })
-    expect(screen.queryByText('PUMPING')).toBeNull()
+    stream.emit('pumps-state', { pumps: [{ ...on, tank_id: '' }], error: '' })
+    expect(screen.queryByText('8.2 A')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('stops showing PUMPING when the stream is lost', () => {
+  it('stops showing the amps when the stream is lost', () => {
     render(<LiveTanksTile interactive readOnly={false} />)
     stream.emit('tanks-state', TANKS)
-    stream.emit('pumps-state', { pumps: [pump({ state: 'on', pumping: true })], error: '' })
+    stream.emit('pumps-state', { pumps: [on], error: '' })
     act(() => { stream.error({ closed: true }) })
-    expect(screen.queryByText('PUMPING')).toBeNull()
+    expect(screen.queryByText('8.2 A')).toBeNull()
   })
 
-  it('opens the panel and sends a stop from it', async () => {
+  it('sends a stop from the row, and reads no run history', () => {
     render(<LiveTanksTile interactive readOnly={false} />)
     stream.emit('tanks-state', TANKS)
-    stream.emit('pumps-state', { pumps: [pump({ state: 'on', pumping: true, run: { started_by: 'helmcentral', elapsed_s: 4, stops_in_s: 116 } })], error: '' })
-    fireEvent.click(screen.getByRole('button', { name: /pump controls/i }))
-    expect(await screen.findByText('Pumping. Stops in 1 min 56 s.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    stream.emit('pumps-state', { pumps: [on], error: '' })
+    const button = screen.getByRole('button', { name: 'Stop Macerator port' })
+    fireEvent.pointerDown(button, { pointerId: 1, isPrimary: true, button: 0 })
+    fireEvent.pointerUp(button, { pointerId: 1, isPrimary: true, button: 0 })
     expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/api/pumps/pump-1/stop') && init?.method === 'POST')).toBe(true)
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/runs'))).toBe(false)
   })
 })

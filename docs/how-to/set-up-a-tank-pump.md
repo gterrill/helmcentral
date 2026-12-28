@@ -5,7 +5,7 @@ Once a pump is set up, you can start and stop it from its tank's row on the Tank
 You need two things first:
 
 - **The tank is an equipment item.** If it's on the Tanks tile, it is.
-- **SignalK accepts commands for the pump's switch.** If it doesn't, you can still set the pump up and see when it's running, but the panel has no **Start** button.
+- **SignalK accepts commands for the pump's switch.** If it doesn't, you can still set the pump up and see when it's running, but its power button is greyed.
 
 Then make the pump:
 
@@ -22,7 +22,7 @@ port black water tank". Its card makes the pump, connects its switch and sets
 set **Stop after**, so the pump stops after 120 seconds until you change that on
 its page.
 
-The tank's row on the Tanks tile now opens the pump's panel. Stand where you can hear the pump and reach its own switch for the first run. Press **Start**, then **Stop**, and check that the pump really starts and stops.
+The tank's row on the Tanks tile now has a power button. Stand where you can hear the pump and reach its own switch for the first run. Hold the button until the pump starts, then tap it once, and check that the pump really starts and stops.
 
 If one pump is wired to two switches, join them into one switch where your switches connect to SignalK, then pick that one here. Two separate pumps on the same tank are two items, each with its own switch.
 

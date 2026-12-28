@@ -470,7 +470,7 @@ const running = macerator({ state: 'on', pumping: true })
 function pumped(readings: FloorplanReading[] = [BLACK], over: Partial<FloorplanTileProps> = {}): FloorplanTileProps {
   return props(readings, {
     ctx: blackCtx, tanks: blackTanks, values: { [BLACK_PATH]: 0.45 }, ages: { [BLACK_PATH]: 1 },
-    pumps: [macerator()], pumpsLive: true, interactive: true, timeZone: 'UTC', ...over,
+    pumps: [macerator()], pumpsLive: true, interactive: true, ...over,
   })
 }
 
@@ -511,6 +511,14 @@ describe('a tank reading with a pump', () => {
     expect(screen.getByText('Black water PORT')).toBeInTheDocument()
     expect(screen.getByText('45%')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
+  })
+
+  it('gives the amps in the panel and reads no run history', async () => {
+    render(<FloorplanTile {...pumped([BLACK], { pumps: [{ ...running, current_a: 8.2 }] })} />)
+    await openPumps()
+    expect(screen.getByText('Pumping, 8.2 A.')).toBeInTheDocument()
+    expect(screen.queryByText('Recent runs')).toBeNull()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/runs'))).toBe(false)
   })
 
   it('names the warning and the pump in the button', () => {
