@@ -5,8 +5,33 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 /** How long a level stays open with the tile untouched. */
 const IDLE_MS = 120_000
+/** How long after opening before a lamp takes a tap. */
+const SETTLE_MS = 600
 /** Any of these anywhere in the tile is a touch. */
 const TOUCHES = ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel', 'scroll']
+
+/**
+ * What follows from a level having just opened or closed. `left` is the level
+ * the overview has just come back from, whose picture shrinks to its place.
+ * `tappable` turns true once an open level's lamps may take a tap: until then,
+ * the second tap of a double tap would open a light's panel.
+ */
+export function useLevelArrival(level: string | null) {
+  const [last, setLast] = useState(level)
+  const [left, setLeft] = useState<string | null>(null)
+  if (level !== last) {
+    setLast(level)
+    setLeft(level === null ? last : null)
+  }
+  const [settled, setSettled] = useState<string | null>(null)
+  if (settled !== null && settled !== level) setSettled(null)
+  useEffect(() => {
+    if (level === null) return
+    const timer = setTimeout(() => setSettled(level), SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [level])
+  return { left, tappable: level !== null && settled === level }
+}
 
 export function useFloorplanLevel({ planIds, holding, editing, pageActive, root, onReturn }: {
   /** The levels the tile lists. */

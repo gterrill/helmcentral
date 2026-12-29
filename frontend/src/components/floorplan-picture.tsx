@@ -68,6 +68,63 @@ export function useFailedPicture() {
   return [failed, setFailed] as const
 }
 
+/**
+ * A level's picture, in two sizes: the small copy at once, enlarged, and the
+ * full-size one loaded beside it, out of sight, until it has decoded. Then they
+ * change places in one render, so the two are never drawn together, which would
+ * double a light. If the full-size one fails the small one stays, and the full
+ * one is asked for again. A null `full` asks for neither.
+ */
+export function useTwoSizes(full: string | null, small: string | null) {
+  const [fullFailed, setFullFailed] = useFailedPicture()
+  const [smallFailed, setSmallFailed] = useFailedPicture()
+  const [decoded, setDecoded] = useState<string | null>(null)
+  const [drawn, setDrawn] = useState<string | null>(null)
+  // What has been let go of has to load again.
+  if (decoded !== null && decoded !== full) setDecoded(null)
+  if (drawn !== null && drawn !== small) setDrawn(null)
+  const ready = full !== null && decoded === full
+  const fullSrc = full !== null && fullFailed !== full ? full : null
+  const smallSrc = !ready && smallFailed !== small ? small : null
+  return {
+    full: fullSrc,
+    small: smallSrc,
+    ready,
+    /** Something of it is drawn. */
+    shown: ready || (smallSrc !== null && drawn === smallSrc),
+    /** There is nothing to draw and nothing on its way. */
+    failed: !ready && fullSrc === null && smallSrc === null,
+    onFullLoad: (e: React.SyntheticEvent<HTMLImageElement>) => {
+      const src = full!
+      e.currentTarget.decode().then(() => setDecoded(src), () => setFullFailed(src))
+    },
+    onFullError: () => setFullFailed(full),
+    onSmallLoad: () => setDrawn(small),
+    onSmallError: () => setSmallFailed(small),
+  }
+}
+
+type TwoSizes =ReturnType<typeof useTwoSizes>
+
+function TwoSizeImage({ two, alt, ...img }: React.ImgHTMLAttributes<HTMLImageElement> & { two: TwoSizes; alt: string }) {
+  return (
+    <>
+      {two.small && <img key="small" {...img} src={two.small} alt={alt} onLoad={two.onSmallLoad} onError={two.onSmallError} />}
+      {two.full && (
+        <img
+          key={two.full}
+          {...img}
+          src={two.full}
+          alt={two.ready ? alt : ''}
+          className={cn(img.className, !two.ready && 'invisible')}
+          onLoad={two.onFullLoad}
+          onError={two.onFullError}
+        />
+      )}
+    </>
+  )
+}
+
 /** `none` is a lit lamp whose light's picture shows it. */
 const LAMP_CLASS = {
   lit: 'size-1.5 bg-amber-500 ring-1 ring-black/70',
@@ -86,7 +143,7 @@ const LAMP_CLASS = {
  * The lamps stay mounted whatever the light does: a panel stands against them.
  * Nothing here takes a tap; the picture's box does.
  */
-function Light({ plan, index, light, state, night, ringed }: {
+function Light({ plan, index, light, state, night, ringed, twoSizes }: {
   plan: FloorplanSummary
   index: number
   light: FloorplanLight
@@ -94,28 +151,31 @@ function Light({ plan, index, light, state, night, ringed }: {
   night: boolean
   /** Its button has the focus, or its panel is open. */
   ringed: boolean
+  /** The picture is a level of several, shown small until the full one decodes. */
+  twoSizes: boolean
 }) {
   const [failed, setFailed] = useFailedPicture()
   const [loaded, setLoaded] = useState(false)
   const src = floorplanFileUrl(plan, light.image)
   // Mounted only while it shows: a wall display hasn't the memory to spare.
-  const picture = state.kind === 'on' && night && failed !== src
+  const wanted = state.kind === 'on' && night
+  const sizes = useTwoSizes(
+    wanted && twoSizes ? src : null,
+    wanted && twoSizes && plan.small ? floorplanFileUrl(plan, light.image, true) : null,
+  )
+  const picture = wanted && !twoSizes && failed !== src
   if (!picture && loaded) setLoaded(false)
-  const drawn = state.kind === 'on' ? (picture && loaded ? 'none' : 'lit') : state.kind
+  const drawn = state.kind === 'on' ? ((twoSizes ? sizes.shown : picture && loaded) ? 'none' : 'lit') : state.kind
+  const img = {
+    'data-testid': 'light-picture',
+    'aria-hidden': true,
+    className: 'pointer-events-none absolute inset-0 size-full object-contain [image-orientation:none] mix-blend-plus-lighter',
+    style: state.kind === 'on' ? { opacity: state.level } : undefined,
+  }
   return (
     <>
-      {picture && (
-        <img
-          data-testid="light-picture"
-          src={src}
-          alt=""
-          aria-hidden="true"
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(src)}
-          className="pointer-events-none absolute inset-0 size-full object-contain [image-orientation:none] mix-blend-plus-lighter"
-          style={{ opacity: state.level }}
-        />
-      )}
+      {picture && <img {...img} src={src} alt="" onLoad={() => setLoaded(true)} onError={() => setFailed(src)} />}
+      {twoSizes && <TwoSizeImage {...img} two={sizes} alt="" />}
       {light.lamps.map(([x, y], i) => (
         <span
           key={i}
@@ -152,12 +212,35 @@ interface PictureProps {
   boxRef: React.Ref<HTMLDivElement>
   /** A tap on the picture, on a lamp or not. Absent where nothing is a target. */
   onTap?: (hit: { light: number; lamp: number } | null) => void
-  onError: () => void
+  /** A one-plan tile's picture failed. */
+  onError?: () => void
+  /** The base picture of one level of several; absent for a one-plan tile. */
+  sizes?: TwoSizes
+  /** Where the box grows from, as a transform; absent where it doesn't. */
+  from?: string
 }
+
+/** A box animated from `--from` to its own place (ADR 0323). */
+export const GROW_CLASS = 'origin-top-left motion-safe:animate-[floorplan-level_550ms_cubic-bezier(0.22,0.8,0.3,1)]'
 
 /** The lamp a tap on the screen at this point lands on, if any. */
 export function lampTapped(box: HTMLElement, at: { x: number; y: number }, upsideDown: boolean, lights: LightNow[]) {
   return lampAt(at, box.getBoundingClientRect(), { w: box.clientWidth, h: box.clientHeight }, upsideDown, lights.map((l) => l.light))
+}
+
+const BASE_CLASS = 'absolute inset-0 size-full object-contain [image-orientation:none]'
+
+/**
+ * Where the picture and the room for its labels go in an area: the picture's
+ * box is at `left`, `y`, and the stage around it is centred.
+ */
+export function stagePlace(area: { w: number; h: number }, size: [number, number], pinned: Pinned[]) {
+  const outer = (e: Pinned) => ({ off: isAbove(e) ? -e.pin.label_y : e.pin.label_y - 1, height: labelHeight(e.shown) })
+  const { height, above, below } = fitPicture(
+    area, size[0] / size[1], pinned.filter(isAbove).map(outer), pinned.filter(isBelow).map(outer),
+  )
+  const width = height * (size[0] / size[1])
+  return { outer, width, height, above, below, left: (area.w - width) / 2, y: (area.h - (above + height + below)) / 2 + above }
 }
 
 /**
@@ -167,7 +250,7 @@ export function lampTapped(box: HTMLElement, at: { x: number; y: number }, upsid
  * The box is the one thing that takes a tap, and finds the nearest lamp: lamps
  * sit closer together than a thumb, so each as its own target would overlap.
  */
-function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError }: PictureProps & { style: React.CSSProperties }) {
+function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError, sizes, from }: PictureProps & { style: React.CSSProperties }) {
   const upsideDown = useContext(DisplayTransformContext)?.rotate === 180
   const pressed = useRef<{ x: number; y: number } | null>(null)
 
@@ -185,14 +268,16 @@ function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError
     // The keyboard has a button for each light in the list.
     <div
       ref={boxRef}
-      className={cn('absolute isolate', onTap && 'cursor-pointer')}
-      style={style}
+      className={cn('absolute isolate', onTap && 'cursor-pointer', from && GROW_CLASS)}
+      style={from ? { ...style, '--from': from } as React.CSSProperties : style}
       onPointerDown={onTap ? (e) => { pressed.current = { x: e.clientX, y: e.clientY } } : undefined}
       onClick={onTap ? click : undefined}
     >
-      <img src={floorplanPictureUrl(plan, night)} alt={plan.name} onError={onError} className="absolute inset-0 size-full object-contain [image-orientation:none]" />
+      {sizes
+        ? <TwoSizeImage two={sizes} alt={plan.name} className={BASE_CLASS} />
+        : <img src={floorplanPictureUrl(plan, night)} alt={plan.name} onError={onError} className={BASE_CLASS} />}
       {lights.map(({ light, state }, i) => (
-        <Light key={`${plan.id}/${i}`} plan={plan} index={i} light={light} state={state} night={night} ringed={ringed.includes(i)} />
+        <Light key={`${plan.id}/${i}`} plan={plan} index={i} light={light} state={state} night={night} ringed={ringed.includes(i)} twoSizes={sizes !== undefined} />
       ))}
     </div>
   )
@@ -207,13 +292,10 @@ export function Stage({ area, pinned, pumpButton, ...picture }: PictureProps & {
   pinned: Pinned[]
   pumpButton?: PumpButton
 }) {
-  const { size } = picture.plan
-  const outer = (e: Pinned) => ({ off: isAbove(e) ? -e.pin.label_y : e.pin.label_y - 1, height: labelHeight(e.shown) })
-  const { height: ph, above: top, below: bottom } = fitPicture(
-    area, size[0] / size[1], pinned.filter(isAbove).map(outer), pinned.filter(isBelow).map(outer),
-  )
-  const pw = ph * (size[0] / size[1])
-  const margin = (area.w - pw) / 2
+  const { outer, width: pw, height: ph, above: top, below: bottom, left: margin } = stagePlace(area, picture.plan.size, pinned)
+  // Labels come in once the picture has arrived. Nothing that holds a light's
+  // picture ever fades.
+  const fade = picture.from ? 'motion-safe:animate-[floorplan-fade_350ms_550ms_both]' : undefined
 
   // Where each label outside the picture ends its line, after the crowd moves apart.
   const rows = new Map<number, { line: number; width: number }>()
@@ -234,7 +316,7 @@ export function Stage({ area, pinned, pumpButton, ...picture }: PictureProps & {
   return (
     <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: pw, height: top + ph + bottom }}>
       <PictureBox {...picture} style={{ left: 0, top, width: pw, height: ph }} />
-      <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full overflow-visible fill-none stroke-foreground/60">
+      <svg aria-hidden="true" className={cn('pointer-events-none absolute inset-0 size-full overflow-visible fill-none stroke-foreground/60', fade)}>
         {pinned.map((e) => {
           const { x, y } = e.pin
           const at = labelTop(e)
@@ -251,7 +333,7 @@ export function Stage({ area, pinned, pumpButton, ...picture }: PictureProps & {
           )
         })}
       </svg>
-      <ul aria-label="Readings on the picture">
+      <ul aria-label="Readings on the picture" className={fade}>
         {pinned.map((entry) => {
           const { key, pin, shown } = entry
           const { x, y, side } = pin

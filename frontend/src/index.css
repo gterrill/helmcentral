@@ -29,6 +29,16 @@
  * utility's CSS instead, so var(--primary) keeps resolving against the one
  * definition below, wherever the cascade currently has it.
  */
+/* A floorplan level growing from its place in the overview, and shrinking back
+   to it (ADR 0323): the element says where from in --from. Then its labels. */
+@keyframes floorplan-level {
+  from { transform: var(--from); }
+}
+
+@keyframes floorplan-fade {
+  from { opacity: 0; }
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));

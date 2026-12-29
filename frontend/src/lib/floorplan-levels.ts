@@ -7,7 +7,7 @@ import { lightsSummary, type LightState } from '@/lib/floorplan-lights'
 import type { ShownReading } from '@/lib/floorplan-readings'
 
 /** The level names beside the picture. */
-export const NAMES_WIDTH = 260
+const NAMES_WIDTH = 260
 /** The tile's padding and border: its body is this much narrower than the tile. */
 const TILE_EDGE = 34
 /** What one level's name, lights and two readings need. */
@@ -87,7 +87,7 @@ export function levelPlates(area: { w: number; h: number }, levels: readonly (Le
   }
 }
 
-export type CountSeverity = NonNullable<ShownReading['severity']>
+type CountSeverity =NonNullable<ShownReading['severity']>
 
 /** A reading, or the line that counts the others that have crossed a level. */
 export type SummaryLine = { shown: ShownReading } | { text: string; severity: CountSeverity }
