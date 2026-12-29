@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -8,13 +9,16 @@ import (
 	"strings"
 )
 
-// The Floorplan tile (ADR 0322 §3) is a multi-instance widget: one uploaded
-// plan and an ordered list of readings, on the layout item.
+// The Floorplan tile (ADR 0322 §3, ADR 0323) is a multi-instance widget: up to
+// six uploaded plans, one a level, and an ordered list of readings, on the
+// layout item.
 
 const floorplanWidgetIDPrefix = "floorplan:"
 
 const (
+	// floorplanMaxReadings applies to each level's pins, and to the column.
 	floorplanMaxReadings = 24
+	floorplanMaxPlans    = 6
 	floorplanIDMaxLen    = 64
 	floorplanLabelYMin   = -0.15
 	floorplanLabelYMax   = 1.15
@@ -33,8 +37,9 @@ var floorplanBuiltins = map[string]bool{
 }
 
 type dashboardFloorplanConfig struct {
-	// PlanID is empty while the tile is not configured.
-	PlanID   string             `json:"plan_id"`
+	// Plans lists plan ids from the top level down; empty while the tile is
+	// not configured.
+	Plans    []string           `json:"plans"`
 	Readings []floorplanReading `json:"readings"`
 	// SecuritySwitch puts the security alarm's switch on the tile.
 	SecuritySwitch bool `json:"security_switch,omitempty"`
@@ -55,6 +60,77 @@ type floorplanPin struct {
 	Y      float64 `json:"y"`
 	LabelY float64 `json:"label_y"`
 	Side   string  `json:"side"`
+	// Plan is the id of the pin's level.
+	Plan string `json:"plan"`
+}
+
+// UnmarshalJSON also reads the one-plan form: "plan_id", and pins that name no
+// plan. "plans" wins over it. It judges nothing, because one error here makes
+// the whole pages file unreadable; validateFloorplanWidget does that on save.
+func (c *dashboardFloorplanConfig) UnmarshalJSON(data []byte) error {
+	type saved dashboardFloorplanConfig
+	var in struct {
+		saved
+		PlanID *string `json:"plan_id"`
+	}
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	*c = dashboardFloorplanConfig(in.saved)
+	if c.Plans != nil || in.PlanID == nil {
+		return nil
+	}
+	c.Plans = []string{}
+	if *in.PlanID != "" {
+		c.Plans = []string{*in.PlanID}
+	}
+	for i, r := range c.Readings {
+		switch {
+		case r.Pin == nil:
+		case *in.PlanID == "":
+			c.Readings[i].Pin = nil
+		default:
+			r.Pin.Plan = *in.PlanID
+		}
+	}
+	return nil
+}
+
+// MarshalJSON writes the one-plan form while a tile has at most one plan,
+// because the web app reads only "plan_id". It goes when the tile reads
+// "plans".
+func (c dashboardFloorplanConfig) MarshalJSON() ([]byte, error) {
+	type saved dashboardFloorplanConfig
+	if len(c.Plans) > 1 {
+		return json.Marshal(saved(c))
+	}
+	type oldPin struct {
+		floorplanPin
+		Plan string `json:"plan,omitempty"` // left empty, to hide the pin's own
+	}
+	type oldReading struct {
+		floorplanReading
+		Pin *oldPin `json:"pin"`
+	}
+	out := struct {
+		PlanID         string       `json:"plan_id"`
+		Readings       []oldReading `json:"readings"`
+		SecuritySwitch bool         `json:"security_switch,omitempty"`
+	}{SecuritySwitch: c.SecuritySwitch}
+	if len(c.Plans) == 1 {
+		out.PlanID = c.Plans[0]
+	}
+	if c.Readings != nil {
+		out.Readings = []oldReading{}
+	}
+	for _, r := range c.Readings {
+		old := oldReading{floorplanReading: r}
+		if r.Pin != nil {
+			old.Pin = &oldPin{floorplanPin: *r.Pin}
+		}
+		out.Readings = append(out.Readings, old)
+	}
+	return json.Marshal(out)
 }
 
 func validateFloorplanWidget(w dashboardLayoutItem) string {
@@ -69,16 +145,25 @@ func validateFloorplanWidget(w dashboardLayoutItem) string {
 	if cfg == nil {
 		return "floorplan widget requires floorplan config: " + w.ID
 	}
-	if len(cfg.PlanID) > floorplanIDMaxLen {
-		return "floorplan plan id too long: " + w.ID
+	if len(cfg.Plans) > floorplanMaxPlans {
+		return fmt.Sprintf("a floorplan holds at most %d plans: %s", floorplanMaxPlans, w.ID)
 	}
-	if len(cfg.Readings) > floorplanMaxReadings {
-		return fmt.Sprintf("a floorplan holds at most %d readings: %s", floorplanMaxReadings, w.ID)
+	levels := map[string]bool{}
+	for _, id := range cfg.Plans {
+		if id == "" || len(id) > floorplanIDMaxLen {
+			return fmt.Sprintf("a floorplan plan id has 1 to %d characters: %s", floorplanIDMaxLen, w.ID)
+		}
+		if levels[id] {
+			return "the same floorplan plan twice: " + w.ID
+		}
+		levels[id] = true
 	}
 	if cfg.Readings == nil {
 		cfg.Readings = []floorplanReading{}
 	}
 	builtins := map[string]bool{}
+	// Readings by level; "" is the column.
+	held := map[string]int{}
 	for i, r := range cfg.Readings {
 		at := fmt.Sprintf("%s reading %d", w.ID, i+1)
 		switch r.Kind {
@@ -109,7 +194,12 @@ func validateFloorplanWidget(w dashboardLayoutItem) string {
 		if len(r.Label) > gaugeLabelMaxLen {
 			return "floorplan reading label too long: " + at
 		}
+		level := ""
 		if p := r.Pin; p != nil {
+			if !levels[p.Plan] {
+				return "floorplan pin must name a plan the tile lists: " + at
+			}
+			level = p.Plan
 			// Written as inclusions so NaN fails them.
 			if !isFraction(p.X) || !isFraction(p.Y) {
 				return "floorplan pin must be on the picture: " + at
@@ -120,6 +210,13 @@ func validateFloorplanWidget(w dashboardLayoutItem) string {
 			if p.Side != "left" && p.Side != "right" {
 				return "floorplan pin side must be left or right: " + at
 			}
+		}
+		held[level]++
+		if held[level] > floorplanMaxReadings {
+			if level == "" {
+				return fmt.Sprintf("a floorplan holds at most %d readings in the column: %s", floorplanMaxReadings, w.ID)
+			}
+			return fmt.Sprintf("a floorplan holds at most %d pinned readings a level: %s", floorplanMaxReadings, w.ID)
 		}
 	}
 	return ""
@@ -181,16 +278,19 @@ func checkFloorplanTilesLocked(widgets, previous []dashboardLayoutItem) (int, st
 	hadPlan := map[string]bool{}
 	for _, w := range previous {
 		if w.Floorplan != nil {
-			hadPlan[w.Floorplan.PlanID] = true
+			for _, id := range w.Floorplan.Plans {
+				hadPlan[id] = true
+			}
 		}
 	}
 	for _, w := range widgets {
 		if w.Floorplan == nil {
 			continue
 		}
-		id := w.Floorplan.PlanID
-		if id != "" && !hadPlan[id] && !floorplanExists(id) {
-			return http.StatusBadRequest, "unknown floorplan: " + id
+		for _, id := range w.Floorplan.Plans {
+			if !hadPlan[id] && !floorplanExists(id) {
+				return http.StatusBadRequest, "unknown floorplan: " + id
+			}
 		}
 	}
 
@@ -238,7 +338,7 @@ func floorplanPagesLocked(planID string) []string {
 	var names []string
 	for _, page := range orderedDashboardPagesLocked() {
 		if slices.ContainsFunc(page.Widgets, func(w dashboardLayoutItem) bool {
-			return w.Floorplan != nil && w.Floorplan.PlanID == planID
+			return w.Floorplan != nil && slices.Contains(w.Floorplan.Plans, planID)
 		}) {
 			names = append(names, page.Name)
 		}

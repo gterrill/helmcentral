@@ -24,7 +24,7 @@ func TestFloorplanWidgetValidation(t *testing.T) {
 		r.Pin = &p
 		return r
 	}
-	good := floorplanPin{X: 0, Y: 1, LabelY: -0.15, Side: "left"}
+	good := floorplanPin{X: 0, Y: 1, LabelY: -0.15, Side: "left", Plan: "p"}
 	many := func(n int) []floorplanReading {
 		var out []floorplanReading
 		for i := 0; i < n; i++ {
@@ -77,7 +77,7 @@ func TestFloorplanWidgetValidation(t *testing.T) {
 		{"label 49", []floorplanReading{label(49)}, false},
 	}
 	for _, tc := range cases {
-		msg := validateDashboardWidgets([]dashboardLayoutItem{floorplanWidget("", tc.readings...)}, "")
+		msg := validateDashboardWidgets([]dashboardLayoutItem{floorplanWidget("p", tc.readings...)}, "")
 		if (msg == "") != tc.ok {
 			t.Errorf("%s: %q", tc.name, msg)
 		}

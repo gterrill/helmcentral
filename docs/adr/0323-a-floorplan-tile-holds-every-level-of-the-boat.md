@@ -40,7 +40,8 @@ Beside each stands its name and:
 - **Its lights:** "3 lights on", in the header's words. A level whose plan has no
   lights says nothing about them.
 - **Up to two readings:** any at a warning or alarm level first, worst first, then
-  the first ones in the tile's list. When more than two have crossed a level, the
+  any that have gone silent, then the first ones in the tile's list. A dead tank
+  sender would otherwise hide behind two healthy readings. When more than two have crossed a level, the
   second line counts the rest, alarms apart from warnings: "1 more alarm, 1 more
   warning". It takes the colour of the worst it counts.
 
@@ -64,11 +65,11 @@ hand that is reaching for a light.
 
 ### 4. Going back by itself
 
-After two minutes untouched, the tile returns to where it opens. It waits while a
+After two minutes untouched, the tile returns to the overview. It waits while a
 light or pump panel is open. On a wall display it also returns when the page turns.
 
-The tile opens on the overview unless its settings name a level. That choice belongs
-to the tile, not to the screen.
+The tile always opens on the overview. A setting to open on one level is left for
+later: it can be added without changing a saved tile.
 
 ### 5. Readings
 
@@ -85,10 +86,9 @@ delete first and doesn't remove the level.
 
 ### 6. What is saved
 
-The tile stores `plans`, a list of plan ids from the top down, and `opens_on`. A pin
-gains `plan`, the id of its level. The server refuses an `opens_on` or a pin that
-names a plan the tile doesn't list. Swapping a level's plan carries both to the new
-id, and removing the level a tile opens on sets it back to the overview.
+The tile stores `plans`, a list of plan ids from the top down. A pin gains `plan`,
+the id of its level. The server refuses a pin that names a plan the tile doesn't
+list. Swapping a level's plan carries its pins to the new id.
 
 A tile saved with today's single `plan_id` is read as a list of one, with its pins
 on that plan, and is written in the new form at its next save. An empty `plan_id`
@@ -181,7 +181,8 @@ doesn't hide a tank in the hulls.
 4. **Dialog.** Levels, and pins by level.
 
 Steps 2 to 4 go out in one release. Today's tile reads only `plan_id`, so until the
-new tile is in, the server goes on accepting and returning that form.
+new tile is in, the server goes on accepting that form, and returns it for a tile with no
+more than one plan.
 
 ## To test at the boat
 
@@ -205,7 +206,7 @@ new tile is in, the server goes on accepting and returning that form.
 
 - Turning off every light on a level at once.
 - Swiping between levels.
-- A different opening level for each wall display.
+- Opening on a chosen level, for the tile or for one wall display.
 
 ## Consequences
 

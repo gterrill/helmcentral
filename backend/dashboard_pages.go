@@ -1969,8 +1969,10 @@ func gaugeBoundPaths() []string {
 			// Takes floorplans.mu under dashboardPagesMu, the lock order
 			// floorplans.go sets.
 			if widget.Floorplan != nil {
-				for _, path := range floorplanLightPaths(widget.Floorplan.PlanID) {
-					add(path)
+				for _, id := range widget.Floorplan.Plans {
+					for _, path := range floorplanLightPaths(id) {
+						add(path)
+					}
 				}
 			}
 			if widget.Gauge != nil {
