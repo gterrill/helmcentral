@@ -229,7 +229,7 @@ func partSilent(devices []string, health map[string]sourceHealth, ignored map[st
 		if h.Count < silentSourceMinUpdates || now.Sub(h.First) < silentSourceWatchAfter {
 			continue
 		}
-		last := h.Last
+		last := lastSent(h)
 		if since.After(last) {
 			last = since
 		}
@@ -408,12 +408,13 @@ var quietItemRefs = listEquipmentRefs
 // reading, with the card body as its evidence, and returns silent without every
 // device that publishes under any item source. If the equipment cannot be read
 // it logs once, judges no item and returns silent whole: the shared card then
-// keeps every device, so nothing goes unreported.
-func computeAnomalyQuietItems(snapshot *signalKSnapshot, namer *sensorNamer, health []sourceHealth, silent []string, ignored map[string]bool, lastMessage, now time.Time, running *runningSinceTracker, reading *anomalyReading) []string {
+// keeps every device, so nothing goes unreported. raised is every device on
+// either card, the shared one or an item's.
+func computeAnomalyQuietItems(snapshot *signalKSnapshot, namer *sensorNamer, health []sourceHealth, silent []string, ignored map[string]bool, lastMessage, now time.Time, running *runningSinceTracker, reading *anomalyReading) (rest, raised []string) {
 	refs, err := quietItemRefs()
 	noteVesselRead("quiet items", err, "quiet items: could not read the equipment items, the shared silent card lists every device: %v")
 	if err != nil {
-		return silent
+		return silent, silent
 	}
 	devices := map[string][]string{}
 	held := map[string]bool{}
@@ -434,7 +435,7 @@ func computeAnomalyQuietItems(snapshot *signalKSnapshot, namer *sensorNamer, hea
 	}
 	var alive []string
 	for _, h := range health {
-		if now.Sub(h.Last) <= sourceQuietThreshold(h) {
+		if sentWithinThreshold(h, now) {
 			alive = append(alive, h.Source)
 		}
 	}
@@ -454,13 +455,15 @@ func computeAnomalyQuietItems(snapshot *signalKSnapshot, namer *sensorNamer, hea
 			reading.Values[v.Path] = 1
 			reading.Evidence[v.Path] = v.Body
 			reading.Sensors[v.Path] = disambiguateSensorEntries(namer.silentSourceEntries(v.SilentDevices, health, now))
+			raised = append(raised, v.SilentDevices...)
 		}
 	}
-	var rest []string
 	for _, d := range silent {
 		if !held[d] {
 			rest = append(rest, d)
 		}
 	}
-	return rest
+	raised = append(raised, rest...)
+	slices.Sort(raised)
+	return rest, slices.Compact(raised)
 }

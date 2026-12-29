@@ -297,6 +297,22 @@ type anomalyTrackers struct {
 	// partsRunning is when each parent of a part that runs with its item was
 	// first seen running (quiet_items.go).
 	partsRunning *runningSinceTracker
+
+	// noEvidenceLogged is set once the current episode of silent verdicts made
+	// without the evidence stream has been logged.
+	noEvidenceLogged bool
+}
+
+// noteEvidence logs, once per episode, that sources are being raised as silent
+// with the evidence stream down. The alarm stands either way: holding it back
+// would hide a real failure. evidenceAt is zero if no frame ever came.
+func (t *anomalyTrackers) noteEvidence(raised []string, evidenceAt, now time.Time) {
+	down := len(raised) > 0 && now.Sub(evidenceAt) > 2*signalKEvidencePeriod
+	if down && !t.noEvidenceLogged {
+		log.Printf("anomaly detector: silent-source verdict made without the SignalK evidence stream (no frame for over %s); silent: %s",
+			2*signalKEvidencePeriod, strings.Join(raised, ", "))
+	}
+	t.noEvidenceLogged = down
 }
 
 func newAnomalyTrackers() *anomalyTrackers {
@@ -1019,7 +1035,8 @@ func computeAnomalyReading(snapshot *signalKSnapshot, settingsPath string, track
 	silent := silentSources(health, now, now.Sub(lastMessage), ignored, acSource)
 	// A silent device under an item's source is that item's alarm (ADR 0314),
 	// so it leaves the shared card whatever the item's verdict.
-	silent = computeAnomalyQuietItems(snapshot, namer, health, silent, ignored, lastMessage, now, trackers.partsRunning, &reading)
+	silent, raised := computeAnomalyQuietItems(snapshot, namer, health, silent, ignored, lastMessage, now, trackers.partsRunning, &reading)
+	trackers.noteEvidence(raised, snapshot.evidenceLastHeard(), now)
 	// The count is the cards' entries (devices), so it agrees with the card.
 	silentEntries := disambiguateSensorEntries(namer.silentSourceEntries(silent, health, now))
 	reading.Values[anomalySensorSilentSourceCountPath] = float64(len(silentEntries))

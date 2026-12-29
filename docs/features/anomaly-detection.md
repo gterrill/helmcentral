@@ -70,6 +70,10 @@ a few readings doesn't count as still sending.
   or that you've told Helmcentral to ignore, raises nothing. An engine's own
   source going quiet raises its alarm when its connection has been lost, and
   nothing when the engines were simply switched off.
+- **Several devices sending the same reading:** SignalK often passes on only one
+  of them, such as one solar charger out of four. Helmcentral also checks whether
+  the others are still sending, so a device SignalK passes over doesn't raise an
+  alarm while it's working.
 - **A part that runs with its item:** Some parts only report while the item
   they're part of is running. An alternator is the usual one, and a watermaker
   that runs only with the generator is another. When a part's profile says so,

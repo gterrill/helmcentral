@@ -92,6 +92,11 @@ const (
 	// message can make this process allocate.
 	signalKStreamReadLimit = 4 << 20
 
+	// How far ahead of receipt an update's own timestamp may be. One stamped
+	// further ahead would count as the newest until the clock caught up, so
+	// the streams that go by that timestamp drop it.
+	signalKMaxFuture = 5 * time.Second
+
 	// A connection that survived this long is treated as evidence the endpoint
 	// is healthy, so the next drop retries promptly instead of inheriting the
 	// backoff grown by an earlier outage.

@@ -33,6 +33,7 @@ type signalKSnapshot struct {
 	contexts        map[string]map[string]any  // context string → nested tree
 	pathSeen        map[string]time.Time       // "<context>|<dotted path>" → last update time
 	sourceSeen      map[string]sourceSeenEntry // "<context>|<$source>" → publishing history
+	evidenceAt      time.Time                  // arrival of the newest evidence-stream frame with updates
 	// acSourceSeen is, per self vessel, the latest reading of
 	// each electrical.*.acSource path (anomaly_shore_power.go). Self only.
 	acSourceSeen map[acSourceKey]acSourceEntry
@@ -165,6 +166,49 @@ type sourceSeenEntry struct {
 	// (a gateway) is told apart per engine this way. Never mutated in place
 	// (always replaced), so the copies sourcesFor hands out share it safely.
 	EngineLast map[string]time.Time
+	// Heard is the newest declared timestamp the evidence stream has seen from
+	// this source (signalk_evidence_stream.go). It is no part of First, Last,
+	// Count or the quiet threshold.
+	Heard time.Time
+}
+
+// noteSourcesHeard records, from an evidence-stream frame, that its sources are
+// still sending. It only moves Heard on a source the main stream already
+// knows: it never creates one, and touches nothing else. An update without a
+// parseable timestamp, or one stamped more than signalKMaxFuture ahead, is
+// ignored, as that timestamp would veto a silent verdict on no evidence.
+func (s *signalKSnapshot) noteSourcesHeard(d signalKDelta, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(d.Updates) > 0 {
+		s.evidenceAt = now
+	}
+	for _, update := range d.Updates {
+		if update.SourceRef == "" || len(update.Values) == 0 || isOwnPublishSource(update.SourceRef) {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, update.Timestamp)
+		if err != nil || at.After(now.Add(signalKMaxFuture)) {
+			continue
+		}
+		// The same key applyDelta files the main stream's sources under.
+		key := d.Context + "|" + update.SourceRef
+		entry, ok := s.sourceSeen[key]
+		if !ok || !at.After(entry.Heard) {
+			continue
+		}
+		entry.Heard = at
+		s.sourceSeen[key] = entry
+	}
+}
+
+// evidenceLastHeard is when the newest evidence-stream frame carrying updates
+// arrived, zero if none has.
+func (s *signalKSnapshot) evidenceLastHeard() time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.evidenceAt
 }
 
 // signalKSourceMaxEngineIDs bounds EngineLast so a hostile stream inventing

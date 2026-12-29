@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Amended by [ADR 0314](0314-an-equipment-item-is-a-physical-thing-with-several-sources.md): a part whose profile says it runs with its item is judged by that item's running state, not by the 60-second window, which stays for every other device.
+Accepted. Amended by [ADR 0314](0314-an-equipment-item-is-a-physical-thing-with-several-sources.md): a part whose profile says it runs with its item is judged by that item's running state, not by the 60-second window, which stays for every other device. Amended by [ADR 0324](0324-a-second-stream-vouches-for-sources-signalk-ranks-lower.md): a source is silent only when a second stream, which hears the sources SignalK ranks lower, has not heard it either.
 
 ## Context
 

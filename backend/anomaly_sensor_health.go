@@ -234,6 +234,9 @@ type sourceHealth struct {
 	First  time.Time
 	Last   time.Time
 	Count  int
+	// Heard is the evidence stream's newest sighting of the source
+	// (sourceSeenEntry.Heard), zero when it has none.
+	Heard time.Time
 	// EngineBound is true when the source ever published a propulsion.<id>.*
 	// path: an engine computer, which loses power with the ignition.
 	EngineBound bool
@@ -272,7 +275,9 @@ const silentSourceKeyOffWindow = 60 * time.Second
 //
 // This is the set the detectors use to stop trusting a path whose source has
 // gone quiet (anomaly_detector.go's valid closure); silentSources narrows it
-// to what is worth telling the operator about.
+// to what is worth telling the operator about. It deliberately ignores Heard:
+// a source that has lost a path to another is still sending, but the leaf it
+// last wrote on the main stream is stale and must stay untrusted.
 func quietSources(sources []sourceHealth, now time.Time, streamAge time.Duration, excluded map[string]bool) []sourceHealth {
 	if streamAge > silentSourceStreamMaxAge {
 		return nil
@@ -314,6 +319,7 @@ func sourceHealthAndACFor(snapshot *signalKSnapshot, context string) ([]sourceHe
 			First:       entry.First,
 			Last:        entry.Last,
 			Count:       entry.Count,
+			Heard:       entry.Heard,
 			EngineBound: entry.EngineBound,
 			EngineLast:  entry.EngineLast,
 			BusType:     entry.BusType,
@@ -339,6 +345,21 @@ func sourceQuietThreshold(s sourceHealth) time.Duration {
 		threshold = avgGap * silentSourceCadenceMultiple
 	}
 	return threshold
+}
+
+// lastSent is the newest sign of s on either stream: Last from the main one,
+// Heard from the evidence one.
+func lastSent(s sourceHealth) time.Time {
+	if s.Heard.After(s.Last) {
+		return s.Heard
+	}
+	return s.Last
+}
+
+// sentWithinThreshold reports whether either stream has heard s within its own
+// quiet threshold.
+func sentWithinThreshold(s sourceHealth, now time.Time) bool {
+	return now.Sub(lastSent(s)) <= sourceQuietThreshold(s)
 }
 
 // sourceConnection is the part of a $source id before its first ".": the
@@ -416,17 +437,26 @@ func engineKeyOff(e sourceHealth, sources []sourceHealth, now time.Time) bool {
 //     when no source publishes an AC source, once shore is back, or for the
 //     source reporting the AC source or anything on its connection while it is quiet.
 //
+// A quiet source the evidence stream has heard within its threshold is still
+// sending, and is left out. Both power windows time a quiet source by the later
+// of the two streams' sightings (lastSent).
+//
 // The result is sorted by source id, so it is deterministic for a golden-text
 // caller the way anomaly_battery.go's evidence formatter already is.
 func silentSources(sources []sourceHealth, now time.Time, streamAge time.Duration, excluded map[string]bool, ac acSourceState) []string {
-	quiet := quietSources(sources, now, streamAge, excluded)
+	quiet := slices.DeleteFunc(quietSources(sources, now, streamAge, excluded), func(s sourceHealth) bool {
+		return sentWithinThreshold(s, now)
+	})
 
 	var keyOffAt []time.Time
 	keyOff := map[string]bool{}
 	for _, s := range sources {
 		if s.EngineBound && engineKeyOff(s, sources, now) {
 			keyOff[s.Source] = true
-			keyOffAt = append(keyOffAt, s.Last)
+			// Both sightings: a gateway may still send a lower-ranked reading
+			// after its engine data stopped, and a lower-ranked engine source
+			// may have left the main stream long before the key-off.
+			keyOffAt = append(keyOffAt, s.Last, lastSent(s))
 		}
 	}
 
@@ -460,14 +490,14 @@ func silentSources(sources []sourceHealth, now time.Time, streamAge time.Duratio
 		}
 		wentDown := false
 		for _, off := range keyOffAt {
-			if withinKeyOffWindow(s.Last, off) {
+			if withinKeyOffWindow(lastSent(s), off) {
 				wentDown = true
 				break
 			}
 		}
 		// A shore charger and the like went down with the shore power, unless
 		// it is behind the connection that reports the AC input.
-		if !wentDown && !ac.BatteryAt.IsZero() && !ac.publishes(s.Source) && !slices.Contains(acDown, sourceConnection(s.Source)) && withinKeyOffWindow(s.Last, ac.BatteryAt) {
+		if !wentDown && !ac.BatteryAt.IsZero() && !ac.publishes(s.Source) && !slices.Contains(acDown, sourceConnection(s.Source)) && withinKeyOffWindow(lastSent(s), ac.BatteryAt) {
 			wentDown = true
 		}
 		if !wentDown {
