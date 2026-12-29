@@ -25,3 +25,11 @@ export function stubFloorplanSize() {
   afterEach(() => { globalThis.ResizeObserver = original })
   return size
 }
+
+/** Lays a picture's box out 400 x 200, drawn at `scale` in the screen's corner, for a press to land on. */
+export function stubPictureBox(el: Element, scale = 1) {
+  const [width, height] = [400 * scale, 200 * scale]
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) })
+  Object.defineProperty(el, 'clientWidth', { configurable: true, value: 400 })
+  Object.defineProperty(el, 'clientHeight', { configurable: true, value: 200 })
+}

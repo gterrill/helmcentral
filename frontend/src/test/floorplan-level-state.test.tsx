@@ -49,7 +49,7 @@ describe('which level is open', () => {
     expect(t.level()).toBe('main')
     act(() => { t.result.current.back() })
     expect(t.level()).toBeNull()
-    expect(t.onReturn).toHaveBeenCalledWith('main')
+    expect(t.onReturn).toHaveBeenCalledWith('main', false)
   })
 
   it('goes back by itself after 120 s untouched, and not at 119', () => {
@@ -59,7 +59,7 @@ describe('which level is open', () => {
     expect(t.level()).toBe('main')
     after(1000)
     expect(t.level()).toBeNull()
-    expect(t.onReturn).toHaveBeenCalledWith('main')
+    expect(t.onReturn).toHaveBeenCalledWith('main', true)
   })
 
   it.each(['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel', 'scroll'])('starts the time again on %s anywhere in the tile', (type) => {

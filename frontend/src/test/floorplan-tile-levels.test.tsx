@@ -9,7 +9,7 @@ import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 import type { FloorplanLight, FloorplanSummary } from '@/lib/floorplan'
 import { WallPageActiveContext } from '@/lib/wall-page-active'
 import type { TankLevel } from '@/hooks/use-tanks-state'
-import { stubFloorplanSize } from '@/test/helpers/floorplan-size'
+import { stubFloorplanSize, stubPictureBox } from '@/test/helpers/floorplan-size'
 import { jsonResponse } from '@/test/helpers/stub-api'
 import { pump } from './fixtures/pumps'
 
@@ -122,9 +122,7 @@ async function decoded(...names: string[]) {
 /** A tap on the open level's lamp at `x` of the picture, on a box drawn 400 px wide at 0.5 scale of its layout. */
 function tapLamp(x: number, { scale = 1, upsideDown = false } = {}) {
   const el = screen.getAllByTestId('lamp')[0].parentElement!
-  el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400 * scale, height: 200 * scale, right: 400 * scale, bottom: 200 * scale, x: 0, y: 0, toJSON: () => ({}) })
-  Object.defineProperty(el, 'clientWidth', { configurable: true, value: 400 })
-  Object.defineProperty(el, 'clientHeight', { configurable: true, value: 200 })
+  stubPictureBox(el, scale)
   const point = upsideDown
     ? { clientX: (1 - x) * 400 * scale, clientY: 100 * scale }
     : { clientX: x * 400 * scale, clientY: 100 * scale }
@@ -316,6 +314,18 @@ describe('a level open', () => {
     expect(visible()).toEqual(['main/night.webp?size=small', 'main/galley.webp?size=small'])
   })
 
+  it('keeps a level sharp when the picture of the one before it decodes late', async () => {
+    boat({ on: [] })
+    openLevel('Main deck')
+    fireEvent.load(image('main/night.webp'))
+    const late = decodes.splice(0)
+    openLevel('Flybridge')
+    await decoded('fly/night.webp')
+    expect(visible()).toEqual(['fly/night.webp'])
+    await act(async () => { late.forEach((resolve) => resolve()) })
+    expect(visible()).toEqual(['fly/night.webp'])
+  })
+
   it('stays on the small picture when the full one fails, and asks again after a minute', async () => {
     boat()
     openLevel('Main deck')
@@ -458,7 +468,20 @@ describe('the second tap of a double tap', () => {
     expect(title()).toBe('Accommodations')
   })
 
-  it('leaves the security switch alone', () => {
+  it('reaches no security switch in the list, which scrolls', async () => {
+    size.bodyWidth = 500
+    const onOpenSecuritySettings = vi.fn()
+    boat({ config: { plans: ['fly', 'main', 'hulls'], readings: [], security_switch: true }, onOpenSecuritySettings })
+    const security = () => screen.getByRole('button', { name: 'Open Settings, Security alarm' })
+    press(screen.getByRole('button', { name: /^Accommodations/ }))
+    press(security())
+    expect(onOpenSecuritySettings).not.toHaveBeenCalled()
+    await after(600)
+    press(security())
+    expect(onOpenSecuritySettings).toHaveBeenCalled()
+  })
+
+  it('leaves the security switch of a wide tile alone', () => {
     const onOpenSecuritySettings = vi.fn()
     boat({ config: { plans: ['fly', 'main', 'hulls'], readings: [], security_switch: true }, onOpenSecuritySettings })
     press(plates()[1])
@@ -558,6 +581,36 @@ describe('focus on going back', () => {
     await back()
     expect(title()).toBe('Floorplan')
     expect(nameButton('Main deck')).toHaveFocus()
+  })
+
+  it('scrolls to the name after All levels, but not when the tile goes back by itself', async () => {
+    size.bodyWidth = 500
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    boat()
+    const main = () => screen.getByRole('button', { name: /^Main deck/ })
+    fireEvent.click(main())
+    focus.mockClear()
+    await after(120_000)
+    expect(main()).toHaveFocus()
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+
+    fireEvent.click(main())
+    act(() => { allLevels()!.focus() })
+    focus.mockClear()
+    fireEvent.click(allLevels()!)
+    expect(main()).toHaveFocus()
+    expect(focus.mock.calls).toEqual([[{ preventScroll: false }]])
+    focus.mockRestore()
+  })
+
+  it('leaves no ring on the lamps of the next level opened', async () => {
+    boat()
+    openLevel('Main deck')
+    act(() => { within(screen.getByRole('list', { name: 'Lights' })).getByRole('button', { name: /^Galley/ }).focus() })
+    expect(screen.getAllByTestId('lamp-ring')).not.toHaveLength(0)
+    await after(120_000)
+    openLevel('Flybridge')
+    expect(screen.queryByTestId('lamp-ring')).toBeNull()
   })
 
   it('moves no focus on opening by a pointer in the wide layout', () => {

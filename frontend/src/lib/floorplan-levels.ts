@@ -5,6 +5,7 @@
 import { floorplanLayout, type FloorplanLayout, type FloorplanLight, type FloorplanSummary } from '@/lib/floorplan'
 import { lightsSummary, type LightState } from '@/lib/floorplan-lights'
 import type { ShownReading } from '@/lib/floorplan-readings'
+import { worstZoneState } from '@/lib/severity'
 
 /** The level names beside the picture, 244 px, with the 16 px gap before them. */
 const NAMES_WIDTH = 260
@@ -134,13 +135,9 @@ function countLine(others: readonly ShownReading[]): SummaryLine {
   const alarms = others.filter((r) => rank(r) <= 1).length
   const warnings = others.length - alarms
   const words = [alarms > 0 && counted(alarms, 'alarm'), warnings > 0 && counted(warnings, 'warning')].filter(Boolean).join(', ')
-  // The colour of the worst it counts. They arrive worst first, but warn and
-  // alert tie in rank, and amber is the stronger of the two.
-  const worst = others[0]
-  const severity = rank(worst) === 1 ? 'alarm'
-    : rank(worst) === 2 && others.some((r) => r.severity === 'warn') ? 'warn'
-      : worst.severity!
-  return { text: words, severity }
+  // The colour of the worst it counts, a pump that is still on being an alarm.
+  const severity = worstZoneState(others.map((r) => (rank(r) === 1 ? 'alarm' : r.severity)))
+  return { text: words, severity: severity as CountSeverity }
 }
 
 /** What stands under a level's name: its lights, and up to two readings. */

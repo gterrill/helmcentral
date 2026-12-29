@@ -4,10 +4,9 @@
  * narrow or short tile gets instead.
  */
 import { TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
 
-import { GROW_CLASS, useFailedPicture, useLayoutSize, type LightNow } from '@/components/floorplan-picture'
-import { Pause, Warning } from '@/components/floorplan-reading-list'
+import { GROW_CLASS, LAMP_CLASS, useFailedPicture, useFailedPictures, useLayoutSize, type LightNow } from '@/components/floorplan-picture'
+import { Pause, Value, Warning } from '@/components/floorplan-reading-list'
 import { floorplanFileUrl, floorplanPictureUrl, type FloorplanSummary } from '@/lib/floorplan'
 import { levelSummary, levelWorst, plateSize, TILT, type Plate, type PlateRow, type SummaryLine } from '@/lib/floorplan-levels'
 import type { ShownReading } from '@/lib/floorplan-readings'
@@ -23,7 +22,6 @@ export interface Level {
   readings: ShownReading[]
 }
 
-const PICTURE_RETRY_MS = 60_000
 /** The tallest a level's picture is in the list. */
 const LIST_PICTURE_MAX = 120
 
@@ -52,12 +50,7 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
   onOpen?: () => void
 }) {
   const [failed, setFailed] = useFailedPicture()
-  const [failedLights, setFailedLights] = useState<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    if (failedLights.size === 0) return
-    const timer = setTimeout(() => setFailedLights(new Set()), PICTURE_RETRY_MS)
-    return () => clearTimeout(timer)
-  }, [failedLights])
+  const [failedLights, addFailedLight] = useFailedPictures()
 
   const src = floorplanPictureUrl(plan, night, true)
   if (!plan.small || failed === src) {
@@ -92,7 +85,7 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
             src={floorplanFileUrl(plan, light.image, true)}
             alt=""
             decoding="sync"
-            onError={() => setFailedLights((now) => new Set(now).add(light.image))}
+            onError={() => addFailedLight(light.image)}
             className={cn(img, 'mix-blend-plus-lighter')}
             style={{ opacity: level }}
           />
@@ -104,7 +97,7 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
           data-testid="lamp"
           data-lamp="lit"
           aria-hidden="true"
-          className="pointer-events-none absolute z-10 block size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-500 ring-1 ring-black/70"
+          className={cn('pointer-events-none absolute z-10 block -translate-x-1/2 -translate-y-1/2 rounded-full', LAMP_CLASS.lit)}
           style={{ left: plate.x + x * width, top: plate.y + y * height }}
         />
       )))}
@@ -140,6 +133,28 @@ export function LevelPlates({ levels, rows, plates, night, back, onOpen }: {
   )
 }
 
+/** A level's name with what stands under it: a button, or plain while the page is edited. */
+function LevelName({ id, onOpen, current = false, className, children }: {
+  id: string
+  onOpen?: (id: string) => void
+  current?: boolean
+  className: string
+  children: React.ReactNode
+}) {
+  if (!onOpen) return <div className={className}>{children}</div>
+  return (
+    <button
+      type="button"
+      data-level-name={id}
+      aria-current={current ? 'true' : undefined}
+      className={cn(className, 'cursor-pointer rounded-lg', FOCUS_CLASS)}
+      onClick={() => onOpen(id)}
+    >
+      {children}
+    </button>
+  )
+}
+
 /** One of the two lines under a level's name. */
 function Line({ line }: { line: SummaryLine }) {
   if ('text' in line) return <span className={cn('block text-sm', severityTextClass(line.severity, 'text-foreground'))}>{line.text}</span>
@@ -156,7 +171,7 @@ function Line({ line }: { line: SummaryLine }) {
       ) : <span className="min-w-0 flex-1 truncate text-muted-foreground">{shown.name}</span>}
       <Pause />
       {stillOn && <span className="shrink-0 font-semibold text-red-600">Still on</span>}
-      <span className={cn('shrink-0 font-display text-base tabular-nums', severityTextClass(shown.severity ?? null, 'text-foreground'))}>{shown.text}</span>
+      <Value shown={shown} className="shrink-0 text-base" />
       <Warning shown={shown} />
       {stillOn && !shown.levelPhrase && <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-red-600" />}
       {shown.note && <span className="sr-only">, {shown.note}</span>}
@@ -190,7 +205,7 @@ export function LevelNames({ levels, open, onOpen, onAll }: {
   onAll: () => void
 }) {
   return (
-    <nav aria-label="Levels" className={cn('flex w-[244px] shrink-0 flex-col overflow-y-auto', open !== null && 'gap-1')}>
+    <nav aria-label="Levels" data-level-switcher="" className={cn('flex w-[244px] shrink-0 flex-col overflow-y-auto', open !== null && 'gap-1')}>
       {levels.map((level) => {
         const { lights, lines } = summaryOf(level)
         const current = level.id === open
@@ -198,8 +213,8 @@ export function LevelNames({ levels, open, onOpen, onAll }: {
           'flex min-w-0 flex-1 basis-0 flex-col justify-center gap-0.5 text-left',
           open !== null && cn('rounded-lg border px-3', current ? 'border-foreground bg-muted' : 'border-border'),
         )
-        const content = (
-          <>
+        return (
+          <LevelName key={level.id} id={level.id} onOpen={onOpen} current={current} className={shape}>
             <span className="block max-w-full truncate text-xl font-medium">{levelName(level)}</span>
             {lights && (
               <span className="block text-sm text-muted-foreground">
@@ -208,20 +223,8 @@ export function LevelNames({ levels, open, onOpen, onAll }: {
               </span>
             )}
             <Lines lines={lines} />
-          </>
+          </LevelName>
         )
-        return onOpen ? (
-          <button
-            key={level.id}
-            type="button"
-            data-level-name={level.id}
-            aria-current={current ? 'true' : undefined}
-            className={cn(shape, 'cursor-pointer rounded-lg', FOCUS_CLASS)}
-            onClick={() => onOpen(level.id)}
-          >
-            {content}
-          </button>
-        ) : <div key={level.id} className={shape}>{content}</div>
       })}
       {open !== null && (
         <button
@@ -270,30 +273,22 @@ export function LevelList({ levels, night, onOpen }: {
     <div className="flex shrink-0 flex-col gap-3">
       {levels.map((level) => {
         const { lights, lines } = summaryOf(level)
-        const shape = 'flex w-full min-w-0 flex-col gap-1 text-left'
-        const content = (
-          <>
-            {level.plan && <ListLevelPicture plan={level.plan} lights={level.lights} night={night} />}
-            <span className="flex w-full items-baseline justify-between gap-2">
-              <span className="min-w-0 truncate text-lg font-medium">{levelName(level)}</span>
-              {lights && (
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  <Pause />
-                  {lights}
-                </span>
-              )}
-            </span>
-            <Lines lines={lines} />
-          </>
-        )
         return (
           // The line is the wrapper's: a rounded button would bend its ends.
           <div key={level.id} className="border-b pb-3">
-            {onOpen ? (
-              <button type="button" data-level-name={level.id} className={cn(shape, 'cursor-pointer rounded-md', FOCUS_CLASS)} onClick={() => onOpen(level.id)}>
-                {content}
-              </button>
-            ) : <div className={shape}>{content}</div>}
+            <LevelName id={level.id} onOpen={onOpen} className="flex w-full min-w-0 flex-col gap-1 text-left">
+              {level.plan && <ListLevelPicture plan={level.plan} lights={level.lights} night={night} />}
+              <span className="flex w-full items-baseline justify-between gap-2">
+                <span className="min-w-0 truncate text-lg font-medium">{levelName(level)}</span>
+                {lights && (
+                  <span className="shrink-0 text-sm text-muted-foreground">
+                    <Pause />
+                    {lights}
+                  </span>
+                )}
+              </span>
+              <Lines lines={lines} />
+            </LevelName>
           </div>
         )
       })}
@@ -313,7 +308,7 @@ export function LevelTabs({ levels, open, onOpen, onAll }: {
 }) {
   const shape = cn('inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-sm', FOCUS_CLASS)
   return (
-    <div role="group" aria-label="Levels" data-level-view="" className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2 p-[3px]">
+    <div role="group" aria-label="Levels" data-level-switcher="" data-level-view="" className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2 p-[3px]">
       <button type="button" className={shape} onClick={onAll}>All levels</button>
       {levels.map((level) => {
         const current = level.id === open
@@ -331,9 +326,7 @@ export function LevelTabs({ levels, open, onOpen, onAll }: {
             {worst && (
               <>
                 <span className="sr-only"> </span>
-                <span role="img" aria-label={worst === 'alarm' ? 'has an alarm' : 'has a warning'} className={cn('inline-flex shrink-0', worst === 'alarm' ? 'text-red-600' : 'text-amber-600')}>
-                  <TriangleAlert aria-hidden="true" className="size-4" />
-                </span>
+                <Warning shown={worst === 'alarm' ? { levelPhrase: 'has an alarm', severity: 'alarm' } : { levelPhrase: 'has a warning', severity: 'warn' }} />
               </>
             )}
           </button>

@@ -68,7 +68,8 @@ hand that is reaching for a light.
 
 For 0.6 seconds after a level opens or closes, the tile ignores presses on whatever
 has moved. The second tap of a double tap would otherwise open a pump's panel or
-another level. The security switch never moves, so it always answers.
+another level. In a wide tile the security switch never moves, so it always answers.
+The list scrolls, and a second tap there could land on **Off**, so it waits too.
 
 ### 4. Going back by itself
 

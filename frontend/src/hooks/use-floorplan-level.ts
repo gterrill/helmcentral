@@ -44,7 +44,7 @@ export function useFloorplanLevel({ planIds, holding, editing, pageActive, root,
   /** The tile's outermost element. */
   root: Element | null
   /** Called before the tile goes back from a level, while what it shows is still there. */
-  onReturn: (level: string) => void
+  onReturn: (level: string, byItself: boolean) => void
 }) {
   const [stored, setStored] = useState<string | null>(null)
   const level = stored !== null && !editing && pageActive && planIds.includes(stored) ? stored : null
@@ -55,18 +55,19 @@ export function useFloorplanLevel({ planIds, holding, editing, pageActive, root,
   useLayoutEffect(() => { latest.current = { level, onReturn } })
 
   const open = useCallback((id: string) => setStored(id), [])
-  const back = useCallback(() => {
+  const leave = useCallback((byItself: boolean) => {
     const { level: from, onReturn: returning } = latest.current
-    if (from !== null) returning(from)
+    if (from !== null) returning(from, byItself)
     setStored(null)
   }, [])
+  const back = useCallback(() => leave(false), [leave])
 
   useEffect(() => {
     if (level === null || holding) return
     let timer: ReturnType<typeof setTimeout>
     const touched = () => {
       clearTimeout(timer)
-      timer = setTimeout(back, IDLE_MS)
+      timer = setTimeout(() => leave(true), IDLE_MS)
     }
     touched()
     // Capture, because a scroll doesn't bubble and a control may stop the rest.
@@ -76,7 +77,7 @@ export function useFloorplanLevel({ planIds, holding, editing, pageActive, root,
       clearTimeout(timer)
       for (const type of TOUCHES) root?.removeEventListener(type, touched, options)
     }
-  }, [level, holding, root, back])
+  }, [level, holding, root, leave])
 
   return { level, open, back }
 }

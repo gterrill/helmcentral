@@ -4,7 +4,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { DisplayTransformContext } from '@/components/display-shell'
 import { LevelList, LevelNames, LevelPlates, LevelTabs, type Level } from '@/components/floorplan-levels'
 import { FloorplanLightPanel } from '@/components/floorplan-light-panel'
-import { lampTapped, ListPicture, Stage, stagePlace, useFailedPicture, useLayoutSize, useTwoSizes, type LightNow } from '@/components/floorplan-picture'
+import { isAbove, isBelow, lampTapped, ListPicture, Stage, stagePlace, useFailedPicture, useLayoutSize, useTwoSizes, type LightNow } from '@/components/floorplan-picture'
 import { ReadingList, type Entry, type Pinned, type PumpButton } from '@/components/floorplan-reading-list'
 import { PumpsFeed, TankPumpsButton, type PumpsFed } from '@/components/floorplan-tank-pumps'
 import { LiveSecurityAlarmControl } from '@/components/security-alarm-tile'
@@ -19,7 +19,7 @@ import type { Pump } from '@/hooks/use-pumps-state'
 import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
-import { floorplanLayout, floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
+import { floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
 import { circuitStates, levelPlates, levelsBand, levelsLayout, plateSize, READINGS_BAND, SWITCH_BAND } from '@/lib/floorplan-levels'
 import { lightPaths, lightState, lightsSummary, showLight } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading } from '@/lib/floorplan-readings'
@@ -68,6 +68,11 @@ interface PanelAt {
   open: boolean
 }
 
+interface Box { x: number; y: number; width: number; height: number }
+/** The transform that draws a picture placed at `at` as though it were at `from`. */
+const drawnAs = (from: Box, at: Box) =>
+  `translate(${from.x - at.x}px, ${from.y - at.y}px) scale(${from.width / at.width}, ${from.height / at.height})`
+
 /** One number for each panel opened by any tile. */
 let panelsOpened = 0
 
@@ -94,33 +99,31 @@ export const FloorplanTile = memo(function FloorplanTile({
   // With several plans the tile opens on all of them, and one level at a time
   // is opened from there (ADR 0323). With one plan it is that plan and no more.
   const multi = config.plans.length > 1
-  // The level whose name takes the focus once the overview is back.
-  const focusName = useRef<string | null>(null)
+  // The button to focus once the level has changed: the one pressed goes with it.
+  // When the tile goes back by itself, the page stays where it is being read.
+  const focusNext = useRef<{ attribute: 'data-level-name' | 'data-level-tab'; id: string; preventScroll: boolean } | null>(null)
   const { level, open, back } = useFloorplanLevel({
     planIds: config.plans,
     holding: panel?.open === true || openTank !== null,
     editing,
     pageActive,
     root,
-    onReturn: (from) => {
+    onReturn: (from, byItself) => {
       const focused = document.activeElement
-      if (root?.contains(focused) && focused?.closest('[data-level-view]')) focusName.current = from
+      if (root?.contains(focused) && focused?.closest('[data-level-view]')) focusNext.current = { attribute: 'data-level-name', id: from, preventScroll: byItself }
     },
   })
   const arrival = useLevelArrival(level)
-  // The level opened from the list, whose button there has gone with it.
-  const focusTab = useRef<string | null>(null)
   const openFromList = (id: string) => {
-    focusTab.current = id
+    focusNext.current = { attribute: 'data-level-tab', id, preventScroll: false }
     open(id)
   }
   useLayoutEffect(() => {
-    const [wanted, attribute] = level === null ? [focusName, 'data-level-name'] : [focusTab, 'data-level-tab']
-    const id = wanted.current
-    if (id === null) return
-    wanted.current = null
+    if (focusNext.current === null) return
+    const { attribute, id, preventScroll } = focusNext.current
+    focusNext.current = null
     for (const el of root?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? []) {
-      if (el.getAttribute(attribute) === id) el.focus()
+      if (el.getAttribute(attribute) === id) el.focus({ preventScroll })
     }
   }, [level, root])
 
@@ -155,54 +158,52 @@ export const FloorplanTile = memo(function FloorplanTile({
   })
   /** The listed level a reading is pinned on; null for one in the column. */
   const levelOf = ({ pin }: FloorplanReading) => (pin && config.plans.includes(pin.plan) ? pin.plan : null)
-  const pinned = entries.filter((e): e is Pinned => e.pin !== null)
-  const column = entries.filter((e) => (multi ? levelOf(config.readings[e.key]) === null : !e.pin))
+  const pinsOn = (id: string | undefined) => config.readings.flatMap(({ pin }, i): Pinned[] => (pin && pin.plan === id ? [{ ...entries[i], pin }] : []))
+  const pinned = pinsOn(planId)
+  const column = entries.filter((_, i) => levelOf(config.readings[i]) === null)
   // The fuller row of labels on any level, so the column stays put whichever is open.
-  const busiest = Math.max(0, ...(multi ? config.plans : [planId]).flatMap((id) => {
-    const pins = config.readings.flatMap(({ pin }) => (pin && pin.plan === id ? [pin] : []))
-    return [pins.filter((p) => p.label_y < 0).length, pins.filter((p) => p.label_y > 1).length]
+  const busiest = Math.max(0, ...config.plans.flatMap((id) => {
+    const pins = pinsOn(id)
+    return [pins.filter(isAbove).length, pins.filter(isBelow).length]
   }))
   // With several levels, no picture or plan changes the layout.
   let layout: FloorplanLayout = 'list'
   // The least room for what goes under the picture of several levels.
   const band = config.security_switch ? SWITCH_BAND : column.length > 0 ? READINGS_BAND : 0
-  if (multi) {
-    if (plans) layout = levelsLayout(body.w, body.h, config.plans.length, busiest, band)
-  } else if (picture) layout = floorplanLayout(body.w, body.h, busiest)
+  if (multi ? plans : picture) layout = levelsLayout(body.w, body.h, config.plans.length, busiest, band)
   const overview = multi && level === null && plans !== null
 
+  const lightsOf = (of: FloorplanSummary | undefined): LightNow[] =>
+    of?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? []
   const levels: Level[] = !multi || !plans ? [] : config.plans.map((id) => {
     const found = plans.find((p) => p.id === id)
     return {
       id,
       plan: found,
-      lights: found?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? [],
-      readings: entries.filter((e) => levelOf(config.readings[e.key]) === id).map((e) => e.shown),
+      lights: lightsOf(found),
+      readings: pinsOn(id).map((e) => e.shown),
     }
   })
   // Where each level's picture sits on the wide overview, and where it goes
   // from and back to when it is opened.
   const { rows, plates } = levelPlates(area, levels.map((l) => l.plan ?? null))
-  const stageBox = (of: Level) => of.plan && stagePlace(area, of.plan.size, entries.flatMap((e) => {
-    const { pin } = config.readings[e.key]
-    return pin && pin.plan === of.id ? [{ ...e, pin }] : []
-  }))
   let growFrom: string | undefined
   let shrinkBack: { id: string; from: string } | null = null
   const moving = levels.findIndex((l) => l.id === (level ?? arrival.left))
-  const stage = moving >= 0 ? stageBox(levels[moving]) : undefined
-  const plate = moving >= 0 ? plates[moving] : null
-  if (stage && plate && stage.width > 0) {
-    const { width, height } = plateSize(levels[moving].plan!, plate)
-    if (level !== null) {
-      growFrom = `translate(${plate.x - stage.left}px, ${plate.y - stage.y}px) scale(${width / stage.width}, ${height / stage.height})`
-    } else {
-      shrinkBack = { id: levels[moving].id, from: `translate(${stage.left - plate.x}px, ${stage.y - plate.y}px) scale(${stage.width / width}, ${stage.height / height})` }
-    }
+  const movingPlan = levels[moving]?.plan
+  const plate = plates[moving]
+  if (movingPlan && plate) {
+    const stage = stagePlace(area, movingPlan.size, pinsOn(movingPlan.id))
+    const big = { x: stage.left, y: stage.y, width: stage.width, height: stage.height }
+    const small = { x: plate.x, y: plate.y, ...plateSize(movingPlan, plate) }
+    // Labels can leave a small tile no room for the picture.
+    if (stage.width <= 0) shrinkBack = null
+    else if (level !== null) growFrom = drawnAs(small, big)
+    else shrinkBack = { id: movingPlan.id, from: drawnAs(big, small) }
   }
 
   // Known from the plan, so they are listed whether or not its picture loads.
-  const lights: LightNow[] = plan?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? []
+  const lights = lightsOf(plan)
   const lightEntries: Entry[] = lights.map(({ light, state }, key) => ({ key, pin: null, shown: showLight(light, state) }))
   const states = lights.map((l) => l.state)
   // The header speaks of every level, a circuit that is on two of them once.
@@ -210,9 +211,11 @@ export const FloorplanTile = memo(function FloorplanTile({
 
   // Switching a light (ADR 0322 §5).
   const pictureBox = useRef<HTMLDivElement>(null)
-  const lightStates = Object.fromEntries(config.plans.map((id) => [id, plans?.find((p) => p.id === id)?.lights.map((l) => lightState(l, { values, ages })) ?? []]))
+  const lightStates = Object.fromEntries(config.plans.map((id) => [id, lightsOf(plans?.find((p) => p.id === id)).map((l) => l.state)]))
   const { commands, send, dismiss } = useFloorplanLight(lightStates)
   const [focused, setFocused] = useState<number | null>(null)
+  // A button that goes away sends no blur.
+  useEffect(() => setFocused(null), [planId, editing])
   const openLight = panel?.open && panel.plan === planId ? panel.light : null
 
   const pumpsTappable = interactive && !editing
@@ -330,20 +333,21 @@ export const FloorplanTile = memo(function FloorplanTile({
 
   // Beside a wide picture the lamps say this to the eye; the list says it to a screen reader.
   const lightList = lightEntries.length > 0 ? (
-    <div data-level-view={multi ? '' : undefined} className={layout === 'list' ? 'flex shrink-0 flex-col gap-2' : openLevelMissing ? 'flex w-full shrink-0 flex-col gap-2' : 'sr-only'}>
+    <div data-level-view={multi ? '' : undefined} className={layout === 'list' || openLevelMissing ? 'flex w-full shrink-0 flex-col gap-2' : 'sr-only'}>
       <h3 className="text-xs text-muted-foreground">Lights</h3>
       <ReadingList entries={lightEntries} label="Lights" flow="columns" control={editing ? undefined : lightButton} />
     </div>
   ) : null
 
   // For a moment after a level opens or closes, a press was meant for what stood
-  // there before. A keyboard's press (detail 0) was not aimed at a place. The
-  // security switch never moves, nor do the names from one level to the next.
+  // there before. A keyboard's press (detail 0) was not aimed at a place. In a
+  // wide tile the security switch never moves, nor do the names from one level
+  // to the next. The list scrolls, so nothing in it is sure to have stayed.
   const pressedTooSoon = (e: React.MouseEvent<HTMLElement>) => {
     if (!multi || arrival.settled || e.detail === 0) return
     // A dialog's presses pass through here too, but it lies over the tile.
     if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return
-    if (e.target.closest(arrival.switched ? '[data-stays-put], [aria-label="Levels"]' : '[data-stays-put]')) return
+    if (layout !== 'list' && e.target.closest(arrival.switched ? '[data-stays-put], [data-level-switcher]' : '[data-stays-put]')) return
     e.stopPropagation()
   }
 

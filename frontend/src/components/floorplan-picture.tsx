@@ -68,6 +68,18 @@ export function useFailedPicture() {
   return [failed, setFailed] as const
 }
 
+/** As `useFailedPicture`, for pictures that fail one by one: which have, and a call to add one. */
+export function useFailedPictures() {
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    if (failed.size === 0) return
+    const timer = setTimeout(() => setFailed(new Set()), PICTURE_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [failed])
+  const add = useCallback((name: string) => setFailed((now) => new Set(now).add(name)), [])
+  return [failed, add] as const
+}
+
 /**
  * A level's picture, in two sizes: the small copy at once, enlarged, and the
  * full-size one loaded beside it, out of sight, until it has decoded. Then they
@@ -83,6 +95,9 @@ export function useTwoSizes(full: string | null, small: string | null) {
   // What has been let go of has to load again.
   if (decoded !== null && decoded !== full) setDecoded(null)
   if (drawn !== null && drawn !== small) setDrawn(null)
+  // A picture let go of while it decodes must not undo the one that came after.
+  const wanted = useRef(full)
+  useLayoutEffect(() => { wanted.current = full })
   const ready = full !== null && decoded === full
   const fullSrc = full !== null && fullFailed !== full ? full : null
   const smallSrc = !ready && smallFailed !== small ? small : null
@@ -96,7 +111,8 @@ export function useTwoSizes(full: string | null, small: string | null) {
     failed: !ready && fullSrc === null && smallSrc === null,
     onFullLoad: (e: React.SyntheticEvent<HTMLImageElement>) => {
       const src = full!
-      e.currentTarget.decode().then(() => setDecoded(src), () => setFullFailed(src))
+      const ifWanted = (then: (src: string) => void) => () => { if (wanted.current === src) then(src) }
+      e.currentTarget.decode().then(ifWanted(setDecoded), ifWanted(setFullFailed))
     },
     onFullError: () => setFullFailed(full),
     onSmallLoad: () => setDrawn(small),
@@ -126,7 +142,7 @@ function TwoSizeImage({ two, alt, ...img }: React.ImgHTMLAttributes<HTMLImageEle
 }
 
 /** `none` is a lit lamp whose light's picture shows it. */
-const LAMP_CLASS = {
+export const LAMP_CLASS = {
   lit: 'size-1.5 bg-amber-500 ring-1 ring-black/70',
   // Clearly weaker than the other two; the dark ring holds it on a white ground.
   off: 'size-1 bg-neutral-400/70 ring-1 ring-black/70',
@@ -295,7 +311,7 @@ export function Stage({ area, pinned, pumpButton, ...picture }: PictureProps & {
   const { outer, width: pw, height: ph, above: top, below: bottom, left: margin } = stagePlace(area, picture.plan.size, pinned)
   // Labels come in once the picture has arrived. Nothing that holds a light's
   // picture ever fades.
-  const fade = picture.from ? 'motion-safe:animate-[floorplan-fade_350ms_550ms_both]' : undefined
+  const fade = picture.from ? 'motion-safe:animate-[floorplan-fade_350ms_550ms_backwards]' : undefined
 
   // Where each label outside the picture ends its line, after the crowd moves apart.
   const rows = new Map<number, { line: number; width: number }>()
