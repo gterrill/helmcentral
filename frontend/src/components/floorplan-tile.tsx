@@ -257,7 +257,7 @@ function Light({ plan, index, light, state, night, ringed }: {
           aria-hidden="true"
           onLoad={() => setLoaded(true)}
           onError={() => setFailed(src)}
-          className="pointer-events-none absolute inset-0 size-full object-contain mix-blend-plus-lighter"
+          className="pointer-events-none absolute inset-0 size-full object-contain [image-orientation:none] mix-blend-plus-lighter"
           style={{ opacity: state.level }}
         />
       )}
@@ -335,7 +335,7 @@ function PictureBox({ plan, night, lights, ringed, boxRef, onTap, style, onError
       onPointerDown={onTap ? (e) => { pressed.current = { x: e.clientX, y: e.clientY } } : undefined}
       onClick={onTap ? click : undefined}
     >
-      <img src={floorplanPictureUrl(plan, night)} alt={plan.name} onError={onError} className="absolute inset-0 size-full object-contain" />
+      <img src={floorplanPictureUrl(plan, night)} alt={plan.name} onError={onError} className="absolute inset-0 size-full object-contain [image-orientation:none]" />
       {lights.map(({ light, state }, i) => (
         <Light key={`${plan.id}/${i}`} plan={plan} index={i} light={light} state={state} night={night} ringed={ringed.includes(i)} />
       ))}

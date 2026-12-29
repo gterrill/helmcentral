@@ -69,7 +69,8 @@ func jpegPicture(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-// webpPicture is the header of a lossless WebP, which is all a size check reads.
+// webpPicture is the header of a lossless WebP and no picture: enough for a
+// size check, and refused by a decode.
 func webpPicture(w, h int) []byte {
 	chunk := make([]byte, 6)
 	chunk[0] = 0x2f
@@ -102,7 +103,7 @@ func planEntries(t *testing.T, manifest any) []zipEntry {
 		{name: "floorplan.json", body: raw},
 		{name: "night.png", body: pngPicture(t, 40, 20)},
 		{name: "day.jpg", body: jpegPicture(t, 40, 20)},
-		{name: "one.webp", body: webpPicture(40, 20)},
+		{name: "one.webp", body: webpFixture(t, webpBlackHex)},
 	}
 }
 
@@ -176,6 +177,17 @@ func deletePlan(t *testing.T, id, role string) (int, map[string]any) {
 	var out map[string]any
 	json.Unmarshal(rec.Body.Bytes(), &out)
 	return rec.Code, out
+}
+
+func getPlanFile(t *testing.T, plan, file, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	c, rec := newDashboardPagesRequest(t, http.MethodGet, "/api/floorplans/x/y"+query, nil)
+	c.SetParamNames("id", "file")
+	c.SetParamValues(plan, file)
+	if err := getFloorplanFileHandler(c); err != nil {
+		t.Fatal(err)
+	}
+	return rec
 }
 
 func listPlans(t *testing.T) []map[string]any {
@@ -387,15 +399,7 @@ func TestFloorplanUnreadableDirectoryIsNotAnEmptyList(t *testing.T) {
 func TestFloorplanFileRouteServesOnlyListedPictures(t *testing.T) {
 	floorplanTest(t)
 	id := mustUploadPlan(t)
-	get := func(plan, file string) *httptest.ResponseRecorder {
-		c, rec := newDashboardPagesRequest(t, http.MethodGet, "/api/floorplans/x/y", nil)
-		c.SetParamNames("id", "file")
-		c.SetParamValues(plan, file)
-		if err := getFloorplanFileHandler(c); err != nil {
-			t.Fatal(err)
-		}
-		return rec
-	}
+	get := func(plan, file string) *httptest.ResponseRecorder { return getPlanFile(t, plan, file, "") }
 	for file, mime := range map[string]string{"night.png": "image/png", "day.jpg": "image/jpeg", "one.webp": "image/webp"} {
 		rec := get(id, file)
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != mime ||

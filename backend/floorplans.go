@@ -37,6 +37,7 @@ const (
 	floorplanMaxManifestBytes = 1 << 20
 	floorplanMaxSide          = 4096
 	floorplanMaxLights        = 32
+	floorplanMaxSpan          = 200 // metres either side of the stern
 
 	floorplanManifestName = "floorplan.json"
 	// floorplanLightsRouteName is the one picture name a route has taken.
@@ -57,6 +58,9 @@ type floorplanManifest struct {
 	Night  string           `json:"night"`
 	Day    string           `json:"day"`
 	Lights []floorplanLight `json:"lights,omitempty"`
+	// Span is the distance in metres from the stern to the picture's left and
+	// right edges.
+	Span []float64 `json:"span,omitempty"`
 }
 
 type floorplanLight struct {
@@ -69,12 +73,14 @@ type floorplanLight struct {
 
 type floorplanMeta struct {
 	UploadedAt time.Time `json:"uploaded_at"`
+	// Small says the pictures have small copies. Plans from before them don't.
+	Small bool `json:"small,omitempty"`
 }
 
 type floorplan struct {
-	ID         string
-	Manifest   floorplanManifest
-	UploadedAt time.Time
+	ID       string
+	Manifest floorplanManifest
+	floorplanMeta
 }
 
 type floorplanSummary struct {
@@ -86,12 +92,14 @@ type floorplanSummary struct {
 	// Lights is in manifest order, and never null.
 	Lights     []floorplanLight `json:"lights"`
 	UploadedAt time.Time        `json:"uploaded_at"`
+	Span       []float64        `json:"span,omitempty"`
+	Small      bool             `json:"small"`
 }
 
 func (p *floorplan) summary() floorplanSummary {
 	m := p.Manifest
 	return floorplanSummary{ID: p.ID, Name: m.Name, Size: m.Size, Night: m.Night, Day: m.Day,
-		Lights: append([]floorplanLight{}, m.Lights...), UploadedAt: p.UploadedAt}
+		Lights: append([]floorplanLight{}, m.Lights...), UploadedAt: p.UploadedAt, Span: m.Span, Small: p.Small}
 }
 
 // floorplanLightPaths is what the stream has to send for a plan's lights: the
@@ -197,7 +205,7 @@ func readFloorplanDir(path string) (*floorplan, error) {
 	if err := json.Unmarshal(rawMeta, &meta); err != nil {
 		return nil, fmt.Errorf("%s: %w", floorplanMetaName, err)
 	}
-	return &floorplan{Manifest: manifest, UploadedAt: meta.UploadedAt}, nil
+	return &floorplan{Manifest: manifest, floorplanMeta: meta}, nil
 }
 
 func floorplanExists(id string) bool {
@@ -239,6 +247,10 @@ func parseFloorplanManifest(raw []byte) (floorplanManifest, error) {
 	}
 	if m.Size[0] > floorplanMaxSide || m.Size[1] > floorplanMaxSide {
 		return m, fmt.Errorf("size is over %d pixels on the long side", floorplanMaxSide)
+	}
+	if s := m.Span; s != nil && (len(s) != 2 || s[0] < -floorplanMaxSpan || s[1] > floorplanMaxSpan || s[1]-s[0] < 1) {
+		return m, fmt.Errorf("span is the distance in metres from the stern to the picture's left and right edges: two numbers from %d to %d, the right at least 1 more than the left",
+			-floorplanMaxSpan, floorplanMaxSpan)
 	}
 	if m.Night == "" || m.Day == "" {
 		return m, errors.New("both a night picture and a day picture are required")
@@ -356,6 +368,10 @@ func unpackFloorplan(zipPath, dir string) (floorplanManifest, error) {
 		if err := checkFloorplanPicture(path, name, manifest.Size[0], manifest.Size[1]); err != nil {
 			return none, err
 		}
+	}
+	// Only now, with every header read, is any picture decoded.
+	if err := drawFloorplanSmallPictures(dir, manifest); err != nil {
+		return none, err
 	}
 	return manifest, nil
 }
@@ -494,8 +510,8 @@ func uploadFloorplanHandler(c echo.Context) error {
 	if err != nil {
 		return floorplanError(c, http.StatusBadRequest, err.Error())
 	}
-	p := &floorplan{ID: uuid.NewString(), Manifest: manifest, UploadedAt: time.Now().UTC()}
-	if err := writeJSONFileAtomic(filepath.Join(unpacked, floorplanMetaName), floorplanMeta{UploadedAt: p.UploadedAt}); err != nil {
+	p := &floorplan{ID: uuid.NewString(), Manifest: manifest, floorplanMeta: floorplanMeta{UploadedAt: time.Now().UTC(), Small: true}}
+	if err := writeJSONFileAtomic(filepath.Join(unpacked, floorplanMetaName), p.floorplanMeta); err != nil {
 		return storeFailed(err)
 	}
 
@@ -550,8 +566,8 @@ func listFloorplansHandler(c echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
-// GET /api/floorplans/:id/:file serves a picture the manifest names, and
-// nothing else.
+// GET /api/floorplans/:id/:file serves a picture the manifest names, or with
+// ?size=small its small copy, and nothing else.
 func getFloorplanFileHandler(c echo.Context) error {
 	id, file := c.Param("id"), c.Param("file")
 	floorplans.mu.RLock()
@@ -560,7 +576,19 @@ func getFloorplanFileHandler(c echo.Context) error {
 	if p == nil || !slices.Contains(p.Manifest.pictures(), file) {
 		return floorplanError(c, http.StatusNotFound, "no such floorplan picture")
 	}
-	f, err := os.Open(filepath.Join(floorplansDirPath(), id, file))
+	name := file
+	if size, asked := c.QueryParams()["size"]; asked {
+		if !slices.Equal(size, []string{"small"}) {
+			return floorplanError(c, http.StatusBadRequest, `size can only be "small"`)
+		}
+		// Never the full picture instead: it is what would exhaust a wall
+		// display.
+		if !p.Small {
+			return floorplanError(c, http.StatusNotFound, "this floorplan has no small pictures: upload it again")
+		}
+		name = floorplanSmallName(file)
+	}
+	f, err := os.Open(filepath.Join(floorplansDirPath(), id, name))
 	if err != nil {
 		log.Printf("floorplans: %s: %v", id, err)
 		return floorplanError(c, http.StatusNotFound, "the floorplan picture is missing")
@@ -570,7 +598,7 @@ func getFloorplanFileHandler(c echo.Context) error {
 	n, _ := io.ReadFull(f, head)
 	contentType := floorplanPictureType(head[:n])
 	if _, err := f.Seek(0, io.SeekStart); err != nil || contentType == "" {
-		log.Printf("floorplans: %s/%s is no longer a readable picture: %v", id, file, err)
+		log.Printf("floorplans: %s/%s is no longer a readable picture: %v", id, name, err)
 		return floorplanError(c, http.StatusInternalServerError, "the floorplan picture can't be read")
 	}
 	header := c.Response().Header()

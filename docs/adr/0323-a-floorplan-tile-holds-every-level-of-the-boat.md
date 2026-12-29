@@ -104,18 +104,25 @@ Drawn from full-size pictures, an overview with every light on would hold about 
 MiB of decoded pictures for two decks alone, with the hulls on top. At 1100 px wide
 all three levels take about 50 MiB.
 
-The server makes a small copy of a picture when one is first asked for, keeps it in
-the plan's directory and serves it from the same route with `?size=small`. It makes
-one copy at a time, and two screens asking for the same picture share one job.
-Otherwise the first overview after an upgrade would decode every picture at once.
-Each copy is written under a temporary name and renamed when whole, because browsers
-cache what they get for good.
+The server makes the small copies while a package uploads, one picture at a time,
+keeps them in the plan's directory and serves them from the same route with
+`?size=small`. An upload takes a second or two longer. Making each copy when a screen
+first asks for it would keep uploads quick, but the first overview would then wait
+for up to 17 pictures, and a light command could queue behind them.
+
+The copies are PNG. The server has no WebP encoder, and JPEG has no transparency.
+A copy carries no rotation tag, so every picture is drawn as its pixels are stored,
+whatever its tag says. It carries no colour profile either: pictures should be saved in
+sRGB, or the overview's colours will differ slightly from the open level's.
+
+A plan uploaded before this has no small copies. It works as before in a tile with
+one plan, and must be uploaded again to be one of several levels.
 
 The overview uses only small copies. Full-size pictures load when a level opens and go when it
 closes. While they load, the small ones stay in view, enlarged.
 
-If a small copy can't be made, the request fails and the log says why. The overview
-then draws that level's lamps as dots, as ADR 0322 does for any picture that won't
+If a small copy can't be made, the upload is refused. If one goes missing later, the
+request fails and the log says why. The overview then draws that level's lamps as dots, as ADR 0322 does for any picture that won't
 load. It doesn't fall back to the full-size picture, which is what would exhaust a
 wall display.
 
@@ -129,8 +136,9 @@ A night or day picture may have a transparent background, so the levels read as 
 boat and not as three cards. Then each light's picture must be transparent in the
 same places. An opaque black one, added to nothing, draws a black rectangle. This
 amends ADR 0322's rule that a light is drawn on black: that holds for a solid
-background only. An upload that mixes the two is refused, and the message names the
-picture.
+background only. An upload is refused if a light is solid where the night picture is clear, and
+the message names the picture. The reverse does no harm: a light that is clear where
+the night picture is solid adds nothing there.
 
 A package with solid backgrounds still works. Its levels look like cards.
 
