@@ -31,7 +31,7 @@ import {
   containedRect, defaultPin, dragLabel, dragPin, floorplanPictureUrl, labelSide, nearestPin, nudgePin, pictureFraction, tapFraction,
   type FloorplanSummary,
 } from '@/lib/floorplan'
-import { datedName, sharesName } from '@/lib/floorplan-names'
+import { distinctName } from '@/lib/floorplan-names'
 import { bindReading } from '@/lib/floorplan-readings'
 import { SOURCE_KINDS, SOURCE_KIND_NOUNS, type SourceKind } from '@/lib/vessel-settings'
 import { selectTimeZone } from '@/lib/vessel-time'
@@ -49,6 +49,14 @@ const COLUMN_FULL = `${COLUMN_HOLDS}. Place one on a picture to make room.`
 function listedPinsOnly(config: FloorplanWidgetConfig): FloorplanWidgetConfig {
   const next = structuredClone(config)
   next.readings = next.readings.map((r) => (r.pin && !next.plans.includes(r.pin.plan) ? { ...r, pin: null } : r))
+  return next
+}
+
+/** The list with the item at `from` moved `by` places. */
+function moved<T>(list: readonly T[], from: number, by: number): T[] {
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(from + by, 0, item)
   return next
 }
 
@@ -99,7 +107,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
   const levelName = (id: string) => {
     const found = tiled.find((p) => p.id === id)
     if (!found) return plans ? 'Floorplan not found' : 'Floorplan'
-    return sharesName(found, tiled) ? datedName(found, tiled, timeZone) : found.name
+    return distinctName(found, tiled, timeZone)
   }
   const pinned = (id: string) => config.readings.filter((r) => r.pin?.plan === id).length
   const inColumn = config.readings.filter((r) => !r.pin).length
@@ -138,11 +146,8 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
     select(config.readings.length)
   }
   const move = (from: number, by: number) => {
-    const next = [...config.readings]
-    const [moved] = next.splice(from, 1)
-    next.splice(from + by, 0, moved)
-    setReadings(next)
-    select(from + by, moved)
+    setReadings(moved(config.readings, from, by))
+    select(from + by, config.readings[from])
   }
   const remove = (index: number) => {
     setReadings(config.readings.filter((_, i) => i !== index))
@@ -161,10 +166,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
     selectLevel(id)
   }
   const moveLevel = (from: number, by: number) => {
-    const next = [...config.plans]
-    const [moved] = next.splice(from, 1)
-    next.splice(from + by, 0, moved)
-    setConfig((prev) => ({ ...prev, plans: next }))
+    setConfig((prev) => ({ ...prev, plans: moved(prev.plans, from, by) }))
     setLevelRefusal(null)
   }
   // The level's own picture is the one its pins are placed on again.
@@ -187,8 +189,8 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
     setConfig((prev) => ({ ...prev, plans: next, readings }))
     if (count > 0) {
       const from = plans?.some((p) => p.id === id) ? levelName(id) : 'the missing floorplan'
-      const moved = `${count} ${count === 1 ? 'reading' : 'readings'} from ${from} ${count === 1 ? 'is' : 'are'} now in the column.`
-      setRemoval({ text: moved, plans: next, readings })
+      const text = `${count} ${count === 1 ? 'reading' : 'readings'} from ${from} ${count === 1 ? 'is' : 'are'} now in the column.`
+      setRemoval({ text, plans: next, readings })
     }
     forgetShape(id)
     if (level === id) selectLevel(next[Math.min(config.plans.indexOf(id), next.length - 1)])

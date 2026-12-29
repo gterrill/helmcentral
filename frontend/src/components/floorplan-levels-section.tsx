@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 
 import { SELECT_CLASS } from '@/components/equipment-picker'
 import { ConfirmDelete, ResourceList, WarningNote } from '@/components/patterns'
@@ -11,7 +11,7 @@ import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import { ApiError } from '@/lib/api-query'
 import { FLOORPLAN_MAX_PLANS } from '@/lib/dashboard-widgets'
 import type { FloorplanSummary } from '@/lib/floorplan'
-import { datedName, sharesName, uploadedStamp } from '@/lib/floorplan-names'
+import { datedName, distinctName, uploadedStamp } from '@/lib/floorplan-names'
 import { selectTimeZone } from '@/lib/vessel-time'
 import { cn } from '@/lib/utils'
 
@@ -90,46 +90,26 @@ export function FloorplanLevelsSection({
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
 
       {selected !== undefined && unused.length > 0 && (
-        <Field>
-          <FieldLabel htmlFor="floorplan-replace">
-            Replace {plans?.some((p) => p.id === selected) ? levelName(selected) : 'the missing floorplan'}
-          </FieldLabel>
-          <select
-            id="floorplan-replace"
-            className={SELECT_CLASS}
-            value=""
-            onChange={(e) => {
-              if (!e.target.value) return
-              putOnTile(e.target.value)
-              onReplace(selected, e.target.value)
-            }}
-          >
-            <option value="">Replace with…</option>
-            {options}
-          </select>
-        </Field>
+        <PlanSelect
+          id="floorplan-replace"
+          label={`Replace ${plans?.some((p) => p.id === selected) ? levelName(selected) : 'the missing floorplan'}`}
+          placeholder="Replace with…"
+          options={options}
+          onPick={(to) => { putOnTile(to); onReplace(selected, to) }}
+        />
       )}
       {reshaped && <WarningNote>This picture is a different shape. Check the pins.</WarningNote>}
 
       {full ? (
         <p className="text-xs text-muted-foreground">A floorplan holds at most {FLOORPLAN_MAX_PLANS} levels.</p>
       ) : (levels.length === 0 || unused.length > 0) && (
-        <Field>
-          <FieldLabel htmlFor="floorplan-add">{levels.length === 0 ? 'Floorplan' : 'Add a level'}</FieldLabel>
-          <select
-            id="floorplan-add"
-            className={SELECT_CLASS}
-            value=""
-            onChange={(e) => {
-              if (!e.target.value) return
-              putOnTile(e.target.value)
-              onAdd(e.target.value)
-            }}
-          >
-            <option value="">Choose a floorplan…</option>
-            {options}
-          </select>
-        </Field>
+        <PlanSelect
+          id="floorplan-add"
+          label={levels.length === 0 ? 'Floorplan' : 'Add a level'}
+          placeholder="Choose a floorplan…"
+          options={options}
+          onPick={(id) => { putOnTile(id); onAdd(id) }}
+        />
       )}
       {plansError && <p className="text-sm text-destructive">Couldn't load the floorplans: {plansError}</p>}
 
@@ -144,12 +124,31 @@ export function FloorplanLevelsSection({
               ? `${uploaded.name} is uploaded. ${full ? 'Replace a level with it.' : 'Add it as a level, or replace a level with it.'}`
               : null}
           />
-          <UnusedPlans plans={unused} savedLevels={savedLevels} uploadedOn={(p) => uploadedStamp(p, unused, timeZone)} />
+          <UnusedPlans plans={unused} savedLevels={savedLevels} timeZone={timeZone} />
         </>
       ) : (
         <p className="text-xs text-muted-foreground">Only an admin can upload or remove a floorplan.</p>
       )}
     </div>
+  )
+}
+
+/** Picks an uploaded plan and goes back to its placeholder. */
+function PlanSelect({ id, label, placeholder, options, onPick }: {
+  id: string
+  label: string
+  placeholder: string
+  options: ReactNode
+  onPick: (planId: string) => void
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <select id={id} className={SELECT_CLASS} value="" onChange={(e) => { if (e.target.value) onPick(e.target.value) }}>
+        <option value="">{placeholder}</option>
+        {options}
+      </select>
+    </Field>
   )
 }
 
@@ -207,10 +206,10 @@ function Upload({ first, news, onAdd, onUploaded }: {
 const UNUSED = "Floorplans this tile doesn't use"
 
 /** Without this list nothing could delete a replaced plan. */
-function UnusedPlans({ plans, savedLevels, uploadedOn }: {
+function UnusedPlans({ plans, savedLevels, timeZone }: {
   plans: FloorplanSummary[]
   savedLevels: string[]
-  uploadedOn: (plan: FloorplanSummary) => string
+  timeZone: string | undefined
 }) {
   const [target, setTarget] = useState<FloorplanSummary | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -242,13 +241,13 @@ function UnusedPlans({ plans, savedLevels, uploadedOn }: {
             <li key={p.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{p.name}</p>
-                <p className="text-xs text-muted-foreground">Uploaded {uploadedOn(p)}</p>
+                <p className="text-xs text-muted-foreground">Uploaded {uploadedStamp(p, plans, timeZone)}</p>
               </div>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={`Delete ${p.name}, uploaded ${uploadedOn(p)}`}
+                aria-label={`Delete ${datedName(p, plans, timeZone)}`}
                 onClick={() => { setTarget(p); setError(null); setConfirming(true) }}
               >
                 Delete
@@ -260,7 +259,7 @@ function UnusedPlans({ plans, savedLevels, uploadedOn }: {
       <ConfirmDelete
         open={confirming}
         onOpenChange={setConfirming}
-        title={`Delete ${!target ? 'floorplan' : sharesName(target, plans) ? `${target.name}, uploaded ${uploadedOn(target)}` : target.name}?`}
+        title={`Delete ${target ? distinctName(target, plans, timeZone) : 'floorplan'}?`}
         description="The picture is removed at once. To use it again, upload the package again."
         deleting={deleting}
         onConfirm={() => { if (target) void remove(target.id) }}

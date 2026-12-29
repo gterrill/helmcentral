@@ -85,6 +85,17 @@ function tap(x: number, y: number) {
   fireEvent.pointerUp(el, { pointerId: 1, clientX: x, clientY: y })
 }
 
+const pinHandle = () => screen.getByTestId('pin-handle')
+const at = (x: number, y: number, pointerId = 1) => ({ pointerId, button: 0, clientX: x, clientY: y })
+const down = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerDown(el, at(x, y, id))
+const move = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerMove(el, at(x, y, id))
+const up = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerUp(el, at(x, y, id))
+function drag(el: Element, from: [number, number], to: [number, number]) {
+  down(el, ...from)
+  move(el, ...to)
+  up(el, ...to)
+}
+
 describe('pins in the preview', () => {
   it('tells the selected pin from the others', async () => {
     const pin = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const, plan: 'plan-1' })
@@ -199,18 +210,7 @@ describe('placing', () => {
 describe('dragging', () => {
   // The plan is 2:1, so this box is exactly the picture.
   const picture = () => preview(200)
-  const pinHandle = () => screen.getByTestId('pin-handle')
   const labelHandle = () => screen.getByTestId('label-handle')
-  const at = (x: number, y: number, pointerId = 1) => ({ pointerId, button: 0, clientX: x, clientY: y })
-  const down = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerDown(el, at(x, y, id))
-  const move = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerMove(el, at(x, y, id))
-  const up = (el: Element, x: number, y: number, id = 1) => fireEvent.pointerUp(el, at(x, y, id))
-  function drag(el: Element, from: [number, number], to: [number, number]) {
-    down(el, ...from)
-    move(el, ...to)
-    up(el, ...to)
-  }
-
   // The dot at (200, 100), its label below the picture at y 220.
   const PIN = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const, plan: 'plan-1' }
   async function openPinned(pin = PIN) {
@@ -688,20 +688,11 @@ describe('replacing a level', () => {
     choose('Replace Main deck', 'plan-3')
     expect(screen.getByText(warning)).toBeInTheDocument()
   }
-  /** A drag of the selected pin's handle; the box is exactly the picture. */
-  const dragPinHandle = (finish: 'pointerUp' | 'pointerCancel') => {
-    preview(240)
-    const handle = screen.getByTestId('pin-handle')
-    const at = (x: number) => ({ pointerId: 1, button: 0, clientX: x, clientY: 120 })
-    fireEvent.pointerDown(handle, at(80))
-    fireEvent.pointerMove(handle, at(120))
-    fireEvent[finish](handle, at(120))
-  }
 
   it.each([
     ['placed', () => { click('Place on picture'); tap(100, 200) }],
     ['nudged', () => { fireEvent.keyDown(preview(), { key: 'ArrowRight' }) }],
-    ['dragged', () => dragPinHandle('pointerUp')],
+    ['dragged', () => { preview(240); drag(pinHandle(), [80, 120], [120, 120]) }],
   ])('takes the showing plan as the pins\' shape once a pin is %s', async (_how, move) => {
     await onHulls()
     move()
@@ -714,7 +705,10 @@ describe('replacing a level', () => {
 
   it('does not count a drag that is called off', async () => {
     await onHulls()
-    dragPinHandle('pointerCancel')
+    preview(240)
+    down(pinHandle(), 80, 120)
+    move(pinHandle(), 120, 120)
+    fireEvent.pointerCancel(pinHandle(), at(120, 120))
     expect(screen.getByText(warning)).toBeInTheDocument()
   })
 
