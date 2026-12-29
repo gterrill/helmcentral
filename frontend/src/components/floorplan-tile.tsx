@@ -18,6 +18,7 @@ import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
 import { floorplanLayout, floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
+import { lightsOnce } from '@/lib/floorplan-levels'
 import { lightPaths, lightState, lightsSummary, showLight } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading } from '@/lib/floorplan-readings'
 import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
@@ -114,7 +115,8 @@ export const FloorplanTile = memo(function FloorplanTile({
   const pictureBox = useRef<HTMLDivElement>(null)
   const wall = useContext(DisplayTransformContext)
   const pageActive = useWallPageActive()
-  const { commands, send, dismiss } = useFloorplanLight(planId ?? '', states)
+  const lightStates = Object.fromEntries(config.plans.map((id) => [id, plans?.find((p) => p.id === id)?.lights.map((l) => lightState(l, { values, ages })) ?? []]))
+  const { commands, send, dismiss } = useFloorplanLight(lightStates)
   const [panel, setPanel] = useState<PanelAt | null>(null)
   const [focused, setFocused] = useState<number | null>(null)
   const openLight = panel?.open ? panel.light : null
@@ -134,8 +136,8 @@ export const FloorplanTile = memo(function FloorplanTile({
   // Once a panel has left a light, the failure it showed there is done with.
   useEffect(() => {
     if (openLight === null) return
-    return () => dismiss(openLight)
-  }, [openLight, dismiss])
+    return () => dismiss(planId ?? '', openLight)
+  }, [planId, openLight, dismiss])
   // Where the last press began. A mouse drag on the slider can end anywhere,
   // and Safari then sends its click to the page behind.
   const pressedInPanel = useRef(false)
@@ -334,8 +336,8 @@ export const FloorplanTile = memo(function FloorplanTile({
               state={lights[shownPanel.light].state}
               open={shownPanel.open}
               readOnly={readOnly ?? false}
-              sent={commands[shownPanel.light]}
-              onSend={(command) => send(shownPanel.light, lights[shownPanel.light].light.label, command, lights[shownPanel.light].state)}
+              sent={commands[planId ?? '']?.[shownPanel.light]}
+              onSend={(command) => send(planId ?? '', shownPanel.light, lights[shownPanel.light].light.label, command, lights[shownPanel.light].state)}
             />
           </Popover>
         )}
@@ -349,9 +351,11 @@ export const LiveFloorplanTile = memo(function LiveFloorplanTile({
 }: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'interactive' | 'onOpenSecuritySettings'>) {
   const { plans, error } = useFloorplans()
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
-  const planId: string | undefined = config.plans[0]
-  const plan = plans?.find((p) => p.id === planId)
-  const paths = useMemo(() => [...bound.flatMap((b) => b.paths), ...(plan?.lights.flatMap(lightPaths) ?? [])], [bound, plan])
+  const paths = useMemo(() => {
+    // Every level's lights: the overview and the header speak of them all.
+    const lights = lightsOnce(config.plans.map((id) => plans?.find((p) => p.id === id)?.lights ?? []))
+    return [...bound.flatMap((b) => b.paths), ...lights.flatMap(lightPaths)]
+  }, [bound, config, plans])
   const { values, ages } = useGaugeSubset(paths)
   const engines = useEngineStatuses(paths.map(propulsionId).filter((id): id is string => id !== null))
   const tanks = useTankAlarmLevels()

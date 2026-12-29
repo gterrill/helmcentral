@@ -29,8 +29,6 @@ export interface SentCommand {
 
 type Commands = Record<number, SentCommand>
 
-const NONE: Commands = {}
-
 /** Whether a command is still out. */
 export const busy = (sent: SentCommand | undefined): sent is SentCommand => sent !== undefined && sent.phase !== 'failed'
 
@@ -67,12 +65,32 @@ function reconcile(commands: Commands, states: readonly LightState[]): Commands 
 
 let lastSeq = 0
 
-export function useFloorplanLight(planId: string, states: readonly LightState[]) {
-  const [store, setStore] = useState<{ planId: string; commands: Commands }>({ planId, commands: NONE })
-  const current = store.planId === planId ? store.commands : NONE
-  const commands = reconcile(current, states)
+type Store = Record<string, Commands>
+
+/**
+ * The store as the readings now leave it: the same object when nothing changes.
+ * The commands of a level the tile no longer lists are forgotten.
+ */
+function reconcileAll(store: Store, states: Record<string, readonly LightState[]>): Store {
+  let changed = false
+  const next: Store = {}
+  for (const [planId, commands] of Object.entries(store)) {
+    if (!(planId in states)) {
+      changed = true
+      continue
+    }
+    next[planId] = reconcile(commands, states[planId])
+    if (next[planId] !== commands) changed = true
+  }
+  return changed ? next : store
+}
+
+/** `states` holds every level of the tile, by plan id, with its lights in the plan's order. */
+export function useFloorplanLight(states: Record<string, readonly LightState[]>) {
+  const [store, setStore] = useState<Store>({})
+  const commands = reconcileAll(store, states)
   // Set while rendering, so no frame shows what the reading has already answered.
-  if (store.planId !== planId || commands !== current) setStore({ planId, commands })
+  if (commands !== store) setStore(commands)
 
   // What `send` checks, so that two presses in one tick send one command.
   const latest = useRef(commands)
@@ -82,43 +100,43 @@ export function useFloorplanLight(planId: string, states: readonly LightState[])
    * Changes one command, if it is still the one sent as `seq`. A request
    * outlives the tile and is left to the server; its answer then changes nothing.
    */
-  const update = useCallback((index: number, seq: number, change: (sent: SentCommand) => SentCommand) => {
+  const update = useCallback((planId: string, index: number, seq: number, change: (sent: SentCommand) => SentCommand) => {
     setStore((prev) => {
-      const sent = prev.commands[index]
-      return sent?.seq === seq ? { ...prev, commands: { ...prev.commands, [index]: change(sent) } } : prev
+      const sent = prev[planId]?.[index]
+      return sent?.seq === seq ? { ...prev, [planId]: { ...prev[planId], [index]: change(sent) } } : prev
     })
   }, [])
 
-  const send = useCallback((index: number, label: string, command: LightCommand, state: LightState) => {
-    if (busy(latest.current[index])) return
+  const send = useCallback((planId: string, index: number, label: string, command: LightCommand, state: LightState) => {
+    if (busy(latest.current[planId]?.[index])) return
     const seq = ++lastSeq
     const sent: SentCommand = {
       seq, label, command, phase: 'sending', message: '',
       disagreed: state.kind !== 'silent' && !agreesWith(command, state),
     }
-    latest.current = { ...latest.current, [index]: sent }
-    setStore((prev) => ({ planId, commands: { ...(prev.planId === planId ? prev.commands : NONE), [index]: sent } }))
+    latest.current = { ...latest.current, [planId]: { ...latest.current[planId], [index]: sent } }
+    setStore((prev) => ({ ...prev, [planId]: { ...prev[planId], [index]: sent } }))
 
-    const fail = (message: string) => update(index, seq, (now) => ({ ...now, phase: 'failed', message }))
+    const fail = (message: string) => update(planId, index, seq, (now) => ({ ...now, phase: 'failed', message }))
     const abort = new AbortController()
     const timeout = setTimeout(() => abort.abort(), REQUEST_TIMEOUT_MS)
     apiRequest(`/api/floorplans/${encodeURIComponent(planId)}/lights/${index}`, { method: 'PUT', json: command, signal: abort.signal })
       .then(() => {
-        update(index, seq, (now) => ({ ...now, phase: 'waiting' }))
+        update(planId, index, seq, (now) => ({ ...now, phase: 'waiting' }))
         // The command is gone by then if the reading agreed in time.
         setTimeout(() => fail(didntConfirm(label)), READING_TIMEOUT_MS)
       })
       .catch((err: unknown) => fail(failureText(err, label)))
       .finally(() => clearTimeout(timeout))
-  }, [planId, update])
+  }, [update])
 
   /** The panel that showed this light has closed: a failure it showed is done with. */
-  const dismiss = useCallback((index: number) => {
+  const dismiss = useCallback((planId: string, index: number) => {
     setStore((prev) => {
-      if (prev.commands[index]?.phase !== 'failed') return prev
-      const rest = { ...prev.commands }
+      if (prev[planId]?.[index]?.phase !== 'failed') return prev
+      const rest = { ...prev[planId] }
       delete rest[index]
-      return { ...prev, commands: rest }
+      return { ...prev, [planId]: rest }
     })
   }, [])
 
