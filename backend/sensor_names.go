@@ -735,7 +735,7 @@ func (n *sensorNamer) silentSourceEntries(silent []string, health []sourceHealth
 		var quiet, sending []sourceHealth
 		silentOnConn := 0
 		for _, c := range byConn[conn] {
-			if now.Sub(c.Last) <= sourceQuietThreshold(c) {
+			if sentWithinThreshold(c, now) {
 				sending = append(sending, c)
 				continue
 			}

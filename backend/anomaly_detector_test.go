@@ -373,6 +373,17 @@ func TestComputeAnomalyReadingEngineDifferentialAbsentWhenInputsAreStale(t *test
 // fresh, and only the silentSourceNow check in valid() catches it. The
 // check is kept, not removed.
 func TestComputeAnomalyReadingEngineDifferentialSuppressedBySilentSourceNotJustInputValidity(t *testing.T) {
+	testSilentSourceSuppressesResidual(t, false)
+}
+
+// The evidence stream hearing the source raises no alarm for it, but the leaf
+// it lost is still stale and still not trusted.
+func TestComputeAnomalyReadingEvidenceDoesNotMakeAStaleLeafTrusted(t *testing.T) {
+	testSilentSourceSuppressesResidual(t, true)
+}
+
+func testSilentSourceSuppressesResidual(t *testing.T, heard bool) {
+	t.Helper()
 	settingsPath := setUpTwinEngineVessel(t)
 	snapshot := newAnomalyTestSnapshot()
 	trackers := newAnomalyTrackers()
@@ -424,8 +435,17 @@ func TestComputeAnomalyReadingEngineDifferentialSuppressedBySilentSourceNotJustI
 				Values:    []signalKValue{{Path: oilPressurePath, Value: 388100.0}},
 			}},
 		}, at)
+		if heard {
+			snapshot.noteSourcesHeard(evidenceDelta("vessels.self", deadSource, stampOf(at)), at)
+		}
 
 		last = computeAnomalyReading(snapshot, settingsPath, trackers, steadiness, at)
+	}
+
+	health := sourceHealthFor(snapshot, snapshot.selfContext())
+	quiet := quietSources(health, finalAt, 0, nil)
+	if len(quiet) != 1 || quiet[0].Source != deadSource || quiet[0].Heard.IsZero() == heard {
+		t.Fatalf("expected only %s quiet, heard=%v, got %+v", deadSource, heard, quiet)
 	}
 
 	if !inputValidity(snapshot, oilPressurePath, finalAt) {

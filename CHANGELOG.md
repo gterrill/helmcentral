@@ -38,6 +38,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   was shown as 30 minutes. A new stay may take a little longer to calibrate,
   usually by about a quarter of an hour, because there are more timings to rule
   out.
+- **A working device no longer raises a "has stopped sending" alarm because
+  SignalK prefers another one.** When several devices send the same reading, such
+  as four solar chargers, SignalK may pass on only one of them. Helmcentral took
+  the others for dead. It now checks that a device has really gone quiet before
+  it raises the alarm. If you told Helmcentral to ignore a device because of this,
+  you can restore it under **Ignored sensors** in **Settings → Alarms**.
 
 ## [0.74.0] - 2026-12-28
 

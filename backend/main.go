@@ -692,6 +692,9 @@ func main() {
 	// A second, separate stream of the attitude sensor alone, at the rate it
 	// sends (ADR 0295). The main stream's 1 Hz cap stays as it is.
 	go newSignalKMotionClient(motionAcc, getEnv("SETTINGS_FILE", "../settings.yaml")).run(streamCtx)
+	// A third stream of every source's values, used only to tell the silent-source
+	// check that a source hidden behind another is still sending.
+	go newSignalKEvidenceClient(globalSignalKSnapshot, getEnv("SETTINGS_FILE", "../settings.yaml")).run(streamCtx)
 	// Fills the passages recorded before that stream from InfluxDB history,
 	// once (ADR 0296), and only then works out every passage whose figures are
 	// missing or old (ADR 0298). It then keeps the sea state behind every

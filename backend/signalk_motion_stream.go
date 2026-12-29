@@ -32,10 +32,6 @@ import (
 const signalKMotionStreamPath = "/signalk/v1/stream?subscribe=none"
 
 const (
-	// motionMaxFuture is how far ahead of receipt a sample's timestamp may be.
-	// A sample stamped further ahead would hold its channel until the clock
-	// caught up, so it is dropped.
-	motionMaxFuture = 5 * time.Second
 	// motionSourceSilence is how long a signal's chosen source must be quiet
 	// before another source may take over.
 	motionSourceSilence = 5 * time.Second
@@ -150,7 +146,7 @@ func (s *sourceLock) accept(source string, now time.Time) (ok, switched bool) {
 // the update's own SignalK timestamp. Arrival time is no use: frames reach us
 // 13 to 274 ms apart for a sensor that sent them 100 ms apart.
 //
-// An update with no usable timestamp, one stamped more than motionMaxFuture
+// An update with no usable timestamp, one stamped more than signalKMaxFuture
 // ahead of receipt, a different source from the one chosen, or an attitude
 // missing roll or pitch is skipped and logged. Nothing is guessed in its
 // place. It is used by one stream goroutine.
@@ -244,7 +240,7 @@ func (f *motionFeed) stampUsable(signal string, stamp time.Time, ok bool, receiv
 		f.log.note(signal + ": the update has no parseable timestamp")
 		return false
 	}
-	if stamp.After(received.Add(motionMaxFuture)) {
+	if stamp.After(received.Add(signalKMaxFuture)) {
 		f.log.note(signal + ": the update is stamped more than 5 s ahead of receipt")
 		return false
 	}
