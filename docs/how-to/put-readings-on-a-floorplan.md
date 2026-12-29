@@ -27,7 +27,8 @@ the tile then does.
 3. Use the arrows to put the list in order, from the top of the boat down.
 
 A floorplan can only be on the tile once. When two have the same name, their
-upload dates are shown so you can tell them apart.
+upload dates are shown so you can tell them apart. If the dates are the same too,
+they're numbered from the oldest, such as "(1 of 2)".
 
 A floorplan that was uploaded before levels were added can't be seen on the
 overview. When the tile has two or more levels, it's marked "Uploaded before
@@ -96,6 +97,7 @@ When you've corrected a floorplan, you can swap it in and keep your pins.
 1. Upload the corrected package.
 2. Tap the name of the level you're replacing.
 3. Pick the new floorplan from **Replace with…**.
+4. Tap **Save**. You can then [delete the old one](#delete-a-floorplan).
 
 The new floorplan takes the old one's place, and the pins move with it. If you
 see "This picture is a different shape. Check the pins.", look over the pins on
@@ -120,8 +122,8 @@ fields](../reference/tiles.md#floorplan-fields) for what each reading shows.
 
 ## Delete a floorplan
 
-1. Take the floorplan off the tile if it's on it, tap **Save**, and open the
-   tile's settings again.
+1. If you've just removed or replaced the floorplan, tap **Save** and open the
+   tile's settings again. If it's still on the tile, take it off first.
 2. Under **Floorplans this tile doesn't use**, tap **Delete** beside it.
 
 Helmcentral won't delete a floorplan that a tile still uses, and it names the

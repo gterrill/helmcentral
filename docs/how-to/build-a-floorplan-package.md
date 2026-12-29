@@ -133,7 +133,8 @@ A floorplan never changes once it's uploaded. To correct one:
 1. Upload the corrected package as a new floorplan.
 2. In the tile's settings, put it in the old one's place with **Replace with…**,
    so that your pins move across.
-3. Delete the old one.
+3. Tap **Save**, because the old one can't be deleted while the saved tile uses it.
+4. Open the tile's settings again and delete the old one.
 
 [Replace a floorplan](put-readings-on-a-floorplan.md#replace-a-floorplan) has
 each step.

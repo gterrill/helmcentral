@@ -436,10 +436,11 @@ A tile needs room to show all this:
 
 - **Labels on an open level:** The tile has to be at least 1340 pixels wide.
 - **Readings beside the picture:** It has to be at least 1600 pixels wide.
-- **The level names:** Each one needs about 110 pixels of height, so three
-  levels need a tile about 420 pixels tall.
-- **Readings below the picture:** A tile under 1600 pixels wide puts them there.
-  Allow another 100 pixels of height, or 160 with the security alarm switch.
+- **Height at 1600 pixels wide or more:** Three levels need about 430 pixels.
+- **Height when it's narrower:** Three levels need about 460 pixels. A tile this
+  wide puts its other readings below the picture. That takes the height to about
+  520 pixels, or 580 with the security alarm switch.
+- **More than three levels:** Allow another 110 pixels of height for each one.
 
 A phone, a tablet or a short tile gets a list instead. The overview shows each
 level's picture with its name, lights and readings under it. When you open a
