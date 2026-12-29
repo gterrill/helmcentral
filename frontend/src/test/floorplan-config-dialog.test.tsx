@@ -8,7 +8,7 @@ import type { EquipmentTileContext } from '@/lib/equipment-tiles'
 const PLAN = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
   lights: [{ label: 'Galley', image: 'galley.webp', path: 'electrical.switches.czone.galley', dimmable: true, lamps: [[0.5, 0.5]] }],
-  uploaded_at: '2026-01-01T00:00:00Z',
+  uploaded_at: '2026-01-01T00:00:00Z', small: true,
 }
 
 const plan = (n: number, name: string, size = [2000, 1000]) => ({ ...PLAN, id: `plan-${n}`, name, size })
@@ -499,28 +499,123 @@ describe('levels', () => {
     expect(screen.getByText('A floorplan holds at most 6 levels.')).toBeInTheDocument()
   })
 
-  it('uploads at six levels without touching them', async () => {
+  it('uploads at six levels without touching them, and says how to use it', async () => {
     library = [1, 2, 3, 4, 5, 6].map((n) => plan(n, n === 1 ? 'Main deck' : `Deck ${n}`))
     uploaded = plan(7, 'Spare')
     const plans = library.map((p) => p.id)
     const { onSave } = await open(widget([], plans))
     click('Deck 3')
     uploadFile()
-    expect(await screen.findByRole('button', { name: /^Delete Spare/ })).toBeInTheDocument()
+    expect(await screen.findByText('Spare is uploaded. Replace a level with it.')).toHaveAttribute('role', 'status')
+    expect(offered('Replace Deck 3')).toEqual(['Replace with…', 'Spare, uploaded 1 Jan 2026'])
     expect(listed()).toHaveLength(6)
     expect(level('Deck 3')).toHaveAttribute('aria-pressed', 'true')
     save()
     expect(onSave).toHaveBeenCalledWith({ plans, readings: [] })
   })
 
-  it('adds an uploaded plan at the bottom and never replaces the selected one', async () => {
+  const added = 'Flybridge is uploaded. Add it as a level, or replace a level with it.'
+
+  it('leaves the levels alone on upload, and offers the plan until it is added', async () => {
     const readings = [on('plan-1')]
     const { onSave } = await open(widget(readings))
     uploadFile()
-    await waitFor(() => expect(listed()).toEqual(['Main deck', 'Flybridge']))
-    expect(level('Flybridge')).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByText(added)).toHaveAttribute('role', 'status')
+    expect(listed()).toEqual(['Main deck'])
+    for (const label of ['Add a level', 'Replace Main deck']) expect(offered(label)).toContain('Flybridge, uploaded 1 Jan 2026')
+    choose('Add a level', 'plan-2')
+    expect(screen.queryByText(added)).toBeNull()
+    // Taken off again, it is not news any more.
+    click('Remove Flybridge from this tile')
+    expect(screen.queryByText(added)).toBeNull()
     save()
-    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-1', 'plan-2'], readings })
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-1'], readings })
+  })
+
+  it('replaces a level with a plan just uploaded', async () => {
+    const { onSave } = await open(widget([on('plan-1')]))
+    uploadFile()
+    await screen.findByText(added)
+    choose('Replace Main deck', 'plan-2')
+    expect(screen.queryByText(added)).toBeNull()
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-2'], readings: [on('plan-2')] })
+  })
+
+  it('drops the line when another upload starts', async () => {
+    await open()
+    uploadFile()
+    await screen.findByText(added)
+    uploadRefusal = answer(400, { error: 'the package has no floorplan.json' })
+    uploadFile()
+    await screen.findByRole('alert')
+    expect(screen.queryByText(added)).toBeNull()
+  })
+
+  it('makes an upload the first level of a tile with none', async () => {
+    const { onSave } = await open(widget([], []))
+    uploadFile()
+    await waitFor(() => expect(listed()).toEqual(['Flybridge']))
+    expect(screen.queryByText(/is uploaded/)).toBeNull()
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-2'], readings: [] })
+  })
+
+  const OLD = 'Uploaded before levels were added. Upload it again to see it in the overview.'
+
+  it('warns of a level with no small pictures, only among several, and saves', async () => {
+    library = [{ ...PLAN, small: false }, FLYBRIDGE]
+    const { onSave } = await open()
+    expect(screen.queryByText(OLD)).toBeNull()
+    choose('Add a level', 'plan-2')
+    expect(levels().getByText(OLD).closest('li')).toHaveTextContent('Main deck')
+    expect(levels().getAllByText(OLD)).toHaveLength(1)
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-1', 'plan-2'], readings: [] })
+  })
+
+  it('shows the upload date on levels and choices that share a name', async () => {
+    const again = { ...plan(2, 'Main deck'), uploaded_at: '2026-02-03T00:00:00Z' }
+    library = [PLAN, again, FLYBRIDGE, { ...plan(4, 'Hulls') }, { ...plan(5, 'Hulls'), uploaded_at: '2026-01-01T14:05:00Z' }]
+    library[2] = plan(3, 'Flybridge')
+    render(<FloorplanConfigDialog widget={widget([], ['plan-1', 'plan-2', 'plan-3'])} ctx={ctx} canAdmin onCancel={vi.fn()} onSave={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Flybridge' })
+    expect(listed()).toEqual(['Main deck, uploaded 1 Jan 2026', 'Main deck, uploaded 3 Feb 2026', 'Flybridge'])
+    expect(screen.getByRole('button', { name: 'Remove Main deck, uploaded 3 Feb 2026 from this tile' })).toBeInTheDocument()
+    // The same name and date as well: the time tells them apart.
+    const hulls = ['Hulls, uploaded 1 Jan 2026 12.00 AM', 'Hulls, uploaded 1 Jan 2026 2.05 PM']
+    expect(offered('Add a level')).toEqual(['Choose a floorplan…', ...hulls])
+    expect(offered('Replace Main deck, uploaded 1 Jan 2026')).toEqual(['Replace with…', ...hulls])
+    for (const name of hulls) expect(screen.getByRole('button', { name: `Delete ${name}` })).toBeInTheDocument()
+    // And the confirmation says which of the two goes.
+    click(`Delete ${hulls[1]}`)
+    expect(await screen.findByText(`Delete ${hulls[1]}?`)).toBeInTheDocument()
+  })
+
+  it('drops the note about moved readings at the next change', async () => {
+    library = [PLAN, FLYBRIDGE]
+    await open(widget([on('plan-2'), { ...DEPTH, builtin: 'pressure' }], ['plan-1', 'plan-2']))
+    const note = '1 reading from Flybridge is now in the column.'
+    click('Remove Flybridge from this tile')
+    expect(screen.getByText(note)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Show the security alarm switch' }))
+    expect(screen.getByText(note)).toBeInTheDocument()
+    addBuiltin('solar')
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
+  it('drops it at a change to the levels too', async () => {
+    library = [PLAN, FLYBRIDGE]
+    await open(widget([on('plan-2')], ['plan-1', 'plan-2']))
+    click('Remove Flybridge from this tile')
+    choose('Add a level', 'plan-2')
+    expect(screen.queryByText(/now in the column/)).toBeNull()
+  })
+
+  it('says only that the column is full when there is no floorplan to place on', async () => {
+    await open(widget(many(24, ''), []))
+    expect(screen.getByText('The column holds at most 24 readings.')).toBeInTheDocument()
+    expect(screen.queryByText(/Place one on a picture/)).toBeNull()
   })
 
   it('shows the server\'s upload error as it is', async () => {
@@ -573,16 +668,54 @@ describe('replacing a level', () => {
     })
   })
 
-  it('warns of a different shape until the level is replaced again', async () => {
-    library = [PLAN, FLYBRIDGE, HULLS]
+  /** A second plan of HULLS' shape. */
+  const HULLS2 = plan(4, 'Hulls again', [2000, 1200])
+
+  it('judges against the shape the pins were placed on, not the last plan', async () => {
+    library = [PLAN, FLYBRIDGE, HULLS, HULLS2]
     await open(widget([on('plan-1')]))
     choose('Replace Main deck', 'plan-3')
     expect(screen.getByText(warning)).toBeInTheDocument()
-    choose('Replace Accommodations', 'plan-2')
-    // Back to 2 to 1 from 1.67 to 1: different again.
+    choose('Replace Accommodations', 'plan-4')
     expect(screen.getByText(warning)).toBeInTheDocument()
-    choose('Replace Flybridge', 'plan-1')
+    choose('Replace Hulls again', 'plan-1')
     expect(screen.queryByText(warning)).toBeNull()
+  })
+
+  const onHulls = async () => {
+    library = [PLAN, HULLS, HULLS2]
+    await open(widget([on('plan-1')]))
+    choose('Replace Main deck', 'plan-3')
+    expect(screen.getByText(warning)).toBeInTheDocument()
+  }
+  /** A drag of the selected pin's handle; the box is exactly the picture. */
+  const dragPinHandle = (finish: 'pointerUp' | 'pointerCancel') => {
+    preview(240)
+    const handle = screen.getByTestId('pin-handle')
+    const at = (x: number) => ({ pointerId: 1, button: 0, clientX: x, clientY: 120 })
+    fireEvent.pointerDown(handle, at(80))
+    fireEvent.pointerMove(handle, at(120))
+    fireEvent[finish](handle, at(120))
+  }
+
+  it.each([
+    ['placed', () => { click('Place on picture'); tap(100, 200) }],
+    ['nudged', () => { fireEvent.keyDown(preview(), { key: 'ArrowRight' }) }],
+    ['dragged', () => dragPinHandle('pointerUp')],
+  ])('takes the showing plan as the pins\' shape once a pin is %s', async (_how, move) => {
+    await onHulls()
+    move()
+    expect(screen.queryByText(warning)).toBeNull()
+    choose('Replace Accommodations', 'plan-4')
+    expect(screen.queryByText(warning)).toBeNull()
+    choose('Replace Hulls again', 'plan-1')
+    expect(screen.getByText(warning)).toBeInTheDocument()
+  })
+
+  it('does not count a drag that is called off', async () => {
+    await onHulls()
+    dragPinHandle('pointerCancel')
+    expect(screen.getByText(warning)).toBeInTheDocument()
   })
 
   it.each([
