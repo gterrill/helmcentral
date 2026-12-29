@@ -8,9 +8,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { AppLocation } from '@/lib/app-location'
 import {
+  browserHistory,
   createAppRouter,
   memoryHistory,
   type AppRouter,
+  type LocationMove,
   type MemoryHistory,
   type NavigationGuard,
   type RouterContext,
@@ -530,6 +532,92 @@ describe('guards', () => {
     router.registerGuard(() => null)
     expect(router.hasGuards()).toBe(false)
     expect(router.navigate({ panel: 'radar' })).toBe(true)
+  })
+})
+
+describe('presenting a move', () => {
+  function presented(path = '/') {
+    const history = memoryHistory(path)
+    const shows: Array<() => void> = []
+    const present = vi.fn((_move: LocationMove, show: () => void) => { shows.push(show) })
+    const router = createAppRouter(history, present)
+    router.start()
+    router.setContext(READY)
+    const listener = vi.fn()
+    router.subscribe(listener)
+    return { router, history, present, shows, listener }
+  }
+
+  it('hands present where from, where to and the tile it was made from', () => {
+    const { router, present } = presented('/dashboard/p2')
+    router.navigate(forecast, { origin: 'today-now' })
+    expect(present.mock.calls[0][0]).toEqual({
+      from: { panel: null, pageId: 'p2' }, to: forecast, origin: 'today-now', animatedByBrowser: false,
+    })
+  })
+
+  it('has the snapshot and the address current before show, and holds only the notification', () => {
+    const { router, history, shows, listener } = presented()
+    expect(router.navigate(forecast)).toBe(true)
+    expect(router.getSnapshot().location).toEqual(forecast)
+    expect(history.path()).toBe('/forecast')
+    expect(listener).not.toHaveBeenCalled()
+    shows[0]()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the latest snapshot when an earlier show runs after a second move', () => {
+    const { router, shows, listener } = presented()
+    router.navigate(forecast)
+    router.navigate({ panel: 'radar' })
+    shows[1]()
+    shows[0]()
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+  })
+
+  it('does not present a move to where the app already is', () => {
+    const { router, present } = presented('/forecast')
+    router.navigate(forecast, { origin: 'today-now' })
+    expect(present).not.toHaveBeenCalled()
+  })
+
+  it('drops the origin of a held move', () => {
+    const { router, present } = presented('/settings')
+    router.registerGuard(() => guard({ blocks: () => ({ kind: 'dirty' }) }))
+    expect(router.navigate(forecast, { origin: 'today-now' })).toBe(false)
+    expect(present).not.toHaveBeenCalled()
+    router.confirmPending()
+    expect(present.mock.calls[0][0]).toMatchObject({ to: forecast, origin: null })
+  })
+
+  it('passes a Back through as not animated by the browser on the in-memory history', () => {
+    const { router, history, present } = presented()
+    router.navigate(forecast)
+    history.back()
+    expect(present.mock.calls[1][0]).toMatchObject({ from: forecast, origin: null, animatedByBrowser: false })
+  })
+
+  it.each([true, false])('says whether the browser animated the pop (%s)', (hasUAVisualTransition) => {
+    const onPop = vi.fn()
+    const stop = browserHistory().listen(onPop)
+    const event = new PopStateEvent('popstate')
+    Object.defineProperty(event, 'hasUAVisualTransition', { value: hasUAVisualTransition })
+    window.dispatchEvent(event)
+    stop()
+    expect(onPop).toHaveBeenCalledWith(hasUAVisualTransition)
+  })
+
+  it('hands the pop\'s flag on to present', () => {
+    const history = memoryHistory('/')
+    let pop: (animatedByBrowser: boolean) => void = () => {}
+    const present = vi.fn((_move: LocationMove, show: () => void) => show())
+    const router = createAppRouter({ ...history, listen: (onPop) => { pop = onPop; return () => {} } }, present)
+    router.start()
+    router.setContext(READY)
+    history.replace('/forecast')
+    pop(true)
+    expect(present.mock.calls[0][0]).toMatchObject({ to: forecast, animatedByBrowser: true })
   })
 })
 

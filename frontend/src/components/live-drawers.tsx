@@ -1,4 +1,4 @@
-import { lazy, memo, useCallback, useMemo, type ComponentProps } from 'react'
+import { lazy, memo, useCallback, useMemo, useState, type ComponentProps } from 'react'
 
 import { AnchorSaveDepth } from '@/components/anchor-save-depth'
 import { FORECAST_REFRESH_SECONDS, TRAIL_POLL_MS } from '@/config/app-config'
@@ -36,8 +36,35 @@ import { useNearbyVesselList } from '@/hooks/use-nearby-vessels'
 // The drawers are lazy in App.tsx too; these resolve to the same chunks.
 const AlarmsDrawer = lazy(() => import('@/components/alarms-drawer').then((mod) => ({ default: mod.AlarmsDrawer })))
 const AnchorWatchDrawer = lazy(() => import('@/components/anchor-watch-drawer').then((mod) => ({ default: mod.AnchorWatchDrawer })))
-const ForecastPage = lazy(() => import('@/components/forecast-page').then((mod) => ({ default: mod.ForecastPage })))
+const LazyForecastPage = lazy(() => loadForecastPage().then((page) => ({ default: page })))
 const RadarDrawer = lazy(() => import('@/components/radar-drawer').then((mod) => ({ default: mod.RadarDrawer })))
+
+// The forecast page is kept once loaded: React.lazy shows its fallback on a
+// first render even when the import has resolved, and the tile's view
+// transition would grow into that fallback.
+type ForecastPageComponent = typeof import('@/components/forecast-page').ForecastPage
+let loadedForecastPage: ForecastPageComponent | null = null
+let forecastPageLoad: Promise<ForecastPageComponent> | null = null
+
+function loadForecastPage(): Promise<ForecastPageComponent> {
+  forecastPageLoad ??= import('@/components/forecast-page').then(
+    (mod) => (loadedForecastPage = mod.ForecastPage),
+    (error: unknown) => {
+      forecastPageLoad = null
+      throw error
+    },
+  )
+  return forecastPageLoad
+}
+
+export function prefetchForecastPage(): void {
+  // A failure here is left for the next real open, which tries again and reports it.
+  loadForecastPage().catch(() => {})
+}
+
+export function isForecastPageLoaded(): boolean {
+  return loadedForecastPage !== null
+}
 
 type AlarmsDrawerProps = ComponentProps<typeof AlarmsDrawer>
 type AnchorWatchDrawerProps = ComponentProps<typeof AnchorWatchDrawer>
@@ -199,7 +226,9 @@ export const LiveRadarDrawer = memo(function LiveRadarDrawer() {
  * compares a planned stay's clock with. The page fetches a planned stay's feeds
  * itself.
  */
-export const LiveForecastPage = memo(function LiveForecastPage({ unit, ...props }: Omit<ComponentProps<typeof ForecastPage>, 'boatTimeZone' | 'boat'> & { unit: 'imperial' | 'metric' }) {
+export const LiveForecastPage = memo(function LiveForecastPage({ unit, ...props }: Omit<ComponentProps<ForecastPageComponent>, 'boatTimeZone' | 'boat'> & { unit: 'imperial' | 'metric' }) {
+  // Chosen once per mount: switching component type later would remount the page.
+  const [ForecastPage] = useState(() => loadedForecastPage ?? LazyForecastPage)
   const boatTimeZone = useVesselStateSelector(selectTimeZone)
   const weather = useWeatherForecast(FORECAST_REFRESH_SECONDS)
   const waves = useWaveForecast(FORECAST_REFRESH_SECONDS)

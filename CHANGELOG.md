@@ -19,6 +19,11 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   button means the pump can't be switched from that screen. Tapping the row no
   longer opens the pump's controls, and the recent runs are now only on the
   pump's page in Inventory.
+- **The forecast grows out of the tile you tap.** Tap Today & Now or Depth & Tide
+  and the tile opens up into the Forecast page, then closes back into its place
+  when you return to the dashboard. Alarms can still be acknowledged while it
+  moves. An older browser, or a device set to reduce motion, switches straight
+  over as before.
 
 ### Fixed
 

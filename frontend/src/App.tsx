@@ -27,7 +27,7 @@ import { useInboxCount } from '@/hooks/use-inbox'
 import { useJobsCount } from '@/hooks/use-jobs-count'
 import { LiveAlarmBanner } from '@/components/live-alarm-banner'
 import { LiveDisplayShell } from '@/components/display-shell'
-import { LiveAlarmsDrawer, LiveAnchorWatchDrawer, LiveForecastPage, LiveRadarDrawer } from '@/components/live-drawers'
+import { isForecastPageLoaded, LiveAlarmsDrawer, LiveAnchorWatchDrawer, LiveForecastPage, LiveRadarDrawer, prefetchForecastPage } from '@/components/live-drawers'
 import { LiveSignalKDiscoveryPrompt } from '@/components/signalk-discovery-prompt'
 import { WidgetHost, type WidgetHostActions } from '@/components/widget-host'
 import { VesselStatusBar } from '@/components/vessel-status-bar'
@@ -161,6 +161,7 @@ import { ReloadConfirmDialog, UpdateNotices } from '@/components/update-notices'
 import { DisplayUpdatedNotice } from '@/components/display-updated-notice'
 import { inventorySectionOf, settingsSectionOf, type AppLocation, type PanelId } from '@/lib/app-location'
 import { browserHistory, createAppRouter } from '@/lib/app-router'
+import { createForecastPresenter } from '@/lib/forecast-transition'
 import { AppRouterContext, useAppLocation, useAppRouter, useNavigate } from '@/hooks/use-app-location'
 import { useHasNavigationGuard } from '@/hooks/use-navigation-guard'
 import { screenContextFor } from '@/lib/mate-screen'
@@ -355,7 +356,7 @@ function DisplayRemoteController({ rotation, onAction }: DisplayRemoteController
 // loaded with. It is created here, not at module scope, so each mount (and
 // each test) starts from the address it finds.
 export function App() {
-  const [router] = useState(() => createAppRouter(browserHistory()))
+  const [router] = useState(() => createAppRouter(browserHistory(), createForecastPresenter({ isForecastLoaded: isForecastPageLoaded })))
   useEffect(() => router.start(), [router])
   return (
     <AppRouterContext.Provider value={router}>
@@ -555,15 +556,20 @@ function AppShell() {
   // prefetchNoteEditor() is memoised, so re-running this on every isDisplay
   // flip (leaving /display resumes the ordinary shell) costs nothing beyond
   // the first real call.
+  // The Forecast page rides along, so a tile can grow straight into it.
   useEffect(() => {
     if (isDisplay) return
+    const prefetch = () => {
+      prefetchNoteEditor()
+      prefetchForecastPage()
+    }
     if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(() => { prefetchNoteEditor() }, {
+      const id = window.requestIdleCallback(prefetch, {
         timeout: NOTE_EDITOR_PREFETCH_IDLE_TIMEOUT_MS,
       })
       return () => window.cancelIdleCallback(id)
     }
-    const id = window.setTimeout(() => { prefetchNoteEditor() }, NOTE_EDITOR_PREFETCH_IDLE_TIMEOUT_MS)
+    const id = window.setTimeout(prefetch, NOTE_EDITOR_PREFETCH_IDLE_TIMEOUT_MS)
     return () => window.clearTimeout(id)
   }, [isDisplay])
   const { pages, loading: pagesLoading, error: pagesError, refetch: refetchPages, createPage, updatePage, deletePage, reorderPages, reordering } = useDashboardPages()
@@ -1205,7 +1211,7 @@ function AppShell() {
   // Same reasoning as openWidgetConfig above, for the tiles/banner whose
   // onOpen just navigates — these take no widget-specific argument, so a
   // single stable callback per destination covers every call site.
-  const openForecastPanel = useCallback(() => navigate.toPanel('forecast'), [navigate])
+  const openForecastPanel = useCallback((widgetId: string) => navigate.toPanel('forecast', { origin: widgetId }), [navigate])
   const openAlarmsPanel = useCallback(() => navigate.toPanel('alarms'), [navigate])
   const openInboxUpload = useCallback(() => navigate({ panel: 'inbox', route: { view: 'upload' } }), [navigate])
   const openAnchorWatchPanel = useCallback(() => navigate.toPanel('anchor-watch'), [navigate])
@@ -2368,7 +2374,7 @@ function AppShell() {
                   {renderBoard(activePage, true)}
                 </>
               ) : (
-                <div className="h-full min-h-0 overflow-y-auto rounded-lg border bg-card p-4">
+                <div data-panel-surface className="h-full min-h-0 overflow-y-auto rounded-lg border bg-card p-4">
                   {/* One boundary for every panel, not eight. `key={activePanel}`
                       forces a fresh Suspense instance on every panel switch, so
                       it never keeps a previous panel's boundary state - each

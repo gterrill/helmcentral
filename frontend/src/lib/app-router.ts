@@ -23,9 +23,23 @@ export interface HistoryAdapter {
   path(): string
   push(path: string): void
   replace(path: string): void
-  /** Calls `onPop` when the operator moves through history (Back/Forward). */
-  listen(onPop: () => void): () => void
+  /** Calls `onPop` when the operator moves through history (Back/Forward),
+   * saying whether the browser already animated it (iOS swipe back). */
+  listen(onPop: (animatedByBrowser: boolean) => void): () => void
 }
+
+/** One change of location, as handed to the presenter. */
+export interface LocationMove {
+  from: AppLocation
+  to: AppLocation
+  /** The dashboard widget id the move was made from, if a tile made it. */
+  origin: string | null
+  animatedByBrowser: boolean
+}
+
+/** Puts a move on screen. `show` tells subscribers and may be called later:
+ * they read the latest snapshot, so a late or repeated call is harmless. */
+export type PresentMove = (move: LocationMove, show: () => void) => void
 
 /** window.history and popstate. */
 export function browserHistory(): HistoryAdapter {
@@ -34,8 +48,10 @@ export function browserHistory(): HistoryAdapter {
     push: (path) => window.history.pushState(null, '', path),
     replace: (path) => window.history.replaceState(null, '', path),
     listen: (onPop) => {
-      window.addEventListener('popstate', onPop)
-      return () => window.removeEventListener('popstate', onPop)
+      // hasUAVisualTransition is not in the DOM typings yet.
+      const handle = (event: PopStateEvent & { hasUAVisualTransition?: boolean }) => onPop(event.hasUAVisualTransition === true)
+      window.addEventListener('popstate', handle)
+      return () => window.removeEventListener('popstate', handle)
     },
   }
 }
@@ -53,12 +69,12 @@ export interface MemoryHistory extends HistoryAdapter {
 export function memoryHistory(initialPath = '/'): MemoryHistory {
   const entries = [initialPath]
   let index = 0
-  const listeners = new Set<() => void>()
+  const listeners = new Set<(animatedByBrowser: boolean) => void>()
   const go = (delta: number) => {
     const next = index + delta
     if (next < 0 || next >= entries.length) return
     index = next
-    for (const listener of [...listeners]) listener()
+    for (const listener of [...listeners]) listener(false)
   }
   return {
     path: () => entries[index],
@@ -142,6 +158,8 @@ export interface NavigateOptions {
   /** Skip the guards. For a move that has already settled what they protect
    * (a create or delete that succeeded, losing admin access). */
   force?: boolean
+  /** The dashboard widget id the move was made from. A held move drops it. */
+  origin?: string
 }
 
 export type ResumablePanel = Exclude<PanelId, 'display'> | null
@@ -227,7 +245,7 @@ function adopt(parsed: AppLocation): AppLocation {
   return parsed
 }
 
-export function createAppRouter(history: HistoryAdapter): AppRouter {
+export function createAppRouter(history: HistoryAdapter, present: PresentMove = (_move, show) => show()): AppRouter {
   const initialLocation = parseAppLocation(history.path())
   const location = adopt(initialLocation)
   let snapshot: RouterSnapshot = {
@@ -322,7 +340,8 @@ export function createAppRouter(history: HistoryAdapter): AppRouter {
     else history.push(next)
   }
 
-  function commit(target: AppLocation, replaceRequested: boolean) {
+  function commit(target: AppLocation, replaceRequested: boolean, origin: string | null = null, animatedByBrowser = false) {
+    const from = snapshot.location
     const next: AppLocation = target.panel === null
       ? { panel: null, pageId: target.pageId ?? snapshot.pageId }
       : target
@@ -334,7 +353,7 @@ export function createAppRouter(history: HistoryAdapter): AppRouter {
     const pageId = next.panel === null ? next.pageId : snapshot.pageId
     snapshot = { ...snapshot, location: next, pageId, pending: null }
     writeAddress(replaceRequested)
-    emit({})
+    present({ from, to: next, origin, animatedByBrowser }, () => emit({}))
   }
 
   function findBlock(from: AppLocation, to: AppLocation): PendingNavigation | null {
@@ -374,11 +393,11 @@ export function createAppRouter(history: HistoryAdapter): AppRouter {
     // A replace is the app correcting where it already is (a panel following
     // a rename or a folder), not the operator going somewhere.
     if (!options.force && !options.replace) operatorMoved()
-    commit(resolved, options.replace === true)
+    commit(resolved, options.replace === true, options.origin ?? null)
     return true
   }
 
-  function handlePop() {
+  function handlePop(animatedByBrowser: boolean) {
     if (!context.shellVisible) return
     if (snapshot.location.panel === 'display') return
     const path = history.path()
@@ -406,7 +425,7 @@ export function createAppRouter(history: HistoryAdapter): AppRouter {
       return
     }
     operatorMoved()
-    commit(parsed, false)
+    commit(parsed, false, null, animatedByBrowser)
   }
 
   return {

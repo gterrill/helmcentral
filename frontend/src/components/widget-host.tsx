@@ -48,7 +48,8 @@ export interface WidgetHostActions {
   /** Opens the config dialog for the widget with this id. */
   onConfigure: (id: DashboardWidgetId) => void
   onOpenAlarms: () => void
-  onOpenForecast: () => void
+  /** Takes the tile's widget id, so the page can grow out of that tile. */
+  onOpenForecast: (widgetId: DashboardWidgetId) => void
   onOpenAnchorWatch: () => void
   /** Undefined on the wall display, where nobody can act on a roles link. */
   onOpenHouseBankRoles: (() => void) | undefined
@@ -105,6 +106,8 @@ export const WidgetHost = memo(function WidgetHost({
   // an arrow built here on every render would defeat them.
   const { onConfigure: configure } = actions
   const onConfigure = useCallback(() => configure(widget.id), [configure, widget.id])
+  const { onOpenForecast: openForecast } = actions
+  const onOpenForecast = useCallback(() => openForecast(widget.id), [openForecast, widget.id])
   const { id } = widget
   if (isClusterWidgetId(id)) {
     if (!widget.cluster) return null
@@ -210,7 +213,7 @@ export const WidgetHost = memo(function WidgetHost({
       return (
         <LiveDepthTideTile
           isImperialDistance={distanceUnits === 'imperial'}
-          onOpen={editing ? undefined : actions.onOpenForecast}
+          onOpen={editing ? undefined : onOpenForecast}
         />
       )
     case 'position':
@@ -221,7 +224,7 @@ export const WidgetHost = memo(function WidgetHost({
       return (
         <LiveTodayNowTile
           distanceUnits={distanceUnits}
-          onOpen={editing ? undefined : actions.onOpenForecast}
+          onOpen={editing ? undefined : onOpenForecast}
         />
       )
     case 'clock':
