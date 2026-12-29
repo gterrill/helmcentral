@@ -458,9 +458,17 @@ func TestFloorplanUploadAndDeleteAreAdminOnly(t *testing.T) {
 	}
 }
 
+// floorplanWidget is a tile with one level, or none for "".
 func floorplanWidget(planID string, readings ...floorplanReading) dashboardLayoutItem {
+	if planID == "" {
+		return levelsWidget(nil, readings...)
+	}
+	return levelsWidget([]string{planID}, readings...)
+}
+
+func levelsWidget(plans []string, readings ...floorplanReading) dashboardLayoutItem {
 	return dashboardLayoutItem{ID: "floorplan:aaaa1111", W: 6, H: 6,
-		Floorplan: &dashboardFloorplanConfig{PlanID: planID, Readings: readings}}
+		Floorplan: &dashboardFloorplanConfig{Plans: plans, Readings: readings}}
 }
 
 func createFloorplanPage(t *testing.T, name string, widgets ...dashboardLayoutItem) (int, string) {
@@ -528,24 +536,30 @@ func TestFloorplanDeleteRefusedWhenPagesFileCouldNotBeRead(t *testing.T) {
 	}
 }
 
-// Whichever wins, never both: a page saved with a tile for a deleted plan.
+// Whichever wins, never both: a page saved with a tile for a deleted plan,
+// whether the plan is the first level or the second.
 func TestFloorplanDeleteRacesWithSave(t *testing.T) {
 	floorplanTest(t)
 	code, pageID := createFloorplanPage(t, "Other")
 	if code != http.StatusCreated {
 		t.Fatal(code)
 	}
-	for i := 0; i < 40; i++ {
+	top := mustUploadPlan(t)
+	for i := 0; i < 80; i++ {
 		id := mustUploadPlan(t)
+		plans := []string{id}
+		if i >= 40 {
+			plans = []string{top, id}
+		}
 		var saved, deleted int
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
 			if i%2 == 0 {
-				saved, _ = createFloorplanPage(t, "Racer", floorplanWidget(id))
+				saved, _ = createFloorplanPage(t, "Racer", levelsWidget(plans))
 			} else {
-				saved, _ = patchFloorplanPage(t, pageID, floorplanWidget(id))
+				saved, _ = patchFloorplanPage(t, pageID, levelsWidget(plans))
 			}
 		}()
 		go func() {
