@@ -11,6 +11,18 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Added
+
+- **One Floorplan tile can show every level of the boat.** Add up to six
+  floorplans in the tile's settings. The tile opens on all of them with their
+  lights and most urgent readings, and you tap a level to open it. There's
+  nothing you have to do on upgrade, and a tile with one floorplan works as
+  before. To line the levels up, and before a floorplan can be one of several,
+  upload its package again. On a tile that already has a floorplan, an upload no
+  longer swaps the picture, so pick the new one from **Replace with…**.
+  Helmcentral now also refuses a package with a broken picture, or with a light
+  that's solid where a transparent night picture is clear.
+
 ### Changed
 
 - **A tank's pump now has a power button on its row in the Tanks tile.** Hold it

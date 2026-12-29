@@ -93,12 +93,20 @@ once, unlike the built-ins above:
 | Indicators | A row of status lamps, either pinned as the vessel-wide ribbon or placed on one page. A lamp reads a path, or a reading of an engine, generator, charger, inverter or alternator you choose. See [Pin an indicator ribbon](../how-to/pin-an-indicator-ribbon.md). |
 | Embed | Any URL in the grid: a Grafana panel, a camera feed, a windrose. **Frameless** drops the title bar and padding so the embedded page fills the tile. Layout mode still draws the frame, so you can always reconfigure an embed. On a wall display an embed loads when its page comes up and unloads when the page leaves. A camera that serves one viewer at a time is free between laps. Your browser loads the page straight from its device, so a boat address only works aboard. See [Reach embed tiles away from the boat](../how-to/reach-embed-tiles-away-from-the-boat.md). |
 | Nearby map | Points of interest around the vessel. With **Show AIS traffic** on and the map-and-list layout, a Vessels group lists up to four AIS contacts within 5 km. A silent AIS receiver with SignalK still up reads as no vessels. See [Add a Nearby map](../how-to/add-a-nearby-map.md) and [POI categories](poi-categories.md). |
-| Floorplan | Your own picture of the boat with up to 24 readings on it. See [Floorplan fields](#floorplan-fields). |
+| Floorplan | Your own pictures of the boat, up to six levels, with readings on them. See [Floorplan fields](#floorplan-fields). |
 
 ## Floorplan fields
 
-The tile's title is the plan's name. See [Put readings on a
-floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
+With one level, the tile's title is the floorplan's name. With several, it's
+"Floorplan" on the overview and the level's name when one is open. See [Put
+readings on a floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
+
+| Setting | What it takes |
+| --- | --- |
+| Levels | Up to 6 floorplans, from the top of the boat down, each once. |
+| Readings on a level | Up to 24 pinned to each level's picture. |
+| Readings in the column | Up to 24 that aren't pinned to a picture. |
+| Show the security alarm switch | On or off. |
 
 | Reading | What it shows |
 | --- | --- |
@@ -111,7 +119,7 @@ floorplan](../how-to/put-readings-on-a-floorplan.md) to set one up.
 | Anchor | Your distance from the anchor against the alarm radius, such as "12 of 40 m", or "Not anchored". |
 | Equipment reading | One measure from the item's profile, or its tank level. A tank also gets a thin level bar with a mark at its warning level. |
 
-The lights come from the plan, so there's nothing to set up on the tile.
+The lights come from the floorplan, so there's nothing to set up on the tile.
 
 | Light | On the picture | In the list |
 | --- | --- | --- |
@@ -140,6 +148,11 @@ The lights come from the plan, so there's nothing to set up on the tile.
   shows the picture with dots and lists every reading under it, pinned ones
   first. A tile that is short, or has too many labels above or below the
   picture, drops to a simpler layout.
+- **Layout with several levels:** The level names take up 260 pixels. An open
+  level needs a tile 1340 pixels wide for its labels, and 1600 pixels for the
+  column beside the picture. Three levels need a tile about 430 pixels tall, or
+  460 to 580 when it's narrower than 1600. A phone, a tablet or a short tile gets
+  a list. See [several levels](../features/dashboard.md#several-levels).
 - **Security alarm switch:** If you turn on **Show the security alarm switch**,
   the tile gets the Security Alarm tile's own **Off**, **Aboard** and **Away**,
   and asks for the PIN in the same way. It sits at the top of the column, to the

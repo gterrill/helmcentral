@@ -1,16 +1,17 @@
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 
 import { EquipmentPicker, SELECT_CLASS } from '@/components/equipment-picker'
+import { FloorplanLevelsSection } from '@/components/floorplan-levels-section'
 import { Dot } from '@/components/floorplan-picture'
-import { ConfirmDelete } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { deleteFloorplan, uploadFloorplan, useFloorplans } from '@/hooks/use-floorplans'
+import { useFloorplans } from '@/hooks/use-floorplans'
 import { useTileSave } from '@/hooks/use-tile-save'
+import { useVesselStateSelector } from '@/hooks/use-vessel-state'
 import {
   FLOORPLAN_BUILTINS,
   FLOORPLAN_LABEL_MAX_LENGTH,
@@ -30,14 +31,38 @@ import {
   containedRect, defaultPin, dragLabel, dragPin, floorplanPictureUrl, labelSide, nearestPin, nudgePin, pictureFraction, tapFraction,
   type FloorplanSummary,
 } from '@/lib/floorplan'
+import { distinctName } from '@/lib/floorplan-names'
 import { bindReading } from '@/lib/floorplan-readings'
 import { SOURCE_KINDS, SOURCE_KIND_NOUNS, type SourceKind } from '@/lib/vessel-settings'
+import { selectTimeZone } from '@/lib/vessel-time'
 import { cn } from '@/lib/utils'
 
 /** The kinds of equipment with readings a floorplan can show. */
 const KINDS = SOURCE_KINDS.filter((k) => k !== 'ac' && k !== 'temperature' && k !== 'switch')
 
 const blank: FloorplanWidgetConfig = { plans: [], readings: [] }
+
+const COLUMN_HOLDS = `The column holds at most ${FLOORPLAN_MAX_READINGS} readings`
+const COLUMN_FULL = `${COLUMN_HOLDS}. Place one on a picture to make room.`
+
+/** A pin can't be saved on a plan the tile doesn't list: its reading is in the column. */
+function listedPinsOnly(config: FloorplanWidgetConfig): FloorplanWidgetConfig {
+  const next = structuredClone(config)
+  next.readings = next.readings.map((r) => (r.pin && !next.plans.includes(r.pin.plan) ? { ...r, pin: null } : r))
+  return next
+}
+
+/** The list with the item at `from` moved `by` places. */
+function moved<T>(list: readonly T[], from: number, by: number): T[] {
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(from + by, 0, item)
+  return next
+}
+
+/** Whether two pictures' proportions differ by more than 1%. In whole numbers, so exactly 1% doesn't. */
+const differentShape = (was: [number, number], now: [number, number]) =>
+  Math.abs(now[0] * was[1] - now[1] * was[0]) * 100 > now[1] * was[0]
 
 interface FloorplanConfigDialogProps {
   widget: DashboardLayoutItem | null
@@ -55,76 +80,168 @@ export function FloorplanConfigDialog({ widget, ...rest }: FloorplanConfigDialog
 }
 
 function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfigDialogProps & { widget: DashboardLayoutItem }) {
-  const [config, setConfig] = useState<FloorplanWidgetConfig>(() => structuredClone(widget.floorplan ?? blank))
+  const [config, setConfig] = useState<FloorplanWidgetConfig>(() => listedPinsOnly(widget.floorplan ?? blank))
   const [selected, setSelected] = useState<number | null>(config.readings.length > 0 ? 0 : null)
+  // The level chosen for placing pins: the first reading's, or else the top one.
+  const [chosenLevel, setChosenLevel] = useState<string | undefined>(config.readings[0]?.pin?.plan ?? config.plans[0])
   const [placing, setPlacing] = useState(false)
   // The label height as typed, so "-" and an out of range figure can be seen.
   const [height, setHeight] = useState<string | null>(null)
+  // Why the last removal, or the last move of a reading, didn't happen.
+  const [levelRefusal, setLevelRefusal] = useState<string | null>(null)
+  const [readingRefusal, setReadingRefusal] = useState<string | null>(null)
+  // What the last removal did, shown until the readings or the levels change again.
+  const [removal, setRemoval] = useState<{ text: string; plans: string[]; readings: FloorplanReading[] } | null>(null)
+  // By level: the size of the picture its pins were placed on, while that isn't
+  // the level's own plan. Null where that plan was missing.
+  const [pinShapes, setPinShapes] = useState<Record<string, [number, number] | null>>({})
   const drag = useRef<Drag | null>(null)
   const { saving, error: saveError, run } = useTileSave(widget.id)
   const { plans, error: plansError } = useFloorplans()
+  const timeZone = useVesselStateSelector(selectTimeZone)
 
-  // The one level the tile draws, and the dialog places pins on.
-  const planId: string | undefined = config.plans[0]
-  // The level its pins are on. Kept while no plan is chosen, so that choosing
-  // one again carries them over.
-  const pinnedLevel = useRef(planId)
-  const plan = plans?.find((p) => p.id === planId)
-  // A pin can't be saved on a plan the tile doesn't list: its reading goes to the column.
-  const kept: FloorplanWidgetConfig = {
-    ...config,
-    readings: config.readings.map((r) => (r.pin && !config.plans.includes(r.pin.plan) ? { ...r, pin: null } : r)),
+  const level = chosenLevel !== undefined && config.plans.includes(chosenLevel) ? chosenLevel : config.plans[0]
+  const plan = plans?.find((p) => p.id === level)
+  const several = config.plans.length > 1
+  const tiled = plans?.filter((p) => config.plans.includes(p.id)) ?? []
+  const levelName = (id: string) => {
+    const found = tiled.find((p) => p.id === id)
+    if (!found) return plans ? 'Floorplan not found' : 'Floorplan'
+    return distinctName(found, tiled, timeZone)
   }
+  const pinned = (id: string) => config.readings.filter((r) => r.pin?.plan === id).length
+  const inColumn = config.readings.filter((r) => !r.pin).length
+  const columnFull = inColumn >= FLOORPLAN_MAX_READINGS
+  // With no floorplan there is nothing to place a reading on.
+  const columnFullText = config.plans.length > 0 ? COLUMN_FULL : `${COLUMN_HOLDS}.`
+  const placedOn = level === undefined ? null : pinShapes[level]
+  const reshaped = !!placedOn && !!plan && pinned(plan.id) > 0 && differentShape(placedOn, plan.size)
   const reading = selected === null ? undefined : config.readings[selected]
   const pin = reading?.pin ?? null
 
   const heightText = height ?? (pin ? String(Math.round(pin.label_y * 100)) : '')
   const heightValue = heightText.trim() === '' ? NaN : Number(heightText) / 100
   const heightOk = !pin || (heightValue >= FLOORPLAN_LABEL_Y_MIN && heightValue <= FLOORPLAN_LABEL_Y_MAX)
-  const canSave = heightOk && isValidFloorplanConfig(kept)
+  const canSave = heightOk && isValidFloorplanConfig(config)
+
+  const whereIs = (r: FloorplanReading) => {
+    if (!r.pin) return 'In column'
+    if (!several || !plans) return 'On picture'
+    return plans.some((p) => p.id === r.pin!.plan) ? `On ${levelName(r.pin.plan)}` : 'On a missing floorplan'
+  }
 
   const setReadings = (readings: FloorplanReading[]) => setConfig((prev) => ({ ...prev, readings }))
   const patchSelected = (patch: Partial<FloorplanReading>) =>
     setConfig((prev) => ({ ...prev, readings: prev.readings.map((r, i) => (i === selected ? { ...r, ...patch } : r)) }))
-  const select = (index: number | null) => {
+  // `next` is the reading now selected; a pinned one brings its level with it.
+  const select = (index: number | null, next?: FloorplanReading) => {
     setSelected(index)
     setPlacing(false)
     setHeight(null)
+    setReadingRefusal(null)
+    if (next?.pin) setChosenLevel(next.pin.plan)
   }
   const add = (next: FloorplanReading) => {
     setReadings([...config.readings, next])
     select(config.readings.length)
   }
   const move = (from: number, by: number) => {
-    const next = [...config.readings]
-    const [moved] = next.splice(from, 1)
-    next.splice(from + by, 0, moved)
-    setReadings(next)
-    select(from + by)
+    setReadings(moved(config.readings, from, by))
+    select(from + by, config.readings[from])
   }
   const remove = (index: number) => {
     setReadings(config.readings.filter((_, i) => i !== index))
     select(null)
+    setLevelRefusal(null)
   }
 
-  // Swapping the plan keeps the pins: they move to the new one.
-  const choosePlan = (id: string) => {
-    const from = pinnedLevel.current
-    if (id) pinnedLevel.current = id
+  const selectLevel = (id: string) => {
+    setChosenLevel(id)
+    setPlacing(false)
+    setLevelRefusal(null)
+    setReadingRefusal(null)
+  }
+  const addLevel = (id: string) => {
+    setConfig((prev) => (prev.plans.includes(id) ? prev : { ...prev, plans: [...prev.plans, id] }))
+    selectLevel(id)
+  }
+  const moveLevel = (from: number, by: number) => {
+    setConfig((prev) => ({ ...prev, plans: moved(prev.plans, from, by) }))
+    setLevelRefusal(null)
+  }
+  // The level's own picture is the one its pins are placed on again.
+  const forgetShape = (id: string) =>
+    setPinShapes((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+  const removeLevel = (id: string) => {
+    const count = pinned(id)
+    const over = inColumn + count - FLOORPLAN_MAX_READINGS
+    if (count > 0 && over > 0) {
+      setLevelRefusal(`The column holds ${FLOORPLAN_MAX_READINGS} readings. Delete ${over} ${over === 1 ? 'reading' : 'readings'} first.`)
+      return
+    }
+    const next = config.plans.filter((p) => p !== id)
+    const readings = config.readings.map((r) => (r.pin?.plan === id ? { ...r, pin: null } : r))
+    setConfig((prev) => ({ ...prev, plans: next, readings }))
+    if (count > 0) {
+      const from = plans?.some((p) => p.id === id) ? levelName(id) : 'the missing floorplan'
+      const text = `${count} ${count === 1 ? 'reading' : 'readings'} from ${from} ${count === 1 ? 'is' : 'are'} now in the column.`
+      setRemoval({ text, plans: next, readings })
+    }
+    forgetShape(id)
+    if (level === id) selectLevel(next[Math.min(config.plans.indexOf(id), next.length - 1)])
+    else setLevelRefusal(null)
+    setHeight(null)
+  }
+  // The new plan takes the old one's place, and its pins.
+  const replaceLevel = (from: string, to: string) => {
+    const was = plans?.find((p) => p.id === from)?.size ?? null
+    setPinShapes((prev) => {
+      const next = { ...prev, [to]: from in prev ? prev[from] : was }
+      delete next[from]
+      return next
+    })
     setConfig((prev) => ({
       ...prev,
-      plans: id ? [id] : [],
-      readings: id ? prev.readings.map((r) => (r.pin && r.pin.plan === from ? { ...r, pin: { ...r.pin, plan: id } } : r)) : prev.readings,
+      plans: prev.plans.map((p) => (p === from ? to : p)),
+      readings: prev.readings.map((r) => (r.pin?.plan === from ? { ...r, pin: { ...r.pin, plan: to } } : r)),
     }))
+    selectLevel(to)
+  }
+
+  const togglePlacing = () => {
+    // A level takes no more pins than this; one already on it may still be moved.
+    if (!placing && level !== undefined && pin?.plan !== level && pinned(level) >= FLOORPLAN_MAX_READINGS) {
+      setReadingRefusal(`${levelName(level)} holds at most ${FLOORPLAN_MAX_READINGS} readings.`)
+      return
+    }
+    setReadingRefusal(null)
+    setPlacing((on) => !on)
+  }
+  const toColumn = () => {
+    if (columnFull) {
+      setReadingRefusal(columnFullText)
+      return
+    }
+    patchSelected({ pin: null })
     setPlacing(false)
+    setHeight(null)
+    setReadingRefusal(null)
+  }
+  const place = (next: FloorplanPin) => {
+    if (pin?.plan !== next.plan) setHeight(null)
+    patchSelected({ pin: next })
   }
 
   const handleSave = () => {
     if (!canSave) return
-    void run(() => onSave({ ...kept, readings: kept.readings.map((r) => ({ ...r, label: r.label.trim() })) }))
+    void run(() => onSave({ ...config, readings: config.readings.map((r) => ({ ...r, label: r.label.trim() })) }))
   }
 
-  const full = config.readings.length >= FLOORPLAN_MAX_READINGS
   const names = config.readings.map((r) => bindReading(r, ctx).name)
   const unused = FLOORPLAN_BUILTINS.filter((b) => !config.readings.some((r) => r.builtin === b.id))
 
@@ -137,7 +254,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
         const escape = details?.reason === 'escape-key'
         // Held down, the key that undid a drag must not go on to close the dialog.
         if (escape && details.event.repeat) return
-        if (escape && drag.current) callOff(drag, (start) => patchSelected({ pin: start }))
+        if (escape && drag.current) callOff(drag, place)
         else if (escape && placing) setPlacing(false)
         else onCancel()
       }}
@@ -149,12 +266,22 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
         </DialogHeader>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <PlanSection
+          <FloorplanLevelsSection
             plans={plans}
             plansError={plansError}
-            planId={planId ?? ''}
+            levels={config.plans}
+            savedLevels={widget.floorplan?.plans ?? []}
+            selected={level}
+            levelName={levelName}
             canAdmin={canAdmin}
-            onChoose={choosePlan}
+            refusal={levelRefusal}
+            note={removal && removal.plans === config.plans && removal.readings === config.readings ? removal.text : null}
+            reshaped={reshaped}
+            onSelect={selectLevel}
+            onMove={moveLevel}
+            onRemove={removeLevel}
+            onAdd={addLevel}
+            onReplace={replaceLevel}
           />
 
           <Field orientation="horizontal">
@@ -181,11 +308,11 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
                       <button
                         type="button"
                         aria-pressed={i === selected}
-                        onClick={() => select(i)}
+                        onClick={() => select(i, r)}
                         className={cn('flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-left text-sm', i === selected && 'border-primary bg-muted')}
                       >
                         <span className="truncate">{name}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground">{r.pin ? 'On picture' : 'In column'}</span>
+                        <span className="max-w-1/2 shrink-0 break-words text-right text-xs text-muted-foreground">{whereIs(r)}</span>
                       </button>
                       <Button type="button" variant="ghost" size="icon" aria-label={`Move ${name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
                       <Button type="button" variant="ghost" size="icon" aria-label={`Move ${name} down`} disabled={i === config.readings.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
@@ -196,8 +323,8 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
               </ul>
             )}
 
-            {full ? (
-              <p className="text-xs text-muted-foreground">A floorplan holds at most {FLOORPLAN_MAX_READINGS} readings.</p>
+            {columnFull ? (
+              <p className="text-xs text-muted-foreground">{columnFullText}</p>
             ) : (
               <>
                 <Field>
@@ -232,15 +359,16 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
                 />
               </Field>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" disabled={!plan} onClick={() => setPlacing((on) => !on)}>
+                <Button type="button" variant="outline" disabled={!plan} onClick={togglePlacing}>
                   {placing ? 'Done placing' : 'Place on picture'}
                 </Button>
                 {pin && (
-                  <Button type="button" variant="ghost" onClick={() => { patchSelected({ pin: null }); setPlacing(false); setHeight(null) }}>
+                  <Button type="button" variant="ghost" onClick={toColumn}>
                     Move to column
                   </Button>
                 )}
               </div>
+              {readingRefusal && <p role="alert" className="text-sm text-destructive">{readingRefusal}</p>}
               {pin && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field>
@@ -280,14 +408,16 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
             </section>
           )}
 
+          {plan && several && <p data-testid="floorplan-preview-level" className="truncate text-sm font-medium">{levelName(plan.id)}</p>}
           {plan && (
             <Preview
               plan={plan}
-              pins={config.readings.flatMap((r, i) => (r.pin?.plan === planId ? [{ index: i, pin: r.pin!, name: names[i] }] : []))}
+              pins={config.readings.flatMap((r, i) => (r.pin?.plan === level ? [{ index: i, pin: r.pin!, name: names[i] }] : []))}
               selected={selected}
               placing={placing}
               drag={drag}
-              onPlace={(next) => patchSelected({ pin: next })}
+              onPlace={place}
+              onPinMoved={() => forgetShape(plan.id)}
               onTapped={() => setPlacing(false)}
               onSelect={(index) => { if (index !== selected) select(index) }}
               // What was typed would otherwise stay in the field, and could keep Save off.
@@ -303,99 +433,6 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function PlanSection({ plans, plansError, planId, canAdmin, onChoose }: {
-  plans: FloorplanSummary[] | null
-  plansError: string | null
-  planId: string
-  canAdmin: boolean
-  onChoose: (planId: string) => void
-}) {
-  const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-  const plan = plans?.find((p) => p.id === planId)
-
-  const upload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const input = e.target
-    const file = input.files?.[0]
-    if (!file) return
-    setUploading(true)
-    setUploadError(null)
-    try {
-      onChoose((await uploadFloorplan(file)).id)
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'The upload failed')
-    } finally {
-      setUploading(false)
-      // So the same file can be chosen again after it is corrected.
-      input.value = ''
-    }
-  }
-
-  const remove = async () => {
-    setDeleting(true)
-    setDeleteError(null)
-    try {
-      await deleteFloorplan(planId)
-      setConfirming(false)
-      onChoose('')
-    } catch (err) {
-      // The server names the pages that still use the plan.
-      setDeleteError(err instanceof Error ? err.message : 'The delete failed')
-    } finally {
-      setDeleting(false)
-    }
-  }
-
-  return (
-    <section className="flex flex-col gap-3">
-      <Field>
-        <FieldLabel htmlFor="floorplan-plan">Floorplan</FieldLabel>
-        <select id="floorplan-plan" className={SELECT_CLASS} value={planId} onChange={(e) => onChoose(e.target.value)}>
-          <option value="">Choose a floorplan…</option>
-          {planId !== '' && !plan && <option value={planId}>Floorplan not found</option>}
-          {plans?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        {plansError && <FieldDescription className="text-destructive">Couldn't load the floorplans: {plansError}</FieldDescription>}
-      </Field>
-
-      {canAdmin ? (
-        <>
-          <Field>
-            <FieldLabel htmlFor="floorplan-upload">Upload a floorplan package (.zip)</FieldLabel>
-            <Input id="floorplan-upload" type="file" accept=".zip,application/zip" disabled={uploading} onChange={(e) => { void upload(e) }} />
-            <FieldDescription>
-              {uploading ? 'Uploading…' : "Uploading and deleting happen at once. Save and Cancel don't undo them."}
-            </FieldDescription>
-          </Field>
-          {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
-          {plan && (
-            <Button type="button" variant="ghost" className="w-fit" onClick={() => { setDeleteError(null); setConfirming(true) }}>
-              <Trash2 data-icon="inline-start" />
-              Delete floorplan
-            </Button>
-          )}
-        </>
-      ) : (
-        <p className="text-xs text-muted-foreground">Only an admin can upload or remove a floorplan.</p>
-      )}
-
-      <ConfirmDelete
-        open={confirming}
-        onOpenChange={setConfirming}
-        title={`Delete ${plan?.name ?? 'floorplan'}?`}
-        description="The picture is removed at once. To use it again, upload the package again."
-        deleting={deleting}
-        onConfirm={() => { void remove() }}
-      >
-        {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
-      </ConfirmDelete>
-    </section>
   )
 }
 
@@ -464,13 +501,15 @@ function AddEquipmentReading({ ctx, onAdd }: { ctx: EquipmentTileContext; onAdd:
   )
 }
 
-function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSelect, onLabelDrag }: {
+function Preview({ plan, pins, selected, placing, drag, onPlace, onPinMoved, onTapped, onSelect, onLabelDrag }: {
   plan: FloorplanSummary
   pins: { index: number; pin: FloorplanPin; name: string }[]
   selected: number | null
   placing: boolean
   drag: RefObject<Drag | null>
   onPlace: (pin: FloorplanPin) => void
+  /** A pin was placed, or dragged or nudged and let go, rather than put back. */
+  onPinMoved: () => void
   onTapped: () => void
   onSelect: (index: number) => void
   onLabelDrag: () => void
@@ -504,6 +543,7 @@ function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSel
     const at = tapFraction(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), plan.size)
     if (!at) return
     onPlace(pin ? { ...pin, ...at } : { ...defaultPin(at.x, at.y), plan: plan.id })
+    onPinMoved()
     onTapped()
   }
 
@@ -512,7 +552,9 @@ function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSel
     const next = nudgePin(pin ?? { ...defaultPin(0.5, 0.5), plan: plan.id }, e.key)
     if (!next) return
     e.preventDefault()
-    if (!drag.current) onPlace(next)
+    if (drag.current) return
+    onPlace(next)
+    onPinMoved()
   }
 
   let label = 'Picture. Tap a pin to select it.'
@@ -568,6 +610,7 @@ function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSel
               picture={ref}
               drag={drag}
               onDrag={onPlace}
+              onPinMoved={onPinMoved}
               onLabelDrag={onLabelDrag}
               onTap={selectAt}
             />
@@ -607,7 +650,7 @@ function callOff(drag: RefObject<Drag | null>, restore: (start: FloorplanPin) =>
 const DRAG_SLOP = 5
 
 /** The selected reading's name and, while `draggable`, the handles that move it and its pin. */
-function SelectedPin({ pin, name, size, draggable, picture, drag, onDrag, onLabelDrag, onTap }: {
+function SelectedPin({ pin, name, size, draggable, picture, drag, onDrag, onPinMoved, onLabelDrag, onTap }: {
   pin: FloorplanPin
   name: string
   size: [number, number]
@@ -615,6 +658,7 @@ function SelectedPin({ pin, name, size, draggable, picture, drag, onDrag, onLabe
   picture: RefObject<HTMLDivElement | null>
   drag: RefObject<Drag | null>
   onDrag: (pin: FloorplanPin) => void
+  onPinMoved: () => void
   onLabelDrag: () => void
   onTap: (clientX: number, clientY: number) => void
 }) {
@@ -671,6 +715,7 @@ function SelectedPin({ pin, name, size, draggable, picture, drag, onDrag, onLabe
       drag.current = null
       // A tap on a handle may be meant for a dot underneath it.
       if (!d.moved) onTap(e.clientX, e.clientY)
+      else if (d.part === 'pin') onPinMoved()
     },
     onPointerCancel: (e: PointerEvent<HTMLElement>) => cancel(e.pointerId),
     onLostPointerCapture: (e: PointerEvent<HTMLElement>) => {
