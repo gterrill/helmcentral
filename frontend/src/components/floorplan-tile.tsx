@@ -20,7 +20,7 @@ import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
 import { floorplanLayout, floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
-import { levelPlates, levelsLayout, lightsOnce } from '@/lib/floorplan-levels'
+import { levelPlates, levelsBand, levelsLayout, lightsOnce, plateSize } from '@/lib/floorplan-levels'
 import { lightPaths, lightState, lightsSummary, showLight } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading } from '@/lib/floorplan-readings'
 import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
@@ -108,12 +108,19 @@ export const FloorplanTile = memo(function FloorplanTile({
     },
   })
   const arrival = useLevelArrival(level)
+  // The level opened from the list, whose button there has gone with it.
+  const focusTab = useRef<string | null>(null)
+  const openFromList = (id: string) => {
+    focusTab.current = id
+    open(id)
+  }
   useLayoutEffect(() => {
-    const id = focusName.current
-    if (level !== null || id === null) return
-    focusName.current = null
-    for (const el of root?.querySelectorAll<HTMLElement>('[data-level-name]') ?? []) {
-      if (el.dataset.levelName === id) el.focus()
+    const [wanted, attribute] = level === null ? [focusName, 'data-level-name'] : [focusTab, 'data-level-tab']
+    const id = wanted.current
+    if (id === null) return
+    wanted.current = null
+    for (const el of root?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? []) {
+      if (el.getAttribute(attribute) === id) el.focus()
     }
   }, [level, root])
 
@@ -157,8 +164,10 @@ export const FloorplanTile = memo(function FloorplanTile({
   }))
   // With several levels, no picture or plan changes the layout.
   let layout: FloorplanLayout = 'list'
+  // Whether there is anything to go under the picture of several levels.
+  const banded = column.length > 0 || Boolean(config.security_switch)
   if (multi) {
-    if (plans) layout = levelsLayout(body.w, body.h, config.plans.length, busiest)
+    if (plans) layout = levelsLayout(body.w, body.h, config.plans.length, busiest, banded)
   } else if (picture) layout = floorplanLayout(body.w, body.h, busiest)
   const overview = multi && level === null && plans !== null
 
@@ -184,11 +193,11 @@ export const FloorplanTile = memo(function FloorplanTile({
   const stage = moving >= 0 ? stageBox(levels[moving]) : undefined
   const plate = moving >= 0 ? plates[moving] : null
   if (stage && plate && stage.width > 0) {
-    const [w, h] = levels[moving].plan!.size
+    const { width, height } = plateSize(levels[moving].plan!, plate)
     if (level !== null) {
-      growFrom = `translate(${plate.x - stage.left}px, ${plate.y - stage.y}px) scale(${(w * plate.kx) / stage.width}, ${(h * plate.ky) / stage.height})`
+      growFrom = `translate(${plate.x - stage.left}px, ${plate.y - stage.y}px) scale(${width / stage.width}, ${height / stage.height})`
     } else {
-      shrinkBack = { id: levels[moving].id, from: `translate(${stage.left}px, ${stage.y}px) scale(${stage.width / w}, ${stage.height / h})` }
+      shrinkBack = { id: levels[moving].id, from: `translate(${stage.left - plate.x}px, ${stage.y - plate.y}px) scale(${stage.width / width}, ${stage.height / height})` }
     }
   }
 
@@ -405,17 +414,18 @@ export const FloorplanTile = memo(function FloorplanTile({
             <LevelNames {...levelsNav} open={level} onAll={back} />
           </div>
         )}
-        {layout === 'below' && (
-          <div className="flex shrink-0 items-start gap-8">
+        {layout === 'below' && (!multi || banded) && (
+          // Under several levels the whole band is held to what their names leave.
+          <div className={cn('flex shrink-0 items-start gap-8', multi && 'overflow-y-auto')} style={multi ? { maxHeight: levelsBand(body.h, config.plans.length) } : undefined}>
             {security}
-            {/* Only the readings are capped and scroll: the switch says last why a press was refused. */}
-            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
+            {/* With one level only the readings are capped and scroll: the switch says last why a press was refused. */}
+            <div className="min-w-0 flex-1 overflow-y-auto" style={multi ? undefined : { maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
           </div>
         )}
 
         {layout === 'list' && overview && (
           <>
-            <LevelList {...levelsNav} night={night} />
+            <LevelList {...levelsNav} onOpen={editing ? undefined : openFromList} night={night} />
             {column.length > 0 && <ReadingList entries={column} label="Readings" flow="columns" pumpButton={pumpButton} />}
           </>
         )}

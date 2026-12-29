@@ -6,7 +6,7 @@ import { floorplanLayout, type FloorplanLayout, type FloorplanLight, type Floorp
 import { lightsSummary, type LightState } from '@/lib/floorplan-lights'
 import type { ShownReading } from '@/lib/floorplan-readings'
 
-/** The level names beside the picture. */
+/** The level names beside the picture, 244 px, with the 16 px gap before them. */
 const NAMES_WIDTH = 260
 /** The tile's padding and border: its body is this much narrower than the tile. */
 const TILE_EDGE = 34
@@ -15,15 +15,28 @@ const NAME_HEIGHT = 110
 /** The All levels button under the names, with its gap. */
 const ALL_HEIGHT = 52
 
+/** The shortest band of readings under the picture that is any use, and the gap above it. */
+const BAND_MIN = 80
+const BAND_GAP = 16
+
+const namesHeight = (levels: number) => levels * NAME_HEIGHT + ALL_HEIGHT
+
+/** How tall the band under the picture may be: what the names leave, and no more than 40% of the body. */
+export function levelsBand(height: number, levels: number): number {
+  return Math.min(height * 0.4, height - namesHeight(levels) - BAND_GAP)
+}
+
 /**
  * The layout for a body of this size. With one level it is floorplanLayout's.
  * With more, the names take their width out of the tile's, and each needs its
- * height.
+ * height. `band` says there is something to go under the picture when the
+ * column can't stand beside it; it must fit under the names.
  */
-export function levelsLayout(width: number, height: number, levels: number, busiest = 0): FloorplanLayout {
+export function levelsLayout(width: number, height: number, levels: number, busiest = 0, band = false): FloorplanLayout {
   if (levels < 2) return floorplanLayout(width, height, busiest)
-  if (height < levels * NAME_HEIGHT + ALL_HEIGHT) return 'list'
-  return floorplanLayout(width + TILE_EDGE - NAMES_WIDTH, height, busiest)
+  if (height < namesHeight(levels)) return 'list'
+  const layout = floorplanLayout(width + TILE_EDGE - NAMES_WIDTH, height, busiest)
+  return layout === 'below' && band && levelsBand(height, levels) < BAND_MIN ? 'list' : layout
 }
 
 /** Tilted back 55 degrees, flat: its height is this much of its width's scale. */
@@ -40,6 +53,9 @@ export interface Plate {
   kx: number
   ky: number
 }
+
+/** The size a level's picture is drawn at on its plate. */
+export const plateSize = ({ size }: LevelPicture, { kx, ky }: Plate) => ({ width: size[0] * kx, height: size[1] * ky })
 
 export interface PlateRow {
   top: number
@@ -87,7 +103,7 @@ export function levelPlates(area: { w: number; h: number }, levels: readonly (Le
   }
 }
 
-type CountSeverity =NonNullable<ShownReading['severity']>
+type CountSeverity = NonNullable<ShownReading['severity']>
 
 /** A reading, or the line that counts the others that have crossed a level. */
 export type SummaryLine = { shown: ShownReading } | { text: string; severity: CountSeverity }
@@ -104,7 +120,11 @@ function rank(shown: ShownReading): number {
 
 const CROSSED = 2
 
-export const levelCrossed = (readings: readonly ShownReading[]) => readings.some((r) => rank(r) <= CROSSED)
+/** The worst that has crossed a level among these readings, a pump that is still on counting as an alarm. */
+export function levelWorst(readings: readonly ShownReading[]): 'alarm' | 'warning' | null {
+  const worst = Math.min(...readings.map(rank))
+  return worst <= 1 ? 'alarm' : worst <= CROSSED ? 'warning' : null
+}
 
 const counted = (n: number, word: string) => `${n} more ${word}${n === 1 ? '' : 's'}`
 

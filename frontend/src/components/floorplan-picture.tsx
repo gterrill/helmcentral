@@ -104,7 +104,7 @@ export function useTwoSizes(full: string | null, small: string | null) {
   }
 }
 
-type TwoSizes =ReturnType<typeof useTwoSizes>
+type TwoSizes = ReturnType<typeof useTwoSizes>
 
 function TwoSizeImage({ two, alt, ...img }: React.ImgHTMLAttributes<HTMLImageElement> & { two: TwoSizes; alt: string }) {
   return (

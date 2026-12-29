@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { floorplanFileUrl, floorplanPictureUrl, type FloorplanSummary } from '@/lib/floorplan'
 import type { FloorplanLight } from '@/lib/floorplan'
-import { levelCrossed, levelPlates, levelsLayout, levelSummary, lightsOnce, type LevelPicture, type Plate } from '@/lib/floorplan-levels'
+import { levelPlates, levelsBand, levelsLayout, levelSummary, levelWorst, lightsOnce,type LevelPicture, type Plate } from '@/lib/floorplan-levels'
 import type { LightState } from '@/lib/floorplan-lights'
 import type { ShownReading } from '@/lib/floorplan-readings'
 
@@ -55,6 +55,26 @@ describe('which layout a tile of several levels gets', () => {
     [6, 712, 'below'], [6, 711, 'list'],
   ])('%s levels with the column below, %s px of body: %s', (levels, height, layout) => {
     expect(levelsLayout(levels === 1 ? 1200 : 1400, height, levels)).toBe(layout)
+  })
+
+  // With readings to go under it: the names' height, then 80 px of band and its 16 px gap.
+  it.each([
+    [3, 478, 'below'], [3, 477, 'list'],
+    [6, 808, 'below'], [6, 807, 'list'],
+  ])('%s levels with a band to fit under them, %s px of body: %s', (levels, height, layout) => {
+    expect(levelsLayout(1400, height, levels, 0, true)).toBe(layout)
+  })
+
+  it('reserves nothing for a band beside, or for one a single level has', () => {
+    expect(levelsLayout(1800, 382, 3, 0, true)).toBe('beside')
+    expect(levelsLayout(1200, 420, 1, 0, true)).toBe('below')
+    expect(levelsLayout(1400, 420, 3, 0, false)).toBe('below')
+  })
+
+  it('gives the band what the names leave, and no more than 40% of the body', () => {
+    expect(levelsBand(478, 3)).toBe(80)
+    expect(levelsBand(600, 3)).toBe(202)
+    expect(levelsBand(1000, 3)).toBe(400)
   })
 
   it('counts the crowded row of the busiest level against the width left', () => {
@@ -213,10 +233,13 @@ describe('what stands beside a level', () => {
     expect(names(summary(read('a', 'warn'), read('b', 'warn'), dead).lines)).toEqual(['a', 'b'])
   })
 
-  it('says whether anything has crossed a level', () => {
-    expect(levelCrossed([read('a'), read('b', undefined, { text: '—', note: 'No reading' })])).toBe(false)
-    expect(levelCrossed([read('a', 'warn')])).toBe(true)
-    expect(levelCrossed([read('a', undefined, { pump: 'Still on' })])).toBe(true)
+  it('says the worst that has crossed a level', () => {
+    expect(levelWorst([read('a'), read('b', undefined, { text: '—', note: 'No reading' })])).toBeNull()
+    expect(levelWorst([read('a', 'warn'), read('b')])).toBe('warning')
+    expect(levelWorst([read('a', 'alert')])).toBe('warning')
+    expect(levelWorst([read('a', 'warn'), read('b', 'alarm')])).toBe('alarm')
+    expect(levelWorst([read('a', 'emergency')])).toBe('alarm')
+    expect(levelWorst([read('a', undefined, { pump: 'Still on' })])).toBe('alarm')
   })
 
   it('says of the lights what the header would, and nothing for a plan with none', () => {

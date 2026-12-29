@@ -155,10 +155,35 @@ describe('the overview', () => {
       'main/night.webp?size=small', 'main/galley.webp?size=small',
       'hulls/night.webp?size=small',
     ])
-    expect(plates()[0]).toHaveClass('isolate')
-    expect(plates()[0].style.transform).toMatch(/^translate\(.+px, .+px\) scale\(.+, .+\)$/)
     expect(images(plates()[0])[1]).toHaveClass('mix-blend-plus-lighter')
     expect(lit()).toHaveLength(0)
+  })
+
+  it('gives each plate its drawn size, with no transform, and fills it with its pictures', () => {
+    boat()
+    // Three 2000 x 1000 pictures in an area of 1000 x 600: 192 px tall in rows of 200.
+    const style = plates()[1].style
+    expect(parseFloat(style.height)).toBeCloseTo(192, 6)
+    expect(parseFloat(style.width)).toBeCloseTo(192 / 0.574 * 2, 6)
+    expect(parseFloat(style.top)).toBeCloseTo(204, 6)
+    expect(parseFloat(style.left)).toBeCloseTo((1000 - 192 / 0.574 * 2) / 2, 6)
+    expect(style.transform).toBe('')
+    expect(plates()[1]).toHaveClass('isolate')
+    for (const img of images(plates()[1])) {
+      expect(img).toHaveClass('object-fill')
+      expect(img).not.toHaveClass('object-contain')
+    }
+  })
+
+  it('decodes its pictures before they are painted, so going back shows no blank level', () => {
+    boat()
+    for (const img of images()) expect(img).toHaveAttribute('decoding', 'sync')
+  })
+
+  it('leaves the names 244 px beside the 16 px gap', () => {
+    boat()
+    expect(nav()).toHaveClass('w-[244px]')
+    expect(nav().parentElement).toHaveClass('gap-4')
   })
 
   it('asks for no full-size picture when a small one fails', () => {
@@ -320,13 +345,24 @@ describe('a level open', () => {
 
   it('grows from its plate and shrinks back, only where motion is wanted', () => {
     boat()
+    const moveOf = (el: HTMLElement) => el.style.getPropertyValue('--from')
+      .match(/^translate\((.+)px, (.+)px\) scale\((.+), (.+)\)$/)!.slice(1).map(Number)
     openLevel('Main deck')
-    expect(box().style.getPropertyValue('--from')).toMatch(/^translate\(.+\) scale\(.+\)$/)
+    const [gx, gy, gsx, gsy] = moveOf(box())
     expect(box().className).toContain('motion-safe:animate-')
+    const stage = { width: parseFloat(box().style.width), height: parseFloat(box().style.height) }
     fireEvent.click(allLevels()!)
-    expect(plates()[1].style.getPropertyValue('--from')).toMatch(/^translate\(.+\) scale\(.+\)$/)
-    expect(plates()[1].className).toContain('motion-safe:animate-')
+    const plate = plates()[1]
+    const [x, y, sx, sy] = moveOf(plate)
+    expect(plate.className).toContain('motion-safe:animate-')
     expect(plates()[0].className).not.toContain('animate-')
+    // Each starts where the other stands.
+    expect(x).toBeCloseTo(-gx, 6)
+    expect(y).toBeCloseTo(-gy, 6)
+    expect(sx).toBeCloseTo(stage.width / parseFloat(plate.style.width), 6)
+    expect(sy).toBeCloseTo(stage.height / parseFloat(plate.style.height), 6)
+    expect(sx * gsx).toBeCloseTo(1, 6)
+    expect(sy * gsy).toBeCloseTo(1, 6)
   })
 
   it('opens no light panel on a double tap, and does on a tap after 600 ms', async () => {
@@ -450,6 +486,12 @@ describe('focus on going back', () => {
     expect(nameButton('Main deck')).toHaveFocus()
   })
 
+  it('moves no focus on opening by a pointer in the wide layout', () => {
+    boat()
+    fireEvent.click(plates()[1])
+    expect(document.body).toHaveFocus()
+  })
+
   it('leaves focus that is elsewhere alone', async () => {
     boat()
     openLevel('Main deck')
@@ -514,6 +556,51 @@ describe('commands across levels', () => {
   })
 })
 
+describe('the readings under the picture', () => {
+  beforeEach(() => { size.bodyWidth = 1400 })
+  /** The box the column's readings are in, under the picture. */
+  const band = () => screen.queryByRole('list', { name: 'Readings' })?.parentElement?.parentElement ?? null
+
+  it.each([
+    [478, 'below', '80px'],
+    [600, 'below', '202px'],
+    [1000, 'below', '400px'],
+    [477, 'list', null],
+  ])('%s px of body: %s', (height, expected, cap) => {
+    size.bodyHeight = height as number
+    boat()
+    expect(layout()).toBe(expected)
+    if (cap) {
+      expect(band()!.style.maxHeight).toBe(cap)
+      expect(band()).toHaveClass('overflow-y-auto')
+    }
+  })
+
+  it('reserves nothing, and draws no band, with no column reading and no switch', () => {
+    size.bodyHeight = 420
+    boat({ config: { plans: ['fly', 'main', 'hulls'], readings: [PRESSURE, BLACK] } })
+    expect(layout()).toBe('below')
+    expect(screen.queryByRole('list', { name: 'Readings' })).toBeNull()
+  })
+
+  it('counts the security switch as something to fit', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({})))
+    size.bodyHeight = 477
+    boat({ config: { plans: ['fly', 'main', 'hulls'], readings: [], security_switch: true } })
+    expect(layout()).toBe('list')
+  })
+
+  it('is as it was for a one-plan tile', () => {
+    size.bodyHeight = 420
+    size.bodyWidth = 1200
+    boat({ config: { plans: ['main'], readings: [DEPTH] } })
+    expect(layout()).toBe('below')
+    const box = screen.getByRole('list', { name: 'Readings' }).parentElement!
+    expect(box.style.maxHeight).toBe('168px')
+    expect(box.parentElement!.style.maxHeight).toBe('')
+  })
+})
+
 describe('the list', () => {
   beforeEach(() => { size.bodyWidth = 500 })
   const precedes = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
@@ -545,7 +632,7 @@ describe('the list', () => {
     expect(buttons.map((b) => b.textContent!.trim())).toEqual(['All levels', 'Flybridge', 'Main deck', 'Accommodations'])
     for (const b of buttons) expect(b).toHaveClass('min-h-11')
     expect(buttons[2]).toHaveAttribute('aria-current', 'true')
-    expect(buttons[3]).toHaveAccessibleName('Accommodations has a warning')
+    expect(buttons[3]).toHaveAccessibleName('Accommodations has an alarm')
     expect(buttons[1]).toHaveAccessibleName('Flybridge')
     const picture = screen.getByRole('img', { name: 'Main deck' })
     const readings = screen.getByRole('list', { name: 'Readings' })
@@ -553,6 +640,43 @@ describe('the list', () => {
     expect(precedes(picture, readings)).toBe(true)
     expect(precedes(readings, screen.getByRole('list', { name: 'Lights' }))).toBe(true)
     expect(within(readings).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Pressure, 1013.2 mb', 'Depth, 4.0 m'])
+  })
+
+  it.each([
+    ['a warning', 0.85, 'has a warning', 'text-amber-600'],
+    ['an alarm', 0.95, 'has an alarm', 'text-red-600'],
+  ])('marks another level with %s in its colour', (_name, tank, words, colour) => {
+    boat({ tank })
+    fireEvent.click(level('Main deck'))
+    const other = screen.getByRole('button', { name: `Accommodations ${words}` })
+    expect(within(other).getByRole('img')).toHaveClass(colour)
+  })
+
+  it('counts a pump still on as an alarm', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([])))
+    boat({ pumps: [pump({ tank_id: 'blackWater.1', state: 'on', still_on: true })], pumpsLive: true })
+    fireEvent.click(level('Main deck'))
+    const other = screen.getByRole('button', { name: 'Accommodations has an alarm' })
+    expect(within(other).getByRole('img')).toHaveClass('text-red-600')
+  })
+
+  it('sets the row of buttons out in equal columns, two by two on a phone', () => {
+    boat()
+    fireEvent.click(level('Main deck'))
+    expect(screen.getByRole('group', { name: 'Levels' })).toHaveClass('grid', 'grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]')
+  })
+
+  it('moves focus to the open level\'s button when the one pressed goes away', () => {
+    boat()
+    act(() => { level('Main deck').focus() })
+    fireEvent.click(level('Main deck'))
+    expect(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'Main deck' })).toHaveFocus()
+  })
+
+  it('draws each level\'s line under a wrapper, so the rounded button doesn\'t bend it', () => {
+    boat()
+    expect(level('Main deck')).not.toHaveClass('border-b')
+    expect(level('Main deck').parentElement).toHaveClass('border-b')
   })
 
   it('goes back with All levels, to the level\'s button', () => {

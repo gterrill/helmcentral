@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { GROW_CLASS, useFailedPicture, useLayoutSize, type LightNow } from '@/components/floorplan-picture'
 import { Pause, Warning } from '@/components/floorplan-reading-list'
 import { floorplanFileUrl, floorplanPictureUrl, type FloorplanSummary } from '@/lib/floorplan'
-import { levelCrossed, levelSummary, TILT, type Plate, type PlateRow, type SummaryLine } from '@/lib/floorplan-levels'
+import { levelSummary, levelWorst, plateSize, TILT, type Plate, type PlateRow, type SummaryLine } from '@/lib/floorplan-levels'
 import type { ShownReading } from '@/lib/floorplan-readings'
 import { severityTextClass } from '@/lib/severity'
 import { cn } from '@/lib/utils'
@@ -32,12 +32,14 @@ const levelName = (level: Level) => level.plan?.name ?? 'Floorplan not found'
 const FOCUS_CLASS = 'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
 
 /**
- * One level's small picture, tilted flat by scaling its height, with the lit
- * lights' small pictures over it by night. Only small ones are ever asked for:
- * full-size ones for every level are what would exhaust a wall display.
+ * One level's small picture, tilted flat by drawing it shorter than it is, with
+ * the lit lights' small pictures over it by night. Its box is its drawn size:
+ * no transform holds the blended pictures, and nothing is laid out full size.
+ * Only small ones are ever asked for: full-size ones for every level are what
+ * would exhaust a wall display.
  *
  * Lit lamps get a dot by day, or when their light's picture has failed. The dots
- * lie outside the scaled box, so they stay round.
+ * lie outside the tilted box, so they stay round.
  */
 function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
   plan: FloorplanSummary
@@ -69,28 +71,27 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
       </span>
     )
   }
-  const [width, height] = plan.size
+  const { width, height } = plateSize(plan, plate)
   const lit = lights.flatMap(({ light, state }) => (state.kind === 'on' ? [{ light, level: state.level }] : []))
-  const img = 'absolute inset-0 size-full object-contain [image-orientation:none]'
+  // Filled, not fitted: the box is the tilted shape. Decoded before painting,
+  // so a level that comes back into view is never blank for a moment.
+  const img = 'absolute inset-0 size-full object-fill [image-orientation:none]'
   return (
     <>
       <span
         data-testid="level-plate"
         aria-hidden="true"
-        className={cn('absolute left-0 top-0 isolate block origin-top-left', onOpen && 'cursor-pointer', from && GROW_CLASS)}
-        style={{
-          width, height,
-          transform: `translate(${plate.x}px, ${plate.y}px) scale(${plate.kx}, ${plate.ky})`,
-          ...(from ? { '--from': from } : {}),
-        } as React.CSSProperties}
+        className={cn('absolute isolate block', onOpen && 'cursor-pointer', from && GROW_CLASS)}
+        style={{ left: plate.x, top: plate.y, width, height, ...(from ? { '--from': from } : {}) } as React.CSSProperties}
         onClick={onOpen}
       >
-        <img src={src} alt="" onError={() => setFailed(src)} className={img} />
+        <img src={src} alt="" decoding="sync" onError={() => setFailed(src)} className={img} />
         {night && lit.filter(({ light }) => !failedLights.has(light.image)).map(({ light, level }) => (
           <img
             key={light.image}
             src={floorplanFileUrl(plan, light.image, true)}
             alt=""
+            decoding="sync"
             onError={() => setFailedLights((now) => new Set(now).add(light.image))}
             className={cn(img, 'mix-blend-plus-lighter')}
             style={{ opacity: level }}
@@ -104,7 +105,7 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
           data-lamp="lit"
           aria-hidden="true"
           className="pointer-events-none absolute z-10 block size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-500 ring-1 ring-black/70"
-          style={{ left: plate.x + x * width * plate.kx, top: plate.y + y * height * plate.ky }}
+          style={{ left: plate.x + x * width, top: plate.y + y * height }}
         />
       )))}
     </>
@@ -189,7 +190,7 @@ export function LevelNames({ levels, open, onOpen, onAll }: {
   onAll: () => void
 }) {
   return (
-    <nav aria-label="Levels" className={cn('flex w-[260px] shrink-0 flex-col overflow-y-auto', open !== null && 'gap-1')}>
+    <nav aria-label="Levels" className={cn('flex w-[244px] shrink-0 flex-col overflow-y-auto', open !== null && 'gap-1')}>
       {levels.map((level) => {
         const { lights, lines } = summaryOf(level)
         const current = level.id === open
@@ -269,7 +270,7 @@ export function LevelList({ levels, night, onOpen }: {
     <div className="flex shrink-0 flex-col gap-3">
       {levels.map((level) => {
         const { lights, lines } = summaryOf(level)
-        const shape = 'flex w-full min-w-0 flex-col gap-1 border-b pb-3 text-left'
+        const shape = 'flex w-full min-w-0 flex-col gap-1 text-left'
         const content = (
           <>
             {level.plan && <ListLevelPicture plan={level.plan} lights={level.lights} night={night} />}
@@ -285,11 +286,16 @@ export function LevelList({ levels, night, onOpen }: {
             <Lines lines={lines} />
           </>
         )
-        return onOpen ? (
-          <button key={level.id} type="button" data-level-name={level.id} className={cn(shape, 'cursor-pointer rounded-md', FOCUS_CLASS)} onClick={() => onOpen(level.id)}>
-            {content}
-          </button>
-        ) : <div key={level.id} className={shape}>{content}</div>
+        return (
+          // The line is the wrapper's: a rounded button would bend its ends.
+          <div key={level.id} className="border-b pb-3">
+            {onOpen ? (
+              <button type="button" data-level-name={level.id} className={cn(shape, 'cursor-pointer rounded-md', FOCUS_CLASS)} onClick={() => onOpen(level.id)}>
+                {content}
+              </button>
+            ) : <div className={shape}>{content}</div>}
+          </div>
+        )
       })}
     </div>
   )
@@ -305,25 +311,27 @@ export function LevelTabs({ levels, open, onOpen, onAll }: {
   onOpen: (id: string) => void
   onAll: () => void
 }) {
-  const shape = cn('inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-sm', FOCUS_CLASS)
+  const shape = cn('inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 text-sm', FOCUS_CLASS)
   return (
-    <div role="group" aria-label="Levels" data-level-view="" className="flex shrink-0 flex-wrap gap-2 p-[3px]">
+    <div role="group" aria-label="Levels" data-level-view="" className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2 p-[3px]">
       <button type="button" className={shape} onClick={onAll}>All levels</button>
       {levels.map((level) => {
         const current = level.id === open
+        const worst = current ? null : levelWorst(level.readings)
         return (
           <button
             key={level.id}
             type="button"
+            data-level-tab={level.id}
             aria-current={current ? 'true' : undefined}
             className={cn(shape, current && 'border-foreground bg-muted')}
             onClick={() => onOpen(level.id)}
           >
             {levelName(level)}
-            {!current && levelCrossed(level.readings) && (
+            {worst && (
               <>
                 <span className="sr-only"> </span>
-                <span role="img" aria-label="has a warning" className="inline-flex text-amber-600">
+                <span role="img" aria-label={worst === 'alarm' ? 'has an alarm' : 'has a warning'} className={cn('inline-flex shrink-0', worst === 'alarm' ? 'text-red-600' : 'text-amber-600')}>
                   <TriangleAlert aria-hidden="true" className="size-4" />
                 </span>
               </>
