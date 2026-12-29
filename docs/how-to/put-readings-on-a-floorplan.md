@@ -11,11 +11,30 @@ haven't. Only an admin can upload a package.
 3. Under **Upload a floorplan package (.zip)**, choose your file. If you've
    uploaded it before, pick it from the **Floorplan** list instead.
 
-Uploading and deleting a plan happen at once, so **Cancel** doesn't undo them.
+Uploading and deleting a floorplan happen at once, so **Cancel** doesn't undo
+them.
+
+## Add more levels
+
+If you have a floorplan for each level of the boat, one tile can show up to six
+of them. See [several levels](../features/dashboard.md#several-levels) for what
+the tile then does.
+
+1. Pick a floorplan from **Add a level**, or upload its package. It goes to the
+   bottom of the list.
+2. Use the arrows to put the list in order, from the top of the boat down.
+
+A floorplan can only be on the tile once. An upload always adds a level and
+never replaces one. When the tile already has six, the upload is kept under
+**Floorplans this tile doesn't use**.
+
+A floorplan that was uploaded before Helmcentral showed several levels has to be
+uploaded again before it can be one of them.
 
 ## Choose the readings
 
-A tile holds up to 24 readings.
+A tile holds up to 24 readings on each level and 24 more that aren't on a
+picture.
 
 - **Boat-wide readings:** Pick one from **Add a built-in reading**. You can
   choose house bank charge, DC load, solar, true wind, pressure, depth and
@@ -24,18 +43,28 @@ A tile holds up to 24 readings.
   and the **Measure**, and tap **Add reading**. The measures come from the
   item's profile. A tank also offers its **Level**.
 
+A new reading starts in the column, which is the list beside or below the
+picture. When the column has 24, you can't add another until you place one on a
+picture.
+
 Select a reading in the list to give it a **Name (optional)**. The arrows change
 the order, and the bin removes it.
 
 ## Place a reading on the picture
 
-1. Select the reading.
-2. Tap **Place on picture**.
-3. Tap the spot on the picture. Without a pointer, use the arrow keys, which
+1. If the tile has several levels, tap the level's name under **Levels**.
+2. Select the reading.
+3. Tap **Place on picture**.
+4. Tap the spot on the picture. Without a pointer, use the arrow keys, which
    move the pin half a percent at a time.
-4. Drag the pin or its label until both sit where you want them. The pin goes
+5. Drag the pin or its label until both sit where you want them. The pin goes
    anywhere on the picture. The label moves up and down, and if you drag it
    across its line, the words change sides.
+
+A reading can only be in one place. When you select one that's already on a
+picture, its level opens. To move it to another level, tap that level's name and
+then **Place on picture**. A level that already has 24 readings won't take
+another.
 
 Only the selected reading can be dragged, so you can't move a pin by accident
 when you scroll. Tap another pin on the picture to select it. If you press
@@ -46,7 +75,7 @@ You can also type the label's position:
 - **Label height (% of the picture):** 0 is the top of the picture and 100 is
   the bottom. You can go from -15 to 115, so a label can stand just above or
   below the picture.
-- **Label side:** choose **Left** or **Right** of the line.
+- **Label side:** Choose **Left** or **Right** of the line.
 
 The tile may draw a label a little differently from the settings. It moves
 crowded labels apart, and it changes sides when there's no room for the words.
@@ -54,7 +83,31 @@ On a narrow tile the picture shows only the pins, with every reading in a list
 below it.
 
 To take a reading off the picture, tap **Move to column**. It then sits in the
-list beside or below the picture.
+list beside or below the picture. If the column already has 24, the reading stays
+where it is.
+
+## Replace a floorplan
+
+When you've corrected a floorplan, you can swap it in and keep your pins.
+
+1. Upload the corrected package. It's added as a new level at the bottom.
+2. Remove that new level with its bin, so that it can be chosen again. It's the
+   one at the bottom, even if another level has the same name.
+3. Tap the name of the level you're replacing.
+4. Pick the new floorplan from **Replace with…**.
+
+The new floorplan takes the old one's place, and the pins move with it. If you
+see "This picture is a different shape. Check the pins.", look over each pin on
+that level before you save.
+
+When the tile already has six levels, the upload doesn't add a level, so you can
+skip step 2.
+
+## Remove a level
+
+Tap the bin beside the level. Its readings move to the column, and the tile's
+settings tell you how many. If the column doesn't have room for them, the level
+stays and you're told how many readings to delete first.
 
 ## Add the security alarm switch
 
@@ -68,6 +121,9 @@ fields](../reference/tiles.md#floorplan-fields) for what each reading shows.
 
 ## Delete a floorplan
 
-Choose it in the tile's settings and tap **Delete floorplan**. Helmcentral won't
-delete a plan that a tile still uses, and it names the pages so you can change
-those tiles first.
+1. Take the floorplan off the tile if it's on it, tap **Save**, and open the
+   tile's settings again.
+2. Under **Floorplans this tile doesn't use**, tap **Delete** beside it.
+
+Helmcentral won't delete a floorplan that a tile still uses, and it names the
+pages so you can change those tiles first.

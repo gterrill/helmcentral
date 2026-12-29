@@ -393,6 +393,60 @@ house bank charge sits beside the picture.
 - **Missing readings:** A reading that stops reporting shows `—` with how long
   it's been. The rest of the tile carries on.
 
+### Several levels
+
+One tile can show up to six levels of your boat, such as the flybridge, the
+main deck and the cabins. Each level is a floorplan of its own. A tile with one
+level has no overview and no level buttons.
+
+The tile always opens on the overview, which shows the levels stacked from the
+top of the boat down. Beside each level you see these:
+
+- **Its name:** This is the floorplan's name.
+- **Its lights:** You see how many are on, such as "3 lights on". A level with no
+  lights says nothing about them.
+- **Up to two readings:** Readings at a warning or alarm level come first, worst
+  first. Then come any that have stopped reporting, and then the first ones in
+  your list.
+- **More warnings:** A level can have more than two readings at a warning or
+  alarm level. The second line then counts the rest, such as "1 more alarm, 1
+  more warning".
+
+Tap a level, on its picture or its name, to open it. You can't switch lights on
+the overview, because the lamps are too close together there.
+
+An open level has everything the tile does with one picture: pins, labels,
+lights and tank pumps. The level names stay beside it, so that a warning on
+another level stays in sight. Tap another name to go to that level, or **All
+levels** to go back.
+
+The tile never changes level because of a new warning, so the picture won't move
+while you're reaching for a light. It does go back to the overview by itself
+after two minutes untouched. It waits while a light or pump panel is open. On a
+wall display, it also goes back when the page changes.
+
+Readings that aren't pinned to a picture belong to the whole tile, so they stay
+put on every level. The top of the tile says "Floorplan" on the overview and the
+level's name when one is open. Its light count covers every level.
+
+A tile needs room to show all this:
+
+- **Labels on an open level:** The tile has to be at least 1340 pixels wide.
+- **Readings beside the picture:** It has to be at least 1600 pixels wide.
+- **The level names:** Each one needs about 110 pixels of height.
+
+A phone, a tablet or a short tile gets a list instead. The overview shows each
+level's picture with its name, lights and readings under it. When you open a
+level, a row of buttons takes you to **All levels** or to another level. A button
+gets a warning icon when a reading on its level has reached a warning or alarm
+level.
+
+If a level's picture won't load, the level says "Picture not loaded". If its
+floorplan can't be found, it says "Floorplan not found" instead of its name. You
+can still open either one.
+
+### Lights
+
 If your package describes [lights](../how-to/build-a-floorplan-package.md#lights),
 the tile shows which are on:
 
