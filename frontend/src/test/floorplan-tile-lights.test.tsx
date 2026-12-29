@@ -245,6 +245,12 @@ describe.each([['wide', 1400], ['list', 500]])('lights in the %s layout', (_layo
 })
 
 describe('the wide layout\'s buttons', () => {
+  it("ignores a rotation tag in every picture, as the server's small copies do", () => {
+    render(<FloorplanTile {...props('on', 'on', { night: true })} />)
+    expect(pictures()).toHaveLength(2)
+    for (const img of [base(), ...pictures()]) expect(img).toHaveClass('[image-orientation:none]')
+  })
+
   it('are in the screen reader list, one for each light', () => {
     render(<FloorplanTile {...props('on', 'off')} />)
     const buttons = screen.getAllByRole('button')

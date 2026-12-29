@@ -515,7 +515,7 @@ function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSel
           // picture's height and half a label. A margin's percentage is of the width.
           style={{ aspectRatio: `${w} / ${h}`, margin: `calc(${(-FLOORPLAN_LABEL_Y_MIN * 100 * h) / w}% + 1.375rem) 0` }}
         >
-          <img src={floorplanPictureUrl(plan, false)} alt={plan.name} draggable={false} className="absolute inset-0 size-full object-contain" />
+          <img src={floorplanPictureUrl(plan, false)} alt={plan.name} draggable={false} className="absolute inset-0 size-full object-contain [image-orientation:none]" />
           {chosen && (
             <span
               aria-hidden="true"
