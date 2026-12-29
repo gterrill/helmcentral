@@ -150,8 +150,9 @@ The lights come from the floorplan, so there's nothing to set up on the tile.
   picture, drops to a simpler layout.
 - **Layout with several levels:** The level names take up 260 pixels. An open
   level needs a tile 1340 pixels wide for its labels, and 1600 pixels for the
-  column beside the picture. Each level name needs about 110 pixels of height. A
-  phone, a tablet or a short tile gets a list. See [several
+  column beside the picture. Each level name needs about 110 pixels of height.
+  Readings below the picture need about 100 more, or 160 with the security alarm
+  switch. A phone, a tablet or a short tile gets a list. See [several
   levels](../features/dashboard.md#several-levels).
 - **Security alarm switch:** If you turn on **Show the security alarm switch**,
   the tile gets the Security Alarm tile's own **Off**, **Aboard** and **Away**,

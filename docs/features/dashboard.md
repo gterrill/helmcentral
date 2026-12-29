@@ -425,6 +425,9 @@ while you're reaching for a light. It does go back to the overview by itself
 after two minutes untouched. It waits while a light or pump panel is open. On a
 wall display, it also goes back when the page changes.
 
+For just over half a second after a level opens or closes, a tap on anything that
+moved does nothing. That way a double tap can't open a pump panel by mistake.
+
 Readings that aren't pinned to a picture belong to the whole tile, so they stay
 put on every level. The top of the tile says "Floorplan" on the overview and the
 level's name when one is open. Its light count covers every level.
@@ -433,7 +436,10 @@ A tile needs room to show all this:
 
 - **Labels on an open level:** The tile has to be at least 1340 pixels wide.
 - **Readings beside the picture:** It has to be at least 1600 pixels wide.
-- **The level names:** Each one needs about 110 pixels of height.
+- **The level names:** Each one needs about 110 pixels of height, so three
+  levels need a tile about 420 pixels tall.
+- **Readings below the picture:** A tile under 1600 pixels wide puts them there.
+  Allow another 100 pixels of height, or 160 with the security alarm switch.
 
 A phone, a tablet or a short tile gets a list instead. The overview shows each
 level's picture with its name, lights and readings under it. When you open a
