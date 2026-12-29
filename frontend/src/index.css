@@ -529,6 +529,39 @@
 }
 
 /*
+  A dashboard tile growing into the Forecast page and back
+  (lib/forecast-transition.ts, which sets the attribute while it runs).
+
+  Safety: the root must not be captured and the overlay must not take taps, or
+  the alarm banner's Acknowledge does nothing until the animation ends. For the
+  same reason the banner and header get no view-transition-name of their own.
+*/
+html[data-forecast-transition] {
+  view-transition-name: none;
+}
+
+html[data-forecast-transition]::view-transition {
+  pointer-events: none;
+}
+
+/* The page is far taller than the tile, so both pictures keep the browser's
+   default of filling the width at their own shape, and the group cuts off what
+   hangs below. The cut leaves room at the top for the tile's title pill, which
+   sits across the card's border. */
+html[data-forecast-transition]::view-transition-group(forecast-surface) {
+  background: hsl(var(--card));
+  border-radius: calc(var(--radius) * 2);
+  clip-path: inset(-0.875rem 0 0 round 0 0 calc(var(--radius) * 2) calc(var(--radius) * 2));
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-forecast-transition]::view-transition-old(forecast-surface),
+html[data-forecast-transition]::view-transition-new(forecast-surface) {
+  animation-duration: 200ms;
+}
+
+/*
   Map attribution control (Carto/OpenStreetMap/OpenSeaMap/Esri credit - see
   docs/adr/0067-carto-basemap-proxy-and-offline-cache.md for why displaying
   this is our obligation now that the backend proxies those tiles).

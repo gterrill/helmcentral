@@ -6,6 +6,9 @@ Accepted (2026-10-13). Replaces the navigation plumbing in `App.tsx` that
 [ADR 0074](0074-deep-links.md) introduced and that ADRs 0106, 0110, 0112, 0115, 0123, 0127
 and 0156 each extended by a field. The URL scheme itself is unchanged.
 
+Amended by [ADR 0325](0325-the-forecast-grows-from-its-tile.md): subscribers hear of a move
+through a presenter, which may animate it.
+
 ## Context
 
 `App.tsx` knew where the app was in sixteen separate `useState`s: the panel, the Settings

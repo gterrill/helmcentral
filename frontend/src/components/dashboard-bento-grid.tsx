@@ -512,7 +512,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
           border and would otherwise be cut off by the frame's overflow clamp. It
           hangs 12px above the card, about 14px once HERO_SCALE enlarges it. The
           frame is contained for the same reason as the grid tiles below. */}
-      <div className="bento-hero-frame h-full w-full overflow-hidden rounded-xl pt-4 contain-size contain-layout">
+      <div data-widget-cell={heroWidget.id} className="bento-hero-frame h-full w-full overflow-hidden rounded-xl pt-4 contain-size contain-layout">
         <div className="bento-hero-scale *:h-full">
           <TileErrorBoundary key={heroWidget.id} widget={heroWidget}>
             {renderWidget(heroWidget)}
@@ -567,6 +567,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
           {[...widgets].filter((w) => w.id !== heroId).sort((a, b) => a.y - b.y || a.x - b.x).map((w) => (
             <div
               key={w.id}
+              data-widget-cell={w.id}
               // min-w-0 so a `1fr` track cannot be widened by its content. A
               // grid column is minmax(auto, 1fr) by default, and auto resolves to
               // min-content: the engine cluster lays out on a fixed 520px canvas
@@ -629,7 +630,7 @@ export const DashboardBentoGrid = memo(function DashboardBentoGrid({ widgets, ed
                     Size is safe because the grid item fixes the height. No paint
                     containment: the tile title and its pills hang about 12px
                     above the card, past this wrapper's pt-2, and would be cut. */}
-                <div className="h-full pt-2 contain-size contain-layout *:h-full">
+                <div data-widget-cell={w.id} className="h-full pt-2 contain-size contain-layout *:h-full">
                   <TileHeightScope id={w.id} onReport={reportNeededHeight}>
                     <TileErrorBoundary key={w.id} widget={w}>
                       {renderWidget(w)}
