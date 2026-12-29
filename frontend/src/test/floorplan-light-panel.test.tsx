@@ -34,7 +34,7 @@ const SILENT: Reading = { state: 1, level: 0.6, age: 200 }
 function props(galley: Reading = ON, over: Partial<FloorplanTileProps> = {}): FloorplanTileProps {
   const age = galley.age ?? 1
   return {
-    config: { plan_id: 'plan-1', readings: [] }, plans: [PLAN], plansError: null,
+    config: { plans: ['plan-1'], readings: [] }, plans: [PLAN], plansError: null,
     values: { [`${GALLEY.path}.state`]: galley.state, [`${GALLEY.path}.dimmingLevel`]: galley.level, [`${DECK.path}.state`]: 0 },
     ages: { [`${GALLEY.path}.state`]: age, [`${GALLEY.path}.dimmingLevel`]: age, [`${DECK.path}.state`]: 1 },
     engines: {}, tanks: [], ctx: { items: [], profiles: [], reporting: null, loaded: true },
@@ -439,7 +439,7 @@ describe('sending', () => {
     await open()
     await press('On')
     const other = { ...PLAN, id: 'plan-2' }
-    await view.set(props(OFF, { config: { plan_id: 'plan-2', readings: [] }, plans: [PLAN, other] }))
+    await view.set(props(OFF, { config: { plans: ['plan-2'], readings: [] }, plans: [PLAN, other] }))
     await flush(50)
     noPanel()
     await open()

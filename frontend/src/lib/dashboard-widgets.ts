@@ -523,8 +523,14 @@ export const FLOORPLAN_BUILTINS = [
 
 export type FloorplanBuiltin = typeof FLOORPLAN_BUILTINS[number]['id']
 
-/** Caps mirroring floorplanMaxReadings and the label height bounds in backend/floorplan_widget.go. */
+/**
+ * Caps mirroring floorplanMaxReadings, floorplanMaxPlans, floorplanIDMaxLen and
+ * the label height bounds in backend/floorplan_widget.go. The readings cap
+ * applies to each level's pins, and to the column.
+ */
 export const FLOORPLAN_MAX_READINGS = 24
+export const FLOORPLAN_MAX_PLANS = 6
+const FLOORPLAN_ID_MAX_LENGTH = 64
 export const FLOORPLAN_LABEL_Y_MIN = -0.15
 export const FLOORPLAN_LABEL_Y_MAX = 1.15
 export const FLOORPLAN_LABEL_MAX_LENGTH = 48
@@ -535,6 +541,8 @@ export interface FloorplanPin {
   y: number
   label_y: number
   side: 'left' | 'right'
+  /** The id of the pin's level, one of the tile's plans. */
+  plan: string
 }
 
 /** One reading of a floorplan. No pin puts it in the column. */
@@ -549,8 +557,8 @@ export interface FloorplanReading {
 }
 
 export interface FloorplanWidgetConfig {
-  /** Empty while the tile has no plan chosen. */
-  plan_id: string
+  /** Plan ids, top level first; empty while none is chosen. */
+  plans: string[]
   readings: FloorplanReading[]
   /** The security alarm's Off / Aboard / Away switch on the tile; absent is off. */
   security_switch?: boolean
@@ -558,8 +566,13 @@ export interface FloorplanWidgetConfig {
 
 /** Mirrors validateFloorplanWidget in backend/floorplan_widget.go. */
 export function isValidFloorplanConfig(config: FloorplanWidgetConfig): boolean {
-  if (config.readings.length > FLOORPLAN_MAX_READINGS) return false
+  if (config.plans.length > FLOORPLAN_MAX_PLANS) return false
+  const levels = new Set(config.plans)
+  if (levels.size !== config.plans.length) return false
+  if (config.plans.some((id) => id === '' || id.length > FLOORPLAN_ID_MAX_LENGTH)) return false
   const builtins = new Set<string>()
+  // Readings by level; '' is the column.
+  const held = new Map<string, number>()
   return config.readings.every((r) => {
     if (r.kind === 'builtin') {
       if (!r.builtin || builtins.has(r.builtin)) return false
@@ -569,6 +582,11 @@ export function isValidFloorplanConfig(config: FloorplanWidgetConfig): boolean {
     }
     if (r.label.length > FLOORPLAN_LABEL_MAX_LENGTH) return false
     const p = r.pin
+    if (p && !levels.has(p.plan)) return false
+    const level = p?.plan ?? ''
+    const count = (held.get(level) ?? 0) + 1
+    held.set(level, count)
+    if (count > FLOORPLAN_MAX_READINGS) return false
     if (!p) return true
     return p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
       && p.label_y >= FLOORPLAN_LABEL_Y_MIN && p.label_y <= FLOORPLAN_LABEL_Y_MAX

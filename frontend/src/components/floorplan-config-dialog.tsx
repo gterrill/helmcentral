@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 
 import { EquipmentPicker, SELECT_CLASS } from '@/components/equipment-picker'
-import { Dot } from '@/components/floorplan-tile'
+import { Dot } from '@/components/floorplan-picture'
 import { ConfirmDelete } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -37,7 +37,7 @@ import { cn } from '@/lib/utils'
 /** The kinds of equipment with readings a floorplan can show. */
 const KINDS = SOURCE_KINDS.filter((k) => k !== 'ac' && k !== 'temperature' && k !== 'switch')
 
-const blank: FloorplanWidgetConfig = { plan_id: '', readings: [] }
+const blank: FloorplanWidgetConfig = { plans: [], readings: [] }
 
 interface FloorplanConfigDialogProps {
   widget: DashboardLayoutItem | null
@@ -64,14 +64,24 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
   const { saving, error: saveError, run } = useTileSave(widget.id)
   const { plans, error: plansError } = useFloorplans()
 
-  const plan = plans?.find((p) => p.id === config.plan_id)
+  // The one level the tile draws, and the dialog places pins on.
+  const planId: string | undefined = config.plans[0]
+  // The level its pins are on. Kept while no plan is chosen, so that choosing
+  // one again carries them over.
+  const pinnedLevel = useRef(planId)
+  const plan = plans?.find((p) => p.id === planId)
+  // A pin can't be saved on a plan the tile doesn't list: its reading goes to the column.
+  const kept: FloorplanWidgetConfig = {
+    ...config,
+    readings: config.readings.map((r) => (r.pin && !config.plans.includes(r.pin.plan) ? { ...r, pin: null } : r)),
+  }
   const reading = selected === null ? undefined : config.readings[selected]
   const pin = reading?.pin ?? null
 
   const heightText = height ?? (pin ? String(Math.round(pin.label_y * 100)) : '')
   const heightValue = heightText.trim() === '' ? NaN : Number(heightText) / 100
   const heightOk = !pin || (heightValue >= FLOORPLAN_LABEL_Y_MIN && heightValue <= FLOORPLAN_LABEL_Y_MAX)
-  const canSave = heightOk && isValidFloorplanConfig(config)
+  const canSave = heightOk && isValidFloorplanConfig(kept)
 
   const setReadings = (readings: FloorplanReading[]) => setConfig((prev) => ({ ...prev, readings }))
   const patchSelected = (patch: Partial<FloorplanReading>) =>
@@ -97,9 +107,21 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
     select(null)
   }
 
+  // Swapping the plan keeps the pins: they move to the new one.
+  const choosePlan = (id: string) => {
+    const from = pinnedLevel.current
+    if (id) pinnedLevel.current = id
+    setConfig((prev) => ({
+      ...prev,
+      plans: id ? [id] : [],
+      readings: id ? prev.readings.map((r) => (r.pin && r.pin.plan === from ? { ...r, pin: { ...r.pin, plan: id } } : r)) : prev.readings,
+    }))
+    setPlacing(false)
+  }
+
   const handleSave = () => {
     if (!canSave) return
-    void run(() => onSave({ ...config, readings: config.readings.map((r) => ({ ...r, label: r.label.trim() })) }))
+    void run(() => onSave({ ...kept, readings: kept.readings.map((r) => ({ ...r, label: r.label.trim() })) }))
   }
 
   const full = config.readings.length >= FLOORPLAN_MAX_READINGS
@@ -130,9 +152,9 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
           <PlanSection
             plans={plans}
             plansError={plansError}
-            planId={config.plan_id}
+            planId={planId ?? ''}
             canAdmin={canAdmin}
-            onChoose={(planId) => { setConfig((prev) => ({ ...prev, plan_id: planId })); setPlacing(false) }}
+            onChoose={choosePlan}
           />
 
           <Field orientation="horizontal">
@@ -261,7 +283,7 @@ function OpenDialog({ widget, ctx, canAdmin, onCancel, onSave }: FloorplanConfig
           {plan && (
             <Preview
               plan={plan}
-              pins={config.readings.flatMap((r, i) => (r.pin ? [{ index: i, pin: r.pin, name: names[i] }] : []))}
+              pins={config.readings.flatMap((r, i) => (r.pin?.plan === planId ? [{ index: i, pin: r.pin!, name: names[i] }] : []))}
               selected={selected}
               placing={placing}
               drag={drag}
@@ -481,13 +503,13 @@ function Preview({ plan, pins, selected, placing, drag, onPlace, onTapped, onSel
     }
     const at = tapFraction(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect(), plan.size)
     if (!at) return
-    onPlace(pin ? { ...pin, ...at } : defaultPin(at.x, at.y))
+    onPlace(pin ? { ...pin, ...at } : { ...defaultPin(at.x, at.y), plan: plan.id })
     onTapped()
   }
 
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!pin && !placing) return
-    const next = nudgePin(pin ?? defaultPin(0.5, 0.5), e.key)
+    const next = nudgePin(pin ?? { ...defaultPin(0.5, 0.5), plan: plan.id }, e.key)
     if (!next) return
     e.preventDefault()
     if (!drag.current) onPlace(next)

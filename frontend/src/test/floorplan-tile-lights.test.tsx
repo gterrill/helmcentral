@@ -56,7 +56,7 @@ function boat(galley: Now, deck: Now) {
 
 function props(galley: Now, deck: Now, over: Partial<FloorplanTileProps> = {}): FloorplanTileProps {
   return {
-    config: { plan_id: 'plan-1', readings: [DEPTH] }, plans: [PLAN], plansError: null, ...boat(galley, deck),
+    config: { plans: ['plan-1'], readings: [DEPTH] }, plans: [PLAN], plansError: null, ...boat(galley, deck),
     engines: {}, tanks: [], ctx: { items: [], profiles: [], reporting: null, loaded: true },
     distanceUnits: 'metric', night: false, editing: false, onConfigure: vi.fn(), ...over,
   }
@@ -260,10 +260,10 @@ describe('the wide layout\'s buttons', () => {
 })
 
 describe('what lies over the picture', () => {
-  const pinned: FloorplanReading = { kind: 'builtin', builtin: 'depth', label: '', pin: { x: 0.25, y: 0.5, label_y: 0.3, side: 'right' } }
+  const pinned: FloorplanReading = { kind: 'builtin', builtin: 'depth', label: '', pin: { x: 0.25, y: 0.5, label_y: 0.3, side: 'right', plan: 'plan-1' } }
 
   it('lets a tap through at the lines and the dots, and not at a label', async () => {
-    const { container } = render(<FloorplanTile {...props('on', 'off', { config: { plan_id: 'plan-1', readings: [pinned] } })} />)
+    const { container } = render(<FloorplanTile {...props('on', 'off', { config: { plans: ['plan-1'], readings: [pinned] } })} />)
     expect(container.querySelector('svg.absolute')).toHaveClass('pointer-events-none')
     expect(screen.getByTestId('pin-dot')).toHaveClass('pointer-events-none')
     expect(screen.getByTestId('pin-label')).not.toHaveClass('pointer-events-none')
@@ -273,7 +273,7 @@ describe('what lies over the picture', () => {
 
   it('lets a tap through at the dots of the list picture', () => {
     size.bodyWidth = 500
-    render(<FloorplanTile {...props('on', 'off', { config: { plan_id: 'plan-1', readings: [pinned] } })} />)
+    render(<FloorplanTile {...props('on', 'off', { config: { plans: ['plan-1'], readings: [pinned] } })} />)
     expect(screen.getByTestId('pin-dot')).toHaveClass('pointer-events-none')
   })
 })
@@ -349,7 +349,7 @@ describe('a light picture that fails to load', () => {
 describe('the live tile', () => {
   it('asks for the state and level of each light in its plan', () => {
     livePlans = [PLAN]
-    render(<LiveFloorplanTile config={{ plan_id: 'plan-1', readings: [DEPTH] }} ctx={{ items: [], profiles: [], reporting: null, loaded: true }}
+    render(<LiveFloorplanTile config={{ plans: ['plan-1'], readings: [DEPTH] }} ctx={{ items: [], profiles: [], reporting: null, loaded: true }}
       distanceUnits="metric" night={false} editing={false} onConfigure={() => {}} />)
     expect(asked).toHaveBeenLastCalledWith([
       'builtin:depth',

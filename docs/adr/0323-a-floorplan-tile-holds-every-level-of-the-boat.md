@@ -45,6 +45,9 @@ Beside each stands its name and:
   second line counts the rest, alarms apart from warnings: "1 more alarm, 1 more
   warning". It takes the colour of the worst it counts.
 
+The header says "Floorplan" on the overview and the level's name when one is open.
+Its light count covers every level, counting a circuit that is on two of them once.
+
 The tilt is for size. In a 1600 × 756 px tile, flat pictures come out about 450 px
 wide and tilted ones about 800.
 
@@ -80,9 +83,13 @@ The limit becomes 24 pinned readings a level, and 24 in the column.
 
 The settings dialog gains a list of levels to add, order and remove. Placing a pin
 works on the level selected there. Swapping a level's plan for a corrected one keeps
-its pins. Removing a level moves its readings to the column, and the dialog says so
-before it saves. If the column has no room for them, the dialog says how many to
-delete first and doesn't remove the level.
+its pins, and when the new picture has different proportions the dialog says "This
+picture is a different shape. Check the pins." Removing a level moves its readings to
+the column, and the dialog says so before it saves. If the column has no room for
+them, the dialog says how many to delete first and doesn't remove the level.
+
+The dialog also lists the uploaded plans this tile doesn't use, each with its upload
+date and **Delete**. Without that list, nobody could delete a replaced plan.
 
 ### 6. What is saved
 
@@ -156,6 +163,11 @@ The level names take 260 px beside the picture. ADR 0322's widths, heights and r
 for each label are measured on what is left, so a tile needs 1340 px to show an open
 level with labels and 1600 px to have the column beside it too.
 
+These widths are the tile's own. The code measures inside the tile's padding and
+border, 34 px less, and allows for it, so a 1600 px tile has the column beside the
+picture. Each level name also needs about 110 px of height, and a tile too short for
+all of its names gets the list.
+
 A tile that would get ADR 0322's list, on a phone or because it is too short, gets
 the overview as a list too: each level's tilted picture with its name, lights and
 readings under it, then the column's readings. An open level is ADR 0322's list,
@@ -180,9 +192,9 @@ doesn't hide a tank in the hulls.
 3. **Tile.** The overview, opening a level, and going back.
 4. **Dialog.** Levels, and pins by level.
 
-Steps 2 to 4 go out in one release. Today's tile reads only `plan_id`, so until the
-new tile is in, the server goes on accepting that form, and returns it for a tile with no
-more than one plan.
+Steps 2 to 4 go out in one release. The web app moves to `plans` first, still drawing
+one level, the top one. The server goes on reading `plan_id` from saved tiles and
+returns only the new form.
 
 ## To test at the boat
 

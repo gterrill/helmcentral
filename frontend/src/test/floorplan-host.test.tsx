@@ -15,7 +15,7 @@ vi.mock('@/components/floorplan-tile', () => ({
 }))
 
 const props = {
-  widget: { i: 'floorplan:a', id: 'floorplan:a', x: 0, y: 0, w: 12, h: 14, floorplan: { plan_id: 'plan-1', readings: [] } },
+  widget: { i: 'floorplan:a', id: 'floorplan:a', x: 0, y: 0, w: 12, h: 14, floorplan: { plans: ['plan-1'], readings: [] } },
   editing: false,
   interactive: true,
   distanceUnits: 'metric',

@@ -66,6 +66,10 @@ describe('a new tile starts as a draft', () => {
     expect(d.cluster?.corners).toEqual([])
   })
 
+  it('gives a floorplan no plan and no readings', () => {
+    expect(newTileDraft('floorplan', []).floorplan).toEqual({ plans: [], readings: [] })
+  })
+
   it('gives an indicator strip the full page width and one blank lamp', () => {
     const d = newTileDraft('lamps', [])
     expect([d.w, d.h]).toEqual([12, 3])

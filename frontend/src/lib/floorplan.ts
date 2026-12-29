@@ -212,6 +212,6 @@ export function nudgePin(pin: FloorplanPin, key: string): FloorplanPin | null {
 }
 
 /** A new pin's label stands clear of the picture on the nearer edge. */
-export function defaultPin(x: number, y: number): FloorplanPin {
+export function defaultPin(x: number, y: number): Omit<FloorplanPin, 'plan'> {
   return { x, y, label_y: y < 0.5 ? -0.1 : 1.1, side: x > 0.85 ? 'left' : 'right' }
 }
