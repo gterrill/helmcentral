@@ -5,7 +5,7 @@ import { DisplayTransformContext } from '@/components/display-shell'
 import { FloorplanTile, LiveFloorplanTile, type FloorplanTileProps } from '@/components/floorplan-tile'
 import type { FloorplanReading } from '@/lib/dashboard-widgets'
 import type { FloorplanLight, FloorplanSummary } from '@/lib/floorplan'
-import { stubFloorplanSize } from '@/test/helpers/floorplan-size'
+import { stubFloorplanSize, stubPictureBox } from '@/test/helpers/floorplan-size'
 import { stubApi } from '@/test/helpers/stub-api'
 
 const asked = vi.fn()
@@ -36,7 +36,7 @@ const DECK: FloorplanLight = { label: 'Deck', image: 'deck.webp', path: at('deck
 
 const PLAN: FloorplanSummary = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
-  lights: [GALLEY, DECK], uploaded_at: '2026-01-01T00:00:00Z',
+  lights: [GALLEY, DECK], uploaded_at: '2026-01-01T00:00:00Z', small: true,
 }
 
 const DEPTH: FloorplanReading = { kind: 'builtin', builtin: 'depth', label: '', pin: null }
@@ -73,9 +73,7 @@ const ringed = () => screen.queryAllByTestId('lamp-ring').map((r) => r.parentEle
 /** Presses and clicks the picture at a point of a 400 x 200 box in the screen's corner. */
 function tapPicture(x: number, y: number, { from = [x, y] }: { from?: number[] } = {}) {
   const box = base().parentElement!
-  box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON: () => ({}) })
-  Object.defineProperty(box, 'clientWidth', { configurable: true, value: 400 })
-  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 })
+  stubPictureBox(box)
   fireEvent.pointerDown(box, { clientX: from[0], clientY: from[1] })
   fireEvent.click(box, { clientX: x, clientY: y })
 }

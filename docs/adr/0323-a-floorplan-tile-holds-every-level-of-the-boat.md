@@ -66,6 +66,11 @@ levels** goes back.
 A new warning never changes the level by itself. The picture must not move under a
 hand that is reaching for a light.
 
+For 0.6 seconds after a level opens or closes, the tile ignores presses on whatever
+has moved. The second tap of a double tap would otherwise open a pump's panel or
+another level. In a wide tile the security switch never moves, so it always answers.
+The list scrolls, and a second tap there could land on **Off**, so it waits too.
+
 ### 4. Going back by itself
 
 After two minutes untouched, the tile returns to the overview. It waits while a
@@ -165,8 +170,9 @@ level with labels and 1600 px to have the column beside it too.
 
 These widths are the tile's own. The code measures inside the tile's padding and
 border, 34 px less, and allows for it, so a 1600 px tile has the column beside the
-picture. Each level name also needs about 110 px of height, and a tile too short for
-all of its names gets the list.
+picture. Each level name also needs about 110 px of height, and **All levels** a
+little more. When the column stands below, the names keep their height and the
+readings scroll in what is left. A tile too short for that gets the list.
 
 A tile that would get ADR 0322's list, on a phone or because it is too short, gets
 the overview as a list too: each level's tilted picture with its name, lights and

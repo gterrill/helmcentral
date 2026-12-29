@@ -2,14 +2,16 @@ import { Map as MapIcon, Settings2 } from 'lucide-react'
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { DisplayTransformContext } from '@/components/display-shell'
+import { LevelList, LevelNames, LevelPlates, LevelTabs, type Level } from '@/components/floorplan-levels'
 import { FloorplanLightPanel } from '@/components/floorplan-light-panel'
-import { isAbove, isBelow, lampTapped, ListPicture, Stage, useFailedPicture, useLayoutSize, type LightNow } from '@/components/floorplan-picture'
+import { isAbove, isBelow, lampTapped, ListPicture, Stage, stagePlace, useFailedPicture, useLayoutSize, useTwoSizes, type LightNow } from '@/components/floorplan-picture'
 import { ReadingList, type Entry, type Pinned, type PumpButton } from '@/components/floorplan-reading-list'
 import { PumpsFeed, TankPumpsButton, type PumpsFed } from '@/components/floorplan-tank-pumps'
 import { LiveSecurityAlarmControl } from '@/components/security-alarm-tile'
 import { Button } from '@/components/ui/button'
 import { Popover } from '@/components/ui/popover'
 import { Tile, tilePillButtonClass } from '@/components/ui/tile'
+import { useFloorplanLevel, useLevelArrival } from '@/hooks/use-floorplan-level'
 import { useFloorplanLight } from '@/hooks/use-floorplan-light'
 import { useFloorplans } from '@/hooks/use-floorplans'
 import { useEngineStatuses, useGaugeSubset, type EngineStatus } from '@/hooks/use-gauge-values'
@@ -17,7 +19,8 @@ import type { Pump } from '@/hooks/use-pumps-state'
 import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
-import { floorplanLayout, floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
+import { floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
+import { circuitStates, levelPlates, levelsBand, levelsLayout, plateSize, READINGS_BAND, SWITCH_BAND } from '@/lib/floorplan-levels'
 import { lightPaths, lightState, lightsSummary, showLight } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading } from '@/lib/floorplan-readings'
 import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
@@ -55,6 +58,8 @@ export interface FloorplanTileProps {
 
 /** The light whose panel is, or last was, open. */
 interface PanelAt {
+  /** The plan it is a light of. */
+  plan: string
   light: number
   anchor: Element
   /** The button it was opened from, to give the focus back to. */
@@ -63,6 +68,11 @@ interface PanelAt {
   open: boolean
 }
 
+interface Box { x: number; y: number; width: number; height: number }
+/** The transform that draws a picture placed at `at` as though it were at `from`. */
+const drawnAs = (from: Box, at: Box) =>
+  `translate(${from.x - at.x}px, ${from.y - at.y}px) scale(${from.width / at.width}, ${from.height / at.height})`
+
 /** One number for each panel opened by any tile. */
 let panelsOpened = 0
 
@@ -70,15 +80,62 @@ export const FloorplanTile = memo(function FloorplanTile({
   config, plans, plansError, values, ages, engines, tanks, ctx, distanceUnits, night, editing, onConfigure,
   readOnly, onOpenSecuritySettings, pumps = NO_PUMPS, pumpsLive = false, interactive = false,
 }: FloorplanTileProps) {
-  const [bodyRef, body] = useLayoutSize()
+  const [sizedRef, body] = useLayoutSize()
   const [areaRef, area] = useLayoutSize()
   const [failed, setFailed] = useFailedPicture()
+  // The whole tile, its header too, for what is touched and where the focus is.
+  const [root, setRoot] = useState<Element | null>(null)
+  const bodyRef = useCallback((el: HTMLDivElement | null) => {
+    sizedRef(el)
+    setRoot(el && (el.closest('[data-slot="card"]') ?? el))
+  }, [sizedRef])
 
-  // The one level the tile draws: the top one.
-  const planId: string | undefined = config.plans[0]
+  const wall = useContext(DisplayTransformContext)
+  const pageActive = useWallPageActive()
+  const [panel, setPanel] = useState<PanelAt | null>(null)
+  // A tank's pumps (ADR 0322 §6). Only one panel, a light's or a tank's, is open.
+  const [openTank, setOpenTank] = useState<{ key: number; id: string } | null>(null)
+
+  // With several plans the tile opens on all of them, and one level at a time
+  // is opened from there (ADR 0323). With one plan it is that plan and no more.
+  const multi = config.plans.length > 1
+  // The button to focus once the level has changed: the one pressed goes with it.
+  // When the tile goes back by itself, the page stays where it is being read.
+  const focusNext = useRef<{ attribute: 'data-level-name' | 'data-level-tab'; id: string; preventScroll: boolean } | null>(null)
+  const { level, open, back } = useFloorplanLevel({
+    planIds: config.plans,
+    holding: panel?.open === true || openTank !== null,
+    editing,
+    pageActive,
+    root,
+    onReturn: (from, byItself) => {
+      const focused = document.activeElement
+      if (root?.contains(focused) && focused?.closest('[data-level-view]')) focusNext.current = { attribute: 'data-level-name', id: from, preventScroll: byItself }
+    },
+  })
+  const arrival = useLevelArrival(level)
+  const openFromList = (id: string) => {
+    focusNext.current = { attribute: 'data-level-tab', id, preventScroll: false }
+    open(id)
+  }
+  useLayoutEffect(() => {
+    if (focusNext.current === null) return
+    const { attribute, id, preventScroll } = focusNext.current
+    focusNext.current = null
+    for (const el of root?.querySelectorAll<HTMLElement>(`[${attribute}]`) ?? []) {
+      if (el.getAttribute(attribute) === id) el.focus({ preventScroll })
+    }
+  }, [level, root])
+
+  // The plan drawn: the only one, or the level that is open.
+  const planId: string | undefined = multi ? level ?? undefined : config.plans[0]
   const plan = plans?.find((p) => p.id === planId)
+  const sizes = useTwoSizes(
+    multi && plan ? floorplanPictureUrl(plan, night) : null,
+    multi && plan?.small ? floorplanPictureUrl(plan, night, true) : null,
+  )
   const src = plan ? floorplanPictureUrl(plan, night) : null
-  const picture = plan && src !== failed ? plan : null
+  const picture = plan && (multi ? !sizes.failed : src !== failed) ? plan : null
   const title = plan?.name ?? 'Floorplan'
 
   const entries: Entry[] = config.readings.map((reading: FloorplanReading, key) => {
@@ -99,28 +156,68 @@ export const FloorplanTile = memo(function FloorplanTile({
       tank: { id, name, level, pumps: onTank },
     }
   })
-  const pinned = entries.filter((e): e is Pinned => e.pin !== null)
-  const column = entries.filter((e) => !e.pin)
-  const busiest = Math.max(pinned.filter(isAbove).length, pinned.filter(isBelow).length)
-  const layout: FloorplanLayout = picture ? floorplanLayout(body.w, body.h, busiest) : 'list'
+  /** The listed level a reading is pinned on; null for one in the column. */
+  const levelOf = ({ pin }: FloorplanReading) => (pin && config.plans.includes(pin.plan) ? pin.plan : null)
+  const pinsOn = (id: string | undefined) => config.readings.flatMap(({ pin }, i): Pinned[] => (pin && pin.plan === id ? [{ ...entries[i], pin }] : []))
+  const pinned = pinsOn(planId)
+  const column = entries.filter((_, i) => levelOf(config.readings[i]) === null)
+  // The fuller row of labels on any level, so the column stays put whichever is open.
+  const busiest = Math.max(0, ...config.plans.flatMap((id) => {
+    const pins = pinsOn(id)
+    return [pins.filter(isAbove).length, pins.filter(isBelow).length]
+  }))
+  // With several levels, no picture or plan changes the layout.
+  let layout: FloorplanLayout = 'list'
+  // The least room for what goes under the picture of several levels.
+  const band = config.security_switch ? SWITCH_BAND : column.length > 0 ? READINGS_BAND : 0
+  if (multi ? plans : picture) layout = levelsLayout(body.w, body.h, config.plans.length, busiest, band)
+  const overview = multi && level === null && plans !== null
+
+  const lightsOf = (of: FloorplanSummary | undefined): LightNow[] =>
+    of?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? []
+  const levels: Level[] = !multi || !plans ? [] : config.plans.map((id) => {
+    const found = plans.find((p) => p.id === id)
+    return {
+      id,
+      plan: found,
+      lights: lightsOf(found),
+      readings: pinsOn(id).map((e) => e.shown),
+    }
+  })
+  // Where each level's picture sits on the wide overview, and where it goes
+  // from and back to when it is opened.
+  const { rows, plates } = levelPlates(area, levels.map((l) => l.plan ?? null))
+  let growFrom: string | undefined
+  let shrinkBack: { id: string; from: string } | null = null
+  const moving = levels.findIndex((l) => l.id === (level ?? arrival.left))
+  const movingPlan = levels[moving]?.plan
+  const plate = plates[moving]
+  if (movingPlan && plate) {
+    const stage = stagePlace(area, movingPlan.size, pinsOn(movingPlan.id))
+    const big = { x: stage.left, y: stage.y, width: stage.width, height: stage.height }
+    const small = { x: plate.x, y: plate.y, ...plateSize(movingPlan, plate) }
+    // Labels can leave a small tile no room for the picture.
+    if (stage.width <= 0) shrinkBack = null
+    else if (level !== null) growFrom = drawnAs(small, big)
+    else shrinkBack = { id: movingPlan.id, from: drawnAs(big, small) }
+  }
 
   // Known from the plan, so they are listed whether or not its picture loads.
-  const lights: LightNow[] = plan?.lights.map((light) => ({ light, state: lightState(light, { values, ages }) })) ?? []
+  const lights = lightsOf(plan)
   const lightEntries: Entry[] = lights.map(({ light, state }, key) => ({ key, pin: null, shown: showLight(light, state) }))
   const states = lights.map((l) => l.state)
-  const summary = lightsSummary(states)
+  // The header speaks of every level, a circuit that is on two of them once.
+  const summary = lightsSummary(multi ? circuitStates(levels.flatMap((l) => l.lights)) : states)
 
   // Switching a light (ADR 0322 §5).
   const pictureBox = useRef<HTMLDivElement>(null)
-  const wall = useContext(DisplayTransformContext)
-  const pageActive = useWallPageActive()
-  const { commands, send, dismiss } = useFloorplanLight(planId ?? '', states)
-  const [panel, setPanel] = useState<PanelAt | null>(null)
+  const lightStates = Object.fromEntries(config.plans.map((id) => [id, lightsOf(plans?.find((p) => p.id === id)).map((l) => l.state)]))
+  const { commands, send, dismiss } = useFloorplanLight(lightStates)
   const [focused, setFocused] = useState<number | null>(null)
-  const openLight = panel?.open ? panel.light : null
+  // A button that goes away sends no blur.
+  useEffect(() => setFocused(null), [planId, editing])
+  const openLight = panel?.open && panel.plan === planId ? panel.light : null
 
-  // A tank's pumps (ADR 0322 §6). Only one panel, a light's or a tank's, is open.
-  const [openTank, setOpenTank] = useState<{ key: number; id: string } | null>(null)
   const pumpsTappable = interactive && !editing
   // Its button has gone, so its panel must not come back with it.
   if (openTank && !(pumpsTappable && entries.some((e) => e.key === openTank.key && e.tank?.id === openTank.id))) setOpenTank(null)
@@ -128,14 +225,14 @@ export const FloorplanTile = memo(function FloorplanTile({
   const openPanel = (light: number, anchor: Element, opener: HTMLElement | null) => {
     setOpenTank(null)
     const seq = openLight === light && panel ? panel.seq : ++panelsOpened
-    setPanel({ light, anchor, opener, seq, open: true })
+    setPanel({ plan: planId ?? '', light, anchor, opener, seq, open: true })
   }
   const closePanel = useCallback(() => setPanel((now) => (now?.open ? { ...now, open: false } : now)), [])
   // Once a panel has left a light, the failure it showed there is done with.
   useEffect(() => {
     if (openLight === null) return
-    return () => dismiss(openLight)
-  }, [openLight, dismiss])
+    return () => dismiss(planId ?? '', openLight)
+  }, [planId, openLight, dismiss])
   // Where the last press began. A mouse drag on the slider can end anywhere,
   // and Safari then sends its click to the page behind.
   const pressedInPanel = useRef(false)
@@ -166,7 +263,7 @@ export const FloorplanTile = memo(function FloorplanTile({
       else closePanel()
     }
     : undefined
-  const onPicture = { lights, ringed: [openLight, focused], boxRef: pictureBox, onTap: tap }
+  const onPicture = { lights, ringed: [openLight, focused], boxRef: pictureBox, onTap: tap, sizes: multi ? sizes : undefined }
 
   const lightButton = (light: number): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
     // Said outright: a name made up from the row's parts gains stray spaces.
@@ -180,7 +277,7 @@ export const FloorplanTile = memo(function FloorplanTile({
     onFocus: () => setFocused(light),
     onBlur: () => setFocused(null),
   })
-  const shownPanel = panel && lights[panel.light] ? panel : null
+  const shownPanel = panel && panel.plan === planId && lights[panel.light] ? panel : null
 
   const pumpButton: PumpButton | undefined = pumpsTappable
     ? ({ key, shown, tank }, place) => tank && (
@@ -215,21 +312,46 @@ export const FloorplanTile = memo(function FloorplanTile({
     : undefined
 
   let problem: string | null = null
-  if (planId !== undefined && !plan) {
-    if (plans) problem = 'Floorplan not found'
-    else if (plansError) problem = `Couldn't load the floorplans: ${plansError}`
-    else problem = 'Loading the floorplan…'
+  if (!plans && config.plans.length > 0) {
+    problem = plansError ? `Couldn't load the floorplans: ${plansError}` : 'Loading the floorplan…'
+  } else if (planId !== undefined && !plan) {
+    problem = 'Floorplan not found'
   } else if (plan && !picture) {
     problem = "The picture couldn't be loaded."
   }
+  // A wide tile of several levels says it where the picture would be.
+  const wideLevels = multi && layout !== 'list'
+  const openLevelMissing = wideLevels && level !== null && !picture
 
   // Padded so a button's focus ring isn't cut off by the box that scrolls.
   const security = config.security_switch ? (
-    <div className={cn('flex w-full shrink-0 flex-col gap-1 p-[3px]', layout !== 'list' && 'max-w-60')}>
+    <div data-stays-put="" className={cn('flex w-full shrink-0 flex-col gap-1 p-[3px]', layout !== 'list' && 'max-w-60')}>
       <h3 className="text-xs text-muted-foreground">Security alarm</h3>
       <LiveSecurityAlarmControl readOnly={readOnly} onOpenSettings={onOpenSecuritySettings} />
     </div>
   ) : null
+
+  // Beside a wide picture the lamps say this to the eye; the list says it to a screen reader.
+  const lightList = lightEntries.length > 0 ? (
+    <div data-level-view={multi ? '' : undefined} className={layout === 'list' || openLevelMissing ? 'flex w-full shrink-0 flex-col gap-2' : 'sr-only'}>
+      <h3 className="text-xs text-muted-foreground">Lights</h3>
+      <ReadingList entries={lightEntries} label="Lights" flow="columns" control={editing ? undefined : lightButton} />
+    </div>
+  ) : null
+
+  // For a moment after a level opens or closes, a press was meant for what stood
+  // there before. A keyboard's press (detail 0) was not aimed at a place. In a
+  // wide tile the security switch never moves, nor do the names from one level
+  // to the next. The list scrolls, so nothing in it is sure to have stayed.
+  const pressedTooSoon = (e: React.MouseEvent<HTMLElement>) => {
+    if (!multi || arrival.settled || e.detail === 0) return
+    // A dialog's presses pass through here too, but it lies over the tile.
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return
+    if (layout !== 'list' && e.target.closest(arrival.switched ? '[data-stays-put], [data-level-switcher]' : '[data-stays-put]')) return
+    e.stopPropagation()
+  }
+
+  const levelsNav = { levels, onOpen: editing ? undefined : open }
 
   return (
     <Tile
@@ -256,6 +378,7 @@ export const FloorplanTile = memo(function FloorplanTile({
         ref={bodyRef}
         data-testid="floorplan-body"
         data-layout={layout}
+        onClickCapture={pressedTooSoon}
         className={cn(
           'flex min-h-0 min-w-0 flex-1 gap-4 pt-2',
           layout === 'beside' ? 'flex-row' : 'flex-col',
@@ -263,13 +386,14 @@ export const FloorplanTile = memo(function FloorplanTile({
         )}
       >
         {layout === 'list' && security}
-        {planId === undefined && (
+        {multi && plans && layout === 'list' && level !== null && <LevelTabs levels={levels} open={level} onOpen={open} onAll={back} />}
+        {config.plans.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-4 text-center">
             <p className="text-sm text-muted-foreground">No floorplan chosen.</p>
             <Button type="button" variant="outline" onClick={onConfigure}>Choose a floorplan</Button>
           </div>
         )}
-        {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
+        {problem && !wideLevels && <p className="text-sm text-muted-foreground">{problem}</p>}
 
         {layout === 'beside' && (
           <div className="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto">
@@ -278,34 +402,56 @@ export const FloorplanTile = memo(function FloorplanTile({
             <div className="my-auto"><ReadingList entries={column} label="Readings" pumpButton={pumpButton} /></div>
           </div>
         )}
-        {picture && layout !== 'list' && (
+        {!multi && picture && layout !== 'list' && (
           <div ref={areaRef} className="relative min-h-0 min-w-0 flex-1">
             <Stage area={area} plan={picture} night={night} {...onPicture} pinned={pinned} pumpButton={pumpButton} onError={() => setFailed(src)} />
           </div>
         )}
-        {layout === 'below' && (
+        {wideLevels && (
+          <div className="flex min-h-0 min-w-0 flex-1 gap-4">
+            <div ref={areaRef} data-level-view={level !== null ? '' : undefined} className="relative min-h-0 min-w-0 flex-1">
+              {level === null && (
+                <LevelPlates levels={levels} rows={rows} plates={plates} night={night} back={shrinkBack} onOpen={levelsNav.onOpen} />
+              )}
+              {level !== null && picture && (
+                <Stage key={level} area={area} plan={picture} night={night} {...onPicture} from={growFrom} pinned={pinned} pumpButton={pumpButton} />
+              )}
+              {openLevelMissing && (
+                <div className="flex h-full flex-col items-center justify-center-safe gap-3 overflow-y-auto">
+                  <p className="text-sm text-muted-foreground">{problem}</p>
+                  {pinned.length > 0 && <ReadingList entries={pinned} label="Readings on this level" flow="row" pumpButton={pumpButton} />}
+                  {lightList}
+                </div>
+              )}
+            </div>
+            <LevelNames {...levelsNav} open={level} onAll={back} />
+          </div>
+        )}
+        {layout === 'below' && (!multi || band > 0) && (
           <div className="flex shrink-0 items-start gap-8">
             {security}
             {/* Only the readings are capped and scroll: the switch says last why a press was refused. */}
-            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
+            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: multi ? levelsBand(body.h, config.plans.length) : body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
           </div>
         )}
 
-        {layout === 'list' && (
+        {layout === 'list' && overview && (
           <>
-            {picture && (
-              <ListPicture plan={picture} night={night} {...onPicture} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
-            )}
-            {entries.length > 0 && <ReadingList entries={[...pinned, ...column]} label="Readings" flow="columns" pumpButton={pumpButton} />}
+            <LevelList {...levelsNav} onOpen={editing ? undefined : openFromList} night={night} />
+            {column.length > 0 && <ReadingList entries={column} label="Readings" flow="columns" pumpButton={pumpButton} />}
           </>
         )}
-        {/* Beside a wide picture the lamps say this to the eye; the list says it to a screen reader. */}
-        {lightEntries.length > 0 && (
-          <div className={layout === 'list' ? 'flex shrink-0 flex-col gap-2' : 'sr-only'}>
-            <h3 className="text-xs text-muted-foreground">Lights</h3>
-            <ReadingList entries={lightEntries} label="Lights" flow="columns" control={editing ? undefined : lightButton} />
+        {layout === 'list' && !overview && (
+          // Its own box only for the focus to tell what goes away with the level.
+          <div className="contents" data-level-view={multi ? '' : undefined}>
+            {picture && (
+              <ListPicture key={picture.id} plan={picture} night={night} {...onPicture} pinned={pinned} short={security !== null} onError={() => setFailed(src)} />
+            )}
+            {/* Until the plans are known no level is, so every reading is listed. */}
+            {entries.length > 0 && <ReadingList entries={multi && !plans ? entries : [...pinned, ...column]} label="Readings" flow="columns" pumpButton={pumpButton} />}
           </div>
         )}
+        {!openLevelMissing && lightList}
         {shownPanel && (
           <Popover
             open={shownPanel.open}
@@ -334,8 +480,8 @@ export const FloorplanTile = memo(function FloorplanTile({
               state={lights[shownPanel.light].state}
               open={shownPanel.open}
               readOnly={readOnly ?? false}
-              sent={commands[shownPanel.light]}
-              onSend={(command) => send(shownPanel.light, lights[shownPanel.light].light.label, command, lights[shownPanel.light].state)}
+              sent={commands[planId ?? '']?.[shownPanel.light]}
+              onSend={(command) => send(planId ?? '', shownPanel.light, lights[shownPanel.light].light.label, command, lights[shownPanel.light].state)}
             />
           </Popover>
         )}
@@ -349,9 +495,11 @@ export const LiveFloorplanTile = memo(function LiveFloorplanTile({
 }: Pick<FloorplanTileProps, 'config' | 'ctx' | 'distanceUnits' | 'night' | 'editing' | 'onConfigure' | 'readOnly' | 'interactive' | 'onOpenSecuritySettings'>) {
   const { plans, error } = useFloorplans()
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
-  const planId: string | undefined = config.plans[0]
-  const plan = plans?.find((p) => p.id === planId)
-  const paths = useMemo(() => [...bound.flatMap((b) => b.paths), ...(plan?.lights.flatMap(lightPaths) ?? [])], [bound, plan])
+  const paths = useMemo(() => {
+    // Every level's lights: the overview and the header speak of them all.
+    const lights = config.plans.flatMap((id) => plans?.find((p) => p.id === id)?.lights ?? [])
+    return [...bound.flatMap((b) => b.paths), ...new Set(lights.flatMap(lightPaths))]
+  }, [bound, config, plans])
   const { values, ages } = useGaugeSubset(paths)
   const engines = useEngineStatuses(paths.map(propulsionId).filter((id): id is string => id !== null))
   const tanks = useTankAlarmLevels()

@@ -31,7 +31,7 @@ const size = stubFloorplanSize()
 
 const PLAN: FloorplanSummary = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
-  lights: [], uploaded_at: '2026-01-01T00:00:00Z',
+  lights: [], uploaded_at: '2026-01-01T00:00:00Z', small: true,
 }
 
 const ctx: EquipmentTileContext = {
@@ -323,12 +323,9 @@ describe('a tile with one level on show', () => {
   const SPOT = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const }
   const UNDER: FloorplanSummary = { ...PLAN, id: 'plan-2', name: 'Accommodations' }
 
-  it.each([
-    ['a plan the tile does not list', ['plan-1'], 'gone'],
-    ['a second plan', ['plan-1', 'plan-2'], 'plan-2'],
-  ])('keeps a pin on %s in the column', (_name, plans, pinPlan) => {
-    const readings = [built('depth', SPOT), built('pressure', SPOT, pinPlan)]
-    render(<FloorplanTile {...props(readings, { config: { plans, readings }, plans: [PLAN, UNDER] })} />)
+  it('keeps a pin on a plan the tile does not list in the column', () => {
+    const readings = [built('depth', SPOT), built('pressure', SPOT, 'gone')]
+    render(<FloorplanTile {...props(readings, { config: { plans: ['plan-1'], readings }, plans: [PLAN, UNDER] })} />)
     expect(screen.getByRole('img', { name: 'Main deck' })).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: 'Accommodations' })).toBeNull()
     expect(screen.getAllByTestId('pin-dot')).toHaveLength(1)

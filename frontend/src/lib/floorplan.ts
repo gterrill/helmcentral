@@ -24,6 +24,10 @@ export interface FloorplanSummary {
   day: string
   lights: FloorplanLight[]
   uploaded_at: string
+  /** Metres from the stern to the picture's left and right edges, when the package says. */
+  span?: [number, number]
+  /** Its pictures have small copies. A plan uploaded before they were made has none. */
+  small: boolean
 }
 
 export type FloorplanLayout = 'beside' | 'below' | 'list'
@@ -120,12 +124,13 @@ export function fitPicture(area: { w: number; h: number }, aspect: number, above
   return { height, above: room(above, height), below: room(below, height) }
 }
 
-export function floorplanFileUrl(plan: FloorplanSummary, file: string): string {
-  return `${apiBaseUrl}/api/floorplans/${encodeURIComponent(plan.id)}/${encodeURIComponent(file)}`
+/** `small` asks for the 1100 px copy the overview is drawn from. */
+export function floorplanFileUrl(plan: FloorplanSummary, file: string, small = false): string {
+  return `${apiBaseUrl}/api/floorplans/${encodeURIComponent(plan.id)}/${encodeURIComponent(file)}${small ? '?size=small' : ''}`
 }
 
-export function floorplanPictureUrl(plan: FloorplanSummary, night: boolean): string {
-  return floorplanFileUrl(plan, night ? plan.night : plan.day)
+export function floorplanPictureUrl(plan: FloorplanSummary, night: boolean, small = false): string {
+  return floorplanFileUrl(plan, night ? plan.night : plan.day, small)
 }
 
 interface Box { left: number; top: number; width: number; height: number }

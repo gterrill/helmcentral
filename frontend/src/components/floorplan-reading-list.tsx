@@ -30,7 +30,7 @@ export function Value({ shown, className }: { shown: ShownReading; className: st
 /** Read out in order: the name, the value, why there is none, and the warning. */
 export const Pause = () => <span className="sr-only">, </span>
 
-export function Warning({ shown }: { shown: ShownReading }) {
+export function Warning({ shown }: { shown: Pick<ShownReading, 'levelPhrase' | 'severity'> }) {
   if (!shown.levelPhrase) return null
   return (
     <span role="img" aria-label={shown.levelPhrase} className={cn('inline-flex shrink-0', severityTextClass(shown.severity ?? null, 'text-foreground'))}>
