@@ -77,10 +77,17 @@ func (c *dashboardFloorplanConfig) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*c = dashboardFloorplanConfig(in.saved)
-	if c.Plans != nil || in.PlanID == nil {
+	// The web app reads the length of both lists, so neither is written as null.
+	if c.Readings == nil {
+		c.Readings = []floorplanReading{}
+	}
+	if c.Plans != nil {
 		return nil
 	}
 	c.Plans = []string{}
+	if in.PlanID == nil {
+		return nil
+	}
 	if *in.PlanID != "" {
 		c.Plans = []string{*in.PlanID}
 	}
@@ -94,43 +101,6 @@ func (c *dashboardFloorplanConfig) UnmarshalJSON(data []byte) error {
 		}
 	}
 	return nil
-}
-
-// MarshalJSON writes the one-plan form while a tile has at most one plan,
-// because the web app reads only "plan_id". It goes when the tile reads
-// "plans".
-func (c dashboardFloorplanConfig) MarshalJSON() ([]byte, error) {
-	type saved dashboardFloorplanConfig
-	if len(c.Plans) > 1 {
-		return json.Marshal(saved(c))
-	}
-	type oldPin struct {
-		floorplanPin
-		Plan string `json:"plan,omitempty"` // left empty, to hide the pin's own
-	}
-	type oldReading struct {
-		floorplanReading
-		Pin *oldPin `json:"pin"`
-	}
-	out := struct {
-		PlanID         string       `json:"plan_id"`
-		Readings       []oldReading `json:"readings"`
-		SecuritySwitch bool         `json:"security_switch,omitempty"`
-	}{SecuritySwitch: c.SecuritySwitch}
-	if len(c.Plans) == 1 {
-		out.PlanID = c.Plans[0]
-	}
-	if c.Readings != nil {
-		out.Readings = []oldReading{}
-	}
-	for _, r := range c.Readings {
-		old := oldReading{floorplanReading: r}
-		if r.Pin != nil {
-			old.Pin = &oldPin{floorplanPin: *r.Pin}
-		}
-		out.Readings = append(out.Readings, old)
-	}
-	return json.Marshal(out)
 }
 
 func validateFloorplanWidget(w dashboardLayoutItem) string {

@@ -53,12 +53,13 @@ const tanks = [{ id: 'fuel.0', kind: 'fuel', warn_percent: 50, alarm_percent: 20
 
 const TANK: FloorplanReading = { kind: 'equipment', equipment_id: 'tank-1', suffix: 'currentLevel', label: '', pin: null }
 const COOLANT: FloorplanReading = { kind: 'equipment', equipment_id: 'eng-1', suffix: 'temperature', label: 'Coolant', pin: null }
-const built = (builtin: string, pin: FloorplanReading['pin'] = null): FloorplanReading => ({ kind: 'builtin', builtin: builtin as never, label: '', pin })
+type Spot = Omit<NonNullable<FloorplanReading['pin']>, 'plan'>
+const built = (builtin: string, pin: Spot | null = null, plan = 'plan-1'): FloorplanReading => ({ kind: 'builtin', builtin: builtin as never, label: '', pin: pin && { ...pin, plan } })
 const TANK_PATH = 'tanks.fuel.0.currentLevel'
 const COOLANT_PATH = 'propulsion.port.temperature'
 
 function props(readings: FloorplanReading[], over: Partial<FloorplanTileProps> = {}): FloorplanTileProps {
-  const config: FloorplanWidgetConfig = { plan_id: 'plan-1', readings }
+  const config: FloorplanWidgetConfig = { plans: ['plan-1'], readings }
   return {
     config, plans: [PLAN], plansError: null, values: {}, ages: {}, engines: {}, tanks, ctx,
     distanceUnits: 'metric', night: false, editing: false, onConfigure: vi.fn(), ...over,
@@ -312,9 +313,27 @@ describe('the picture', () => {
 
   it('asks for a plan when none is chosen', () => {
     const onConfigure = vi.fn()
-    render(<FloorplanTile {...props([], { config: { plan_id: '', readings: [] }, onConfigure })} />)
+    render(<FloorplanTile {...props([], { config: { plans: [], readings: [] }, onConfigure })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Choose a floorplan' }))
     expect(onConfigure).toHaveBeenCalled()
+  })
+})
+
+describe('a tile with one level on show', () => {
+  const SPOT = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const }
+  const UNDER: FloorplanSummary = { ...PLAN, id: 'plan-2', name: 'Accommodations' }
+
+  it.each([
+    ['a plan the tile does not list', ['plan-1'], 'gone'],
+    ['a second plan', ['plan-1', 'plan-2'], 'plan-2'],
+  ])('keeps a pin on %s in the column', (_name, plans, pinPlan) => {
+    const readings = [built('depth', SPOT), built('pressure', SPOT, pinPlan)]
+    render(<FloorplanTile {...props(readings, { config: { plans, readings }, plans: [PLAN, UNDER] })} />)
+    expect(screen.getByRole('img', { name: 'Main deck' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Accommodations' })).toBeNull()
+    expect(screen.getAllByTestId('pin-dot')).toHaveLength(1)
+    expect(within(screen.getByRole('list', { name: 'Readings on the picture' })).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(screen.getByRole('list', { name: 'Readings' })).getByRole('listitem')).toHaveTextContent('Pressure')
   })
 })
 
@@ -322,7 +341,7 @@ const alarm = (over: Partial<SecurityStatus> = {}): SecurityStatus => ({
   set_up: true, mode: 'off', effective: 'off', away_in_seconds: 0, recorder: 'ok', ntfy_on: true, ...over,
 })
 const switched = (readings: FloorplanReading[], over: Partial<FloorplanTileProps> = {}, planId = 'plan-1') =>
-  props(readings, { config: { plan_id: planId, readings, security_switch: true }, ...over })
+  props(readings, { config: { plans: planId ? [planId] : [], readings, security_switch: true }, ...over })
 
 const securityGroup = () => screen.getByRole('group', { name: 'Security alarm' })
 const precedes = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
@@ -393,7 +412,7 @@ describe('the security alarm switch', () => {
     ['off', { security_switch: false }],
     ['absent', {}],
   ])('is not there when the option is %s', (_name, option) => {
-    render(<FloorplanTile {...props([built('depth')], { config: { plan_id: 'plan-1', readings: [built('depth')], ...option } })} />)
+    render(<FloorplanTile {...props([built('depth')], { config: { plans: ['plan-1'], readings: [built('depth')], ...option } })} />)
     expect(screen.queryByRole('group', { name: 'Security alarm' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Security alarm' })).toBeNull()
   })
@@ -461,7 +480,7 @@ describe('the security alarm switch', () => {
 
 const BLACK_PATH = 'tanks.blackWater.1.currentLevel'
 const BLACK: FloorplanReading = { kind: 'equipment', equipment_id: 'black-1', suffix: 'currentLevel', label: '', pin: null }
-const pinnedBlack = (label_y = 1.1): FloorplanReading => ({ ...BLACK, pin: { x: 0.5, y: 0.5, label_y, side: 'right' } })
+const pinnedBlack = (label_y = 1.1): FloorplanReading => ({ ...BLACK, pin: { x: 0.5, y: 0.5, label_y, side: 'right', plan: 'plan-1' } })
 const blackCtx: EquipmentTileContext = { ...ctx, items: [...ctx.items, { id: 'black-1', name: 'Black tank', sources: { tank: 'tanks.blackWater.1' }, profile_id: '' }] }
 const blackTanks = [{ id: 'blackWater.1', label: 'Black water PORT', kind: 'waste', warn_percent: 80, alarm_percent: 90 } as TankLevel]
 const macerator = (over: Partial<Pump> = {}) => pump({ tank_id: 'blackWater.1', ...over })
@@ -589,7 +608,7 @@ describe('a tank reading with a pump', () => {
     ['the layout is edited', { editing: true }],
     ['the tile stops being interactive', { interactive: false }],
     ['the pump leaves the list', { pumps: [] }],
-    ['the plan changes', { config: { plan_id: 'plan-2', readings: [BLACK] } }],
+    ['the plan changes', { config: { plans: ['plan-2'], readings: [BLACK] } }],
   ])('closes its panel when %s, and keeps it closed', async (_name, over) => {
     const view = render(<FloorplanTile {...pumped()} />)
     await openPumps()
@@ -714,7 +733,7 @@ describe('the pumps stream', () => {
   })
 
   const live = (readings: FloorplanReading[]) => (
-    <LiveFloorplanTile config={{ plan_id: '', readings }} ctx={blackCtx} distanceUnits="metric" night={false} editing={false} interactive onConfigure={() => {}} />
+    <LiveFloorplanTile config={{ plans: [], readings }} ctx={blackCtx} distanceUnits="metric" night={false} editing={false} interactive onConfigure={() => {}} />
   )
 
   it('is read only when some reading is a tank', () => {

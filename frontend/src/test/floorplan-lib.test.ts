@@ -45,7 +45,7 @@ describe('tapping a letterboxed picture', () => {
 })
 
 describe('placing by keyboard', () => {
-  const pin = { x: 0.5, y: 0.5, label_y: -0.1, side: 'right' as const }
+  const pin = { x: 0.5, y: 0.5, label_y: -0.1, side: 'right' as const, plan: 'p' }
   it('nudges by 0.5 percent', () => {
     expect(nudgePin(pin, 'ArrowRight')).toMatchObject({ x: 0.505, y: 0.5 })
     expect(nudgePin(pin, 'ArrowUp')).toMatchObject({ x: 0.5, y: 0.495 })
@@ -60,7 +60,7 @@ describe('placing by keyboard', () => {
 })
 
 describe('dragging', () => {
-  const pin = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const }
+  const pin = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const, plan: 'p' }
 
   it('says where a point is as fractions of the picture, on it or off it', () => {
     const box = { left: 10, top: 20, width: 400, height: 400 }
@@ -113,7 +113,7 @@ describe('the default label of a new pin', () => {
 describe('the floorplan tile record', () => {
   const tile = (): DashboardLayoutItem => ({
     id: newFloorplanWidgetId([]), x: 0, y: 0, w: 12, h: 14,
-    floorplan: { plan_id: 'p1', readings: [{ kind: 'builtin', builtin: 'depth', label: '', pin: { x: 0.1, y: 0.2, label_y: -0.1, side: 'right' } }] },
+    floorplan: { plans: ['p1'], readings: [{ kind: 'builtin', builtin: 'depth', label: '', pin: { x: 0.1, y: 0.2, label_y: -0.1, side: 'right', plan: 'p1' } }] },
   })
 
   it('is multi-instance and has a name', () => {
@@ -132,14 +132,40 @@ describe('the floorplan tile record', () => {
   })
 
   it('allows each built-in once, and at most 24 readings', () => {
-    expect(isValidFloorplanConfig({ plan_id: 'p', readings: [builtin('depth')] })).toBe(true)
-    expect(isValidFloorplanConfig({ plan_id: 'p', readings: [builtin('depth'), builtin('depth')] })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['p'], readings: [builtin('depth')] })).toBe(true)
+    expect(isValidFloorplanConfig({ plans: ['p'], readings: [builtin('depth'), builtin('depth')] })).toBe(false)
     const many: FloorplanReading[] = Array.from({ length: 25 }, (_, i) => ({ kind: 'equipment', equipment_id: `e${i}`, suffix: 's', label: '', pin: null }))
-    expect(isValidFloorplanConfig({ plan_id: 'p', readings: many })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['p'], readings: many })).toBe(false)
   })
 
   it('refuses a label height out of range', () => {
-    expect(isValidFloorplanConfig({ plan_id: 'p', readings: [{ ...builtin('depth'), pin: { x: 0, y: 0, label_y: 1.16, side: 'left' } }] })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['p'], readings: [{ ...builtin('depth'), pin: { x: 0, y: 0, label_y: 1.16, side: 'left', plan: 'p' } }] })).toBe(false)
+  })
+
+  // n equipment readings pinned on plan, or in the column.
+  const on = (plan: string, n: number): FloorplanReading[] => Array.from({ length: n }, (_, i) => ({
+    kind: 'equipment', equipment_id: `e${i}`, suffix: `${plan}s`, label: '',
+    pin: plan ? { x: 0.5, y: 0.5, label_y: 0.5, side: 'left', plan } : null,
+  }))
+
+  it('holds six plans, each once and none empty', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f']
+    expect(isValidFloorplanConfig({ plans: six, readings: [] })).toBe(true)
+    expect(isValidFloorplanConfig({ plans: [...six, 'g'], readings: [] })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['a', 'a'], readings: [] })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['a', ''], readings: [] })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['p'.repeat(65)], readings: [] })).toBe(false)
+  })
+
+  it('refuses a pin on a plan the tile does not list', () => {
+    expect(isValidFloorplanConfig({ plans: ['a'], readings: on('b', 1) })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: [], readings: on('a', 1) })).toBe(false)
+  })
+
+  it('holds 24 pins a level, and 24 readings in the column', () => {
+    expect(isValidFloorplanConfig({ plans: ['a', 'b'], readings: [...on('a', 24), ...on('b', 24), ...on('', 24)] })).toBe(true)
+    expect(isValidFloorplanConfig({ plans: ['a', 'b'], readings: on('b', 25) })).toBe(false)
+    expect(isValidFloorplanConfig({ plans: ['a', 'b'], readings: [...on('a', 1), ...on('', 25)] })).toBe(false)
   })
 })
 

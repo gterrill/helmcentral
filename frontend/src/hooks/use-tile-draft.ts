@@ -114,7 +114,7 @@ const START: { [K in TileKind]: (existing: Existing) => Start } = {
     poiMap: { title: '', rangeNm: 5, categories: [...POI_CATEGORY_IDS], layout: 'split', showAis: true, showTrail: false },
   }),
   // Full width: the column sits beside the picture only on a wide tile.
-  floorplan: (e) => ({ id: newFloorplanWidgetId(e), w: 12, h: 14, floorplan: { plan_id: '', readings: [] } }),
+  floorplan: (e) => ({ id: newFloorplanWidgetId(e), w: 12, h: 14, floorplan: { plans: [], readings: [] } }),
 }
 
 /** A blank tile of this kind, placed below the page. Nothing is written. */

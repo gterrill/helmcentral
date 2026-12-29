@@ -66,31 +66,49 @@ func TestFloorplanReadsBothForms(t *testing.T) {
 	}
 }
 
-// The form today's web app reads, until the tile reads plans.
-func TestFloorplanWritesTheOldFormForOneLevelAtMost(t *testing.T) {
-	depth := `{"kind":"builtin","builtin":"depth","label":"D","pin":{` + testPinJSON + `}}`
-	solar := `{"kind":"builtin","builtin":"solar","label":"","pin":null}`
+// The web app reads the length of both lists, so neither is ever written null.
+func TestFloorplanWritesEmptyListsNotNull(t *testing.T) {
 	for _, raw := range []string{
+		`{}`,
+		`{"plans":null,"readings":[]}`,
+		`{"plans":[],"readings":[]}`,
 		`{"plan_id":"","readings":[]}`,
 		`{"plan_id":"","readings":null}`,
-		`{"plan_id":"","readings":[` + solar + `],"security_switch":true}`,
-		`{"plan_id":"a","readings":[` + depth + `,` + solar + `]}`,
 	} {
 		out, err := json.Marshal(decodeFloorplan(t, raw))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(out) != raw {
-			t.Errorf("got  %s\nwant %s", out, raw)
+		if want := `{"plans":[],"readings":[]}`; string(out) != want {
+			t.Errorf("%s written as %s", raw, out)
 		}
 	}
-	two := `{"plans":["a","b"],"readings":[{"kind":"builtin","builtin":"depth","label":"","pin":{` + testPinJSON + `,"plan":"b"}}]}`
-	out, err := json.Marshal(decodeFloorplan(t, two))
-	if err != nil {
+}
+
+func TestFloorplanOldTileIsListedInTheNewForm(t *testing.T) {
+	floorplanTest(t)
+	file := `{"pages":[
+		{"id":"p1","name":"Old","position":0,"widgets":[{"id":"floorplan:aaaa1111","w":6,"h":6,"floorplan":
+			{"plan_id":"a","readings":[{"kind":"builtin","builtin":"depth","label":"","pin":{` + testPinJSON + `}}]}}]},
+		{"id":"p2","name":"Old, no plan","position":1,"widgets":[{"id":"floorplan:bbbb2222","w":6,"h":6,"floorplan":
+			{"plan_id":"","readings":[]}}]}
+	]}`
+	if err := os.WriteFile(dashboardPagesFilePath(), []byte(file), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if string(out) != two {
-		t.Errorf("got  %s\nwant %s", out, two)
+	loadDashboardPagesForTest(t)
+	c, rec := newDashboardPagesRequest(t, http.MethodGet, "/api/dashboard-pages", nil)
+	if err := listDashboardPagesHandler(c); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("list: %v %d %s", err, rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{`"plans":["a"]`, `"plan":"a"`, `"plans":[]`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s in %s", want, body)
+		}
+	}
+	if strings.Contains(body, "plan_id") {
+		t.Errorf("old form returned: %s", body)
 	}
 }
 

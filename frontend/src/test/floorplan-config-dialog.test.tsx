@@ -33,8 +33,8 @@ const ctx: EquipmentTileContext = {
   profiles: [], reporting: null, loaded: true,
 }
 
-const widget = (readings: NonNullable<DashboardLayoutItem['floorplan']>['readings'] = []): DashboardLayoutItem => ({
-  id: 'floorplan:abcdefgh1234', x: 0, y: 0, w: 12, h: 14, floorplan: { plan_id: 'plan-1', readings },
+const widget = (readings: NonNullable<DashboardLayoutItem['floorplan']>['readings'] = [], plans = ['plan-1']): DashboardLayoutItem => ({
+  id: 'floorplan:abcdefgh1234', x: 0, y: 0, w: 12, h: 14, floorplan: { plans, readings },
 })
 
 async function open(tile = widget(), canAdmin = true) {
@@ -64,7 +64,7 @@ function tap(x: number, y: number) {
 
 describe('pins in the preview', () => {
   it('tells the selected pin from the others', async () => {
-    const pin = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const })
+    const pin = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const, plan: 'plan-1' })
     await open(widget([{ ...DEPTH, pin: pin(0.2) }, { ...DEPTH, builtin: 'pressure', pin: pin(0.8) }]))
     tap(80, 200)
     const [first, second] = screen.getAllByTestId('pin-dot')
@@ -80,7 +80,7 @@ describe('readings', () => {
     addBuiltin('depth')
     expect(within(screen.getByLabelText('Add a built-in reading')).queryByRole('option', { name: 'Depth' })).toBeNull()
     save()
-    expect(onSave).toHaveBeenCalledWith({ plan_id: 'plan-1', readings: [DEPTH] })
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-1'], readings: [DEPTH] })
   })
 
   it('adds a tank level from the equipment picker', async () => {
@@ -91,7 +91,7 @@ describe('readings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add reading' }))
     save()
     expect(onSave).toHaveBeenCalledWith({
-      plan_id: 'plan-1', readings: [{ kind: 'equipment', equipment_id: 'tank-1', suffix: 'currentLevel', label: '', pin: null }],
+      plans: ['plan-1'], readings: [{ kind: 'equipment', equipment_id: 'tank-1', suffix: 'currentLevel', label: '', pin: null }],
     })
   })
 
@@ -113,7 +113,7 @@ describe('the security alarm switch option', () => {
     expect(screen.getByText('Off, Aboard and Away, at the top of the readings.')).toBeInTheDocument()
     fireEvent.click(option())
     save()
-    expect(onSave).toHaveBeenCalledWith({ plan_id: 'plan-1', readings: [], security_switch: true })
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-1'], readings: [], security_switch: true })
   })
 
   it('shows a saved one as on, and saves it off', async () => {
@@ -123,7 +123,7 @@ describe('the security alarm switch option', () => {
     expect(option()).toBeChecked()
     fireEvent.click(option())
     save()
-    expect(onSave).toHaveBeenCalledWith({ plan_id: 'plan-1', readings: [], security_switch: false })
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-1'], readings: [], security_switch: false })
   })
 })
 
@@ -133,11 +133,11 @@ describe('placing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Place on picture' }))
     tap(100, 150)
     save()
-    expect(onSave.mock.calls[0][0].readings[0].pin).toEqual({ x: 0.25, y: 0.25, label_y: -0.1, side: 'right' })
+    expect(onSave.mock.calls[0][0].readings[0].pin).toEqual({ x: 0.25, y: 0.25, label_y: -0.1, side: 'right', plan: 'plan-1' })
   })
 
   it('names only the selected pin, so names never cover the other pins', async () => {
-    const at = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const })
+    const at = (x: number) => ({ x, y: 0.5, label_y: 1.1, side: 'right' as const, plan: 'plan-1' })
     await open(widget([{ ...DEPTH, pin: at(0.5) }, { ...DEPTH, builtin: 'pressure', pin: at(0.52) }]))
     fireEvent.click(screen.getByRole('button', { name: /^Pressure/ }))
     expect(preview()).toHaveTextContent('Pressure')
@@ -153,11 +153,11 @@ describe('placing', () => {
   })
 
   it('takes a label height and side, and goes back to the column', async () => {
-    const { onSave } = await open(widget([{ ...DEPTH, pin: { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' } }]))
+    const { onSave } = await open(widget([{ ...DEPTH, pin: { x: 0.5, y: 0.5, label_y: 1.1, side: 'right', plan: 'plan-1' } }]))
     fireEvent.change(screen.getByLabelText('Label height (% of the picture)'), { target: { value: '-15' } })
     fireEvent.change(screen.getByLabelText('Label side'), { target: { value: 'left' } })
     save()
-    expect(onSave.mock.calls[0][0].readings[0].pin).toEqual({ x: 0.5, y: 0.5, label_y: -0.15, side: 'left' })
+    expect(onSave.mock.calls[0][0].readings[0].pin).toEqual({ x: 0.5, y: 0.5, label_y: -0.15, side: 'left', plan: 'plan-1' })
     fireEvent.click(screen.getByRole('button', { name: 'Move to column' }))
     // Save is busy until the first write answers.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
@@ -167,7 +167,7 @@ describe('placing', () => {
   })
 
   it('will not save a label height out of range', async () => {
-    await open(widget([{ ...DEPTH, pin: { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' } }]))
+    await open(widget([{ ...DEPTH, pin: { x: 0.5, y: 0.5, label_y: 1.1, side: 'right', plan: 'plan-1' } }]))
     fireEvent.change(screen.getByLabelText('Label height (% of the picture)'), { target: { value: '116' } })
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
@@ -189,7 +189,7 @@ describe('dragging', () => {
   }
 
   // The dot at (200, 100), its label below the picture at y 220.
-  const PIN = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const }
+  const PIN = { x: 0.5, y: 0.5, label_y: 1.1, side: 'right' as const, plan: 'plan-1' }
   async function openPinned(pin = PIN) {
     const result = await open(widget([{ ...DEPTH, pin }]))
     picture()
@@ -416,7 +416,49 @@ describe('plans', () => {
     fireEvent.change(screen.getByLabelText('Upload a floorplan package (.zip)'), { target: { files: [file()] } })
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Floorplan' })).toHaveValue('plan-2'))
     save()
-    expect(onSave).toHaveBeenCalledWith({ plan_id: 'plan-2', readings: [] })
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-2'], readings: [] })
+  })
+
+  const SPOT = { x: 0.2, y: 0.5, label_y: 1.1, side: 'right' as const }
+  const pinnedDepth = { ...DEPTH, pin: { ...SPOT, plan: 'plan-1' } }
+  const choose = (id: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Floorplan' }), { target: { value: id } })
+  const upload2 = async () => {
+    fireEvent.change(screen.getByLabelText('Upload a floorplan package (.zip)'), { target: { files: [file()] } })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Floorplan' })).toHaveValue('plan-2'))
+  }
+
+  it('moves the pins to the plan it is swapped for', async () => {
+    const { onSave } = await open(widget([pinnedDepth]))
+    await upload2()
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-2'], readings: [{ ...DEPTH, pin: { ...SPOT, plan: 'plan-2' } }] })
+  })
+
+  it('saves no pins with no plan chosen', async () => {
+    const { onSave } = await open(widget([pinnedDepth]))
+    choose('')
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plans: [], readings: [DEPTH] })
+  })
+
+  it('keeps the pins through choosing none and then a plan again', async () => {
+    const { onSave } = await open(widget([pinnedDepth]))
+    choose('')
+    await upload2()
+    save()
+    expect(onSave).toHaveBeenCalledWith({ plans: ['plan-2'], readings: [{ ...DEPTH, pin: { ...SPOT, plan: 'plan-2' } }] })
+  })
+
+  it('keeps a second plan and its pins through an unrelated edit', async () => {
+    const second = { ...DEPTH, builtin: 'pressure' as const, pin: { ...SPOT, plan: 'plan-9' } }
+    const { onSave } = await open(widget([pinnedDepth, second], ['plan-1', 'plan-9']))
+    // Only the drawn plan's pin is on the preview.
+    expect(screen.getAllByTestId('pin-dot')).toHaveLength(1)
+    addBuiltin('solar')
+    save()
+    expect(onSave).toHaveBeenCalledWith({
+      plans: ['plan-1', 'plan-9'], readings: [pinnedDepth, second, { ...DEPTH, builtin: 'solar' }],
+    })
   })
 
   it('shows the pages when a plan is still in use', async () => {
