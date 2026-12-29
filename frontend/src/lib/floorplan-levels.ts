@@ -15,13 +15,15 @@ const NAME_HEIGHT = 110
 /** The All levels button under the names, with its gap. */
 const ALL_HEIGHT = 52
 
-/** The shortest band of readings under the picture that is any use, and the gap above it. */
-const BAND_MIN = 80
+/** The shortest band under the picture that is any use: of readings alone, or with the security switch and why it refused a press. */
+export const READINGS_BAND = 80
+export const SWITCH_BAND = 140
+/** The gap above the band. */
 const BAND_GAP = 16
 
 const namesHeight = (levels: number) => levels * NAME_HEIGHT + ALL_HEIGHT
 
-/** How tall the band under the picture may be: what the names leave, and no more than 40% of the body. */
+/** How tall the readings under the picture may be: what the names leave, and no more than 40% of the body. */
 export function levelsBand(height: number, levels: number): number {
   return Math.min(height * 0.4, height - namesHeight(levels) - BAND_GAP)
 }
@@ -29,14 +31,14 @@ export function levelsBand(height: number, levels: number): number {
 /**
  * The layout for a body of this size. With one level it is floorplanLayout's.
  * With more, the names take their width out of the tile's, and each needs its
- * height. `band` says there is something to go under the picture when the
- * column can't stand beside it; it must fit under the names.
+ * height. `band` is the least room needed by what goes under the picture when
+ * the column can't stand beside it, 0 for nothing; it must fit under the names.
  */
-export function levelsLayout(width: number, height: number, levels: number, busiest = 0, band = false): FloorplanLayout {
+export function levelsLayout(width: number, height: number, levels: number, busiest = 0, band = 0): FloorplanLayout {
   if (levels < 2) return floorplanLayout(width, height, busiest)
   if (height < namesHeight(levels)) return 'list'
   const layout = floorplanLayout(width + TILE_EDGE - NAMES_WIDTH, height, busiest)
-  return layout === 'below' && band && levelsBand(height, levels) < BAND_MIN ? 'list' : layout
+  return layout === 'below' && band > 0 && levelsBand(height, levels) < band ? 'list' : layout
 }
 
 /** Tilted back 55 degrees, flat: its height is this much of its width's scale. */
@@ -152,7 +154,14 @@ export function levelSummary(readings: readonly ShownReading[], lights: readonly
   return { lights: lightsSummary(lights), lines }
 }
 
-/** Every light of every level, a circuit that is on two of them once. */
-export function lightsOnce(levels: readonly (readonly FloorplanLight[])[]): FloorplanLight[] {
-  return [...new Map(levels.flat().map((light) => [light.path, light])).values()]
+/**
+ * What the circuits of every level are doing, one that is on two levels once.
+ * Their plans may not agree on it, so a level that can read it is believed.
+ */
+export function circuitStates(lights: readonly { light: Pick<FloorplanLight, 'path'>; state: LightState }[]): LightState[] {
+  const states = new Map<string, LightState>()
+  for (const { light, state } of lights) {
+    if ((states.get(light.path)?.kind ?? 'silent') === 'silent') states.set(light.path, state)
+  }
+  return [...states.values()]
 }

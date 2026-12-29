@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { floorplanFileUrl, floorplanPictureUrl, type FloorplanSummary } from '@/lib/floorplan'
 import type { FloorplanLight } from '@/lib/floorplan'
-import { levelPlates, levelsBand, levelsLayout, levelSummary, levelWorst, lightsOnce,type LevelPicture, type Plate } from '@/lib/floorplan-levels'
+import { circuitStates, levelPlates, levelsBand, levelsLayout, levelSummary, levelWorst, READINGS_BAND, SWITCH_BAND, type LevelPicture, type Plate } from '@/lib/floorplan-levels'
 import type { LightState } from '@/lib/floorplan-lights'
 import type { ShownReading } from '@/lib/floorplan-readings'
 
@@ -57,18 +57,19 @@ describe('which layout a tile of several levels gets', () => {
     expect(levelsLayout(levels === 1 ? 1200 : 1400, height, levels)).toBe(layout)
   })
 
-  // With readings to go under it: the names' height, then 80 px of band and its 16 px gap.
+  // With readings to go under it: the names' height, then the band and its 16 px gap.
   it.each([
-    [3, 478, 'below'], [3, 477, 'list'],
-    [6, 808, 'below'], [6, 807, 'list'],
-  ])('%s levels with a band to fit under them, %s px of body: %s', (levels, height, layout) => {
-    expect(levelsLayout(1400, height, levels, 0, true)).toBe(layout)
+    [3, READINGS_BAND, 478, 'below'], [3, READINGS_BAND, 477, 'list'],
+    [6, READINGS_BAND, 808, 'below'], [6, READINGS_BAND, 807, 'list'],
+    [3, SWITCH_BAND, 538, 'below'], [3, SWITCH_BAND, 537, 'list'],
+  ])('%s levels with a band of %s px to fit under them, %s px of body: %s', (levels, band, height, layout) => {
+    expect(levelsLayout(1400, height, levels, 0, band)).toBe(layout)
   })
 
   it('reserves nothing for a band beside, or for one a single level has', () => {
-    expect(levelsLayout(1800, 382, 3, 0, true)).toBe('beside')
-    expect(levelsLayout(1200, 420, 1, 0, true)).toBe('below')
-    expect(levelsLayout(1400, 420, 3, 0, false)).toBe('below')
+    expect(levelsLayout(1800, 382, 3, 0, READINGS_BAND)).toBe('beside')
+    expect(levelsLayout(1200, 420, 1, 0, READINGS_BAND)).toBe('below')
+    expect(levelsLayout(1400, 420, 3, 0, 0)).toBe('below')
   })
 
   it('gives the band what the names leave, and no more than 40% of the body', () => {
@@ -252,9 +253,17 @@ describe('what stands beside a level', () => {
 })
 
 describe('counting the lights of every level', () => {
-  const light = (path: string) => ({ label: path, image: `${path}.webp`, path, dimmable: false, lamps: [] }) as FloorplanLight
+  const at = (path: string, state: LightState) => ({ light: { path } as FloorplanLight, state })
+  const on: LightState = { kind: 'on', level: 0.6 }
+  const off: LightState = { kind: 'off', dimmedOut: false }
+  const silent: LightState = { kind: 'silent', note: "The plan doesn't match this circuit" }
 
   it('takes a circuit that is on two levels once', () => {
-    expect(lightsOnce([[light('a'), light('b')], [], [light('b'), light('c')]]).map((l) => l.path)).toEqual(['a', 'b', 'c'])
+    expect(circuitStates([at('a', on), at('b', off), at('b', off), at('c', silent)])).toEqual([on, off, silent])
+  })
+
+  it('believes the level whose plan can read the circuit, whichever comes first', () => {
+    expect(circuitStates([at('a', on), at('a', silent)])).toEqual([on])
+    expect(circuitStates([at('a', silent), at('a', on)])).toEqual([on])
   })
 })

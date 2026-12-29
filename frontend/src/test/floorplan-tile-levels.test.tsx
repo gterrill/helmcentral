@@ -18,6 +18,11 @@ vi.mock('@/hooks/use-telemetry-stream', async (importOriginal) => ({
   useTelemetryStatus: () => 'connected',
 }))
 
+vi.mock('@/hooks/use-alarms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-alarms')>()),
+  useSecurityStatus: () => ({ set_up: false }),
+}))
+
 const size = stubFloorplanSize()
 
 const at = (name: string) => `electrical.switches.czone.${name}`
@@ -124,8 +129,10 @@ function tapLamp(x: number, { scale = 1, upsideDown = false } = {}) {
     ? { clientX: (1 - x) * 400 * scale, clientY: 100 * scale }
     : { clientX: x * 400 * scale, clientY: 100 * scale }
   fireEvent.pointerDown(el, point)
-  fireEvent.click(el, point)
+  fireEvent.click(el, { ...point, detail: 1 })
 }
+/** A press by a finger or a mouse; a plain fireEvent.click is a keyboard's. */
+const press = (el: Element) => fireEvent.click(el, { detail: 1 })
 
 describe('the overview', () => {
   it('is titled Floorplan, counts every level\'s lights and names each level', () => {
@@ -393,6 +400,73 @@ describe('a level open', () => {
   })
 })
 
+describe('the second tap of a double tap', () => {
+  const pumps = { pumps: [pump({ tank_id: 'blackWater.1' })], pumpsLive: true, interactive: true }
+  const pumpButton = () => screen.getByRole('button', { name: /Opens the pump controls\.$/ })
+  beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => jsonResponse([]))) })
+
+  it('opens no pump panel until 600 ms after the level, except from the keyboard', async () => {
+    const { unmount } = boat(pumps)
+    press(plates()[2])
+    await after(599)
+    press(pumpButton())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await after(1)
+    press(pumpButton())
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    unmount()
+
+    boat(pumps)
+    press(plates()[2])
+    fireEvent.click(pumpButton())
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('opens no light from the list', async () => {
+    size.bodyWidth = 500
+    boat()
+    press(screen.getByRole('button', { name: /^Main deck/ }))
+    press(screen.getByRole('button', { name: /^Galley/ }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await after(600)
+    press(screen.getByRole('button', { name: /^Galley/ }))
+    await after(50)
+    expect(screen.getByRole('dialog', { name: 'Galley' })).toBeInTheDocument()
+  })
+
+  it.each([['wide', 1700], ['list', 500]])('opens no level after All levels (%s)', async (_name, width) => {
+    size.bodyWidth = width
+    boat()
+    const hulls = () => screen.getByRole('button', { name: /^Accommodations/ })
+    press(hulls())
+    await after(600)
+    press(allLevels()!)
+    press(hulls())
+    expect(title()).toBe('Floorplan')
+    await after(600)
+    press(hulls())
+    expect(title()).toBe('Accommodations')
+  })
+
+  it('still goes straight from one open level to the next', async () => {
+    boat()
+    press(nameButton('Flybridge'))
+    await after(600)
+    press(nameButton('Main deck'))
+    await after(100)
+    press(nameButton('Accommodations'))
+    expect(title()).toBe('Accommodations')
+  })
+
+  it('leaves the security switch alone', () => {
+    const onOpenSecuritySettings = vi.fn()
+    boat({ config: { plans: ['fly', 'main', 'hulls'], readings: [], security_switch: true }, onOpenSecuritySettings })
+    press(plates()[1])
+    press(screen.getByRole('button', { name: 'Open Settings, Security alarm' }))
+    expect(onOpenSecuritySettings).toHaveBeenCalled()
+  })
+})
+
 describe('going back by itself', () => {
   it('goes back after 120 s, not 119', async () => {
     boat()
@@ -559,7 +633,7 @@ describe('commands across levels', () => {
 describe('the readings under the picture', () => {
   beforeEach(() => { size.bodyWidth = 1400 })
   /** The box the column's readings are in, under the picture. */
-  const band = () => screen.queryByRole('list', { name: 'Readings' })?.parentElement?.parentElement ?? null
+  const band = () => screen.queryByRole('list', { name: 'Readings' })?.parentElement ?? null
 
   it.each([
     [478, 'below', '80px'],
@@ -583,11 +657,19 @@ describe('the readings under the picture', () => {
     expect(screen.queryByRole('list', { name: 'Readings' })).toBeNull()
   })
 
-  it('counts the security switch as something to fit', () => {
+  it('gives the security switch its own room, and never scrolls it away', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({})))
-    size.bodyHeight = 477
-    boat({ config: { plans: ['fly', 'main', 'hulls'], readings: [], security_switch: true } })
+    const config = { plans: ['fly', 'main', 'hulls'], readings: [DEPTH], security_switch: true }
+    size.bodyHeight = 537
+    const { unmount } = boat({ config })
     expect(layout()).toBe('list')
+    unmount()
+    size.bodyHeight = 538
+    boat({ config })
+    expect(layout()).toBe('below')
+    const heading = screen.getByRole('heading', { name: 'Security alarm' })
+    expect(band()).not.toContainElement(heading)
+    expect(heading.closest('.overflow-y-auto')).toBeNull()
   })
 
   it('is as it was for a one-plan tile', () => {

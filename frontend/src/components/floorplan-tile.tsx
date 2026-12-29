@@ -20,7 +20,7 @@ import { useTankAlarmLevels, type TankLevel } from '@/hooks/use-tanks-state'
 import type { FloorplanReading, FloorplanWidgetConfig } from '@/lib/dashboard-widgets'
 import { propulsionId, type EquipmentTileContext } from '@/lib/equipment-tiles'
 import { floorplanLayout, floorplanPictureUrl, type FloorplanLayout, type FloorplanSummary } from '@/lib/floorplan'
-import { levelPlates, levelsBand, levelsLayout, lightsOnce, plateSize } from '@/lib/floorplan-levels'
+import { circuitStates, levelPlates, levelsBand, levelsLayout, plateSize, READINGS_BAND, SWITCH_BAND } from '@/lib/floorplan-levels'
 import { lightPaths, lightState, lightsSummary, showLight } from '@/lib/floorplan-lights'
 import { bindReading, showReading, type BoundReading } from '@/lib/floorplan-readings'
 import { pumpsOnTank, tankPumpRun } from '@/lib/pumps'
@@ -164,10 +164,10 @@ export const FloorplanTile = memo(function FloorplanTile({
   }))
   // With several levels, no picture or plan changes the layout.
   let layout: FloorplanLayout = 'list'
-  // Whether there is anything to go under the picture of several levels.
-  const banded = column.length > 0 || Boolean(config.security_switch)
+  // The least room for what goes under the picture of several levels.
+  const band = config.security_switch ? SWITCH_BAND : column.length > 0 ? READINGS_BAND : 0
   if (multi) {
-    if (plans) layout = levelsLayout(body.w, body.h, config.plans.length, busiest, banded)
+    if (plans) layout = levelsLayout(body.w, body.h, config.plans.length, busiest, band)
   } else if (picture) layout = floorplanLayout(body.w, body.h, busiest)
   const overview = multi && level === null && plans !== null
 
@@ -206,9 +206,7 @@ export const FloorplanTile = memo(function FloorplanTile({
   const lightEntries: Entry[] = lights.map(({ light, state }, key) => ({ key, pin: null, shown: showLight(light, state) }))
   const states = lights.map((l) => l.state)
   // The header speaks of every level, a circuit that is on two of them once.
-  const summary = lightsSummary(multi
-    ? lightsOnce(levels.map((l) => l.plan?.lights ?? [])).map((light) => lightState(light, { values, ages }))
-    : states)
+  const summary = lightsSummary(multi ? circuitStates(levels.flatMap((l) => l.lights)) : states)
 
   // Switching a light (ADR 0322 §5).
   const pictureBox = useRef<HTMLDivElement>(null)
@@ -257,7 +255,6 @@ export const FloorplanTile = memo(function FloorplanTile({
   const lampElement = (light: number, lamp: number) => pictureBox.current?.querySelector(`[data-lamp-at="${light}-${lamp}"]`) ?? null
   const tap = lights.length > 0 && !editing
     ? (hit: { light: number; lamp: number } | null) => {
-      if (multi && !arrival.tappable) return
       const anchor = hit && lampElement(hit.light, hit.lamp)
       if (hit && anchor) openPanel(hit.light, anchor, null)
       else closePanel()
@@ -325,7 +322,7 @@ export const FloorplanTile = memo(function FloorplanTile({
 
   // Padded so a button's focus ring isn't cut off by the box that scrolls.
   const security = config.security_switch ? (
-    <div className={cn('flex w-full shrink-0 flex-col gap-1 p-[3px]', layout !== 'list' && 'max-w-60')}>
+    <div data-stays-put="" className={cn('flex w-full shrink-0 flex-col gap-1 p-[3px]', layout !== 'list' && 'max-w-60')}>
       <h3 className="text-xs text-muted-foreground">Security alarm</h3>
       <LiveSecurityAlarmControl readOnly={readOnly} onOpenSettings={onOpenSecuritySettings} />
     </div>
@@ -338,6 +335,17 @@ export const FloorplanTile = memo(function FloorplanTile({
       <ReadingList entries={lightEntries} label="Lights" flow="columns" control={editing ? undefined : lightButton} />
     </div>
   ) : null
+
+  // For a moment after a level opens or closes, a press was meant for what stood
+  // there before. A keyboard's press (detail 0) was not aimed at a place. The
+  // security switch never moves, nor do the names from one level to the next.
+  const pressedTooSoon = (e: React.MouseEvent<HTMLElement>) => {
+    if (!multi || arrival.settled || e.detail === 0) return
+    // A dialog's presses pass through here too, but it lies over the tile.
+    if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return
+    if (e.target.closest(arrival.switched ? '[data-stays-put], [aria-label="Levels"]' : '[data-stays-put]')) return
+    e.stopPropagation()
+  }
 
   const levelsNav = { levels, onOpen: editing ? undefined : open }
 
@@ -366,6 +374,7 @@ export const FloorplanTile = memo(function FloorplanTile({
         ref={bodyRef}
         data-testid="floorplan-body"
         data-layout={layout}
+        onClickCapture={pressedTooSoon}
         className={cn(
           'flex min-h-0 min-w-0 flex-1 gap-4 pt-2',
           layout === 'beside' ? 'flex-row' : 'flex-col',
@@ -414,12 +423,11 @@ export const FloorplanTile = memo(function FloorplanTile({
             <LevelNames {...levelsNav} open={level} onAll={back} />
           </div>
         )}
-        {layout === 'below' && (!multi || banded) && (
-          // Under several levels the whole band is held to what their names leave.
-          <div className={cn('flex shrink-0 items-start gap-8', multi && 'overflow-y-auto')} style={multi ? { maxHeight: levelsBand(body.h, config.plans.length) } : undefined}>
+        {layout === 'below' && (!multi || band > 0) && (
+          <div className="flex shrink-0 items-start gap-8">
             {security}
-            {/* With one level only the readings are capped and scroll: the switch says last why a press was refused. */}
-            <div className="min-w-0 flex-1 overflow-y-auto" style={multi ? undefined : { maxHeight: body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
+            {/* Only the readings are capped and scroll: the switch says last why a press was refused. */}
+            <div className="min-w-0 flex-1 overflow-y-auto" style={{ maxHeight: multi ? levelsBand(body.h, config.plans.length) : body.h * 0.4 }}><ReadingList entries={column} label="Readings" pumpButton={pumpButton} flow="row" /></div>
           </div>
         )}
 
@@ -485,8 +493,8 @@ export const LiveFloorplanTile = memo(function LiveFloorplanTile({
   const bound: BoundReading[] = useMemo(() => config.readings.map((r) => bindReading(r, rest.ctx)), [config, rest.ctx])
   const paths = useMemo(() => {
     // Every level's lights: the overview and the header speak of them all.
-    const lights = lightsOnce(config.plans.map((id) => plans?.find((p) => p.id === id)?.lights ?? []))
-    return [...bound.flatMap((b) => b.paths), ...lights.flatMap(lightPaths)]
+    const lights = config.plans.flatMap((id) => plans?.find((p) => p.id === id)?.lights ?? [])
+    return [...bound.flatMap((b) => b.paths), ...new Set(lights.flatMap(lightPaths))]
   }, [bound, config, plans])
   const { values, ages } = useGaugeSubset(paths)
   const engines = useEngineStatuses(paths.map(propulsionId).filter((id): id is string => id !== null))
