@@ -20,16 +20,19 @@ If you have a floorplan for each level of the boat, one tile can show up to six
 of them. See [several levels](../features/dashboard.md#several-levels) for what
 the tile then does.
 
-1. Pick a floorplan from **Add a level**, or upload its package. It goes to the
-   bottom of the list.
-2. Use the arrows to put the list in order, from the top of the boat down.
+1. If the floorplan isn't uploaded yet, upload its package. An upload doesn't
+   change the levels the tile already has, and a line under it tells you it's
+   ready.
+2. Pick it from **Add a level**. It goes to the bottom of the list.
+3. Use the arrows to put the list in order, from the top of the boat down.
 
-A floorplan can only be on the tile once. An upload always adds a level and
-never replaces one. When the tile already has six, the upload is kept under
-**Floorplans this tile doesn't use**.
+A floorplan can only be on the tile once. When two have the same name, their
+upload dates are shown so you can tell them apart.
 
-A floorplan that was uploaded before Helmcentral showed several levels has to be
-uploaded again before it can be one of them.
+A floorplan that was uploaded before levels were added can't be seen on the
+overview. When the tile has two or more levels, it's marked "Uploaded before
+levels were added. Upload it again to see it in the overview." You can still
+save.
 
 ## Choose the readings
 
@@ -90,18 +93,14 @@ where it is.
 
 When you've corrected a floorplan, you can swap it in and keep your pins.
 
-1. Upload the corrected package. It's added as a new level at the bottom.
-2. Remove that new level with its bin, so that it can be chosen again. It's the
-   one at the bottom, even if another level has the same name.
-3. Tap the name of the level you're replacing.
-4. Pick the new floorplan from **Replace with…**.
+1. Upload the corrected package.
+2. Tap the name of the level you're replacing.
+3. Pick the new floorplan from **Replace with…**.
 
 The new floorplan takes the old one's place, and the pins move with it. If you
-see "This picture is a different shape. Check the pins.", look over each pin on
-that level before you save.
-
-When the tile already has six levels, the upload doesn't add a level, so you can
-skip step 2.
+see "This picture is a different shape. Check the pins.", look over the pins on
+that level before you save. The warning compares the new picture with the one
+your pins were placed on, and it goes once you place or drag a pin there.
 
 ## Remove a level
 

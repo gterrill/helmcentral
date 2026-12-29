@@ -18,9 +18,10 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   lights and most urgent readings, and you tap a level to open it. There's
   nothing you have to do on upgrade, and a tile with one floorplan works as
   before. To line the levels up, and before a floorplan can be one of several,
-  upload its package again. Helmcentral now also refuses a package with a broken
-  picture, or with a light that's solid where a transparent night picture is
-  clear.
+  upload its package again. On a tile that already has a floorplan, an upload no
+  longer swaps the picture, so pick the new one from **Replace with…**.
+  Helmcentral now also refuses a package with a broken picture, or with a light
+  that's solid where a transparent night picture is clear.
 
 ### Changed
 
