@@ -21,7 +21,7 @@ const GALLEY: FloorplanLight = { label: 'Galley', image: 'galley.webp', path: at
 const DECK: FloorplanLight = { label: 'Deck', image: 'deck.webp', path: at('deck'), dimmable: false, lamps: [[0.75, 0.5]] }
 const PLAN: FloorplanSummary = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
-  lights: [GALLEY, DECK], uploaded_at: '2026-01-01T00:00:00Z',
+  lights: [GALLEY, DECK], uploaded_at: '2026-01-01T00:00:00Z', small: true,
 }
 
 /** What the galley reads: its state, its level and how old both are. */

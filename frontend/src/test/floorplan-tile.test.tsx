@@ -31,7 +31,7 @@ const size = stubFloorplanSize()
 
 const PLAN: FloorplanSummary = {
   id: 'plan-1', name: 'Main deck', size: [2000, 1000], night: 'night.webp', day: 'day.webp',
-  lights: [], uploaded_at: '2026-01-01T00:00:00Z',
+  lights: [], uploaded_at: '2026-01-01T00:00:00Z', small: true,
 }
 
 const ctx: EquipmentTileContext = {
