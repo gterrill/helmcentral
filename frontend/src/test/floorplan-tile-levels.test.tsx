@@ -180,6 +180,16 @@ describe('the overview', () => {
     }
   })
 
+  it.each([true, false])('puts out every light of two circuits that share a picture (night %s)', (night) => {
+    const plans = [{ ...MAIN, lights: [HELM, GALLEY, { ...SALOON, image: GALLEY.image }] }, FLY]
+    const config = { plans: ['main', 'fly'], readings: [] }
+    const view = boat({ night, plans, config, on: ['helm', 'galley', 'saloon'] })
+    view.set({ night, plans, config, on: ['galley', 'saloon'] })
+    view.set({ night, plans, config, on: [] })
+    expect(files()).toEqual(['main', 'fly'].map((id) => `${id}/${night ? 'night' : 'day'}.webp?size=small`))
+    expect(lit()).toHaveLength(0)
+  })
+
   it('decodes its pictures before they are painted, so going back shows no blank level', () => {
     boat()
     for (const img of images()) expect(img).toHaveAttribute('decoding', 'sync')

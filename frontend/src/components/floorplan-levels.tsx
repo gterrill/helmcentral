@@ -81,7 +81,7 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
         <img src={src} alt="" decoding="sync" onError={() => setFailed(src)} className={img} />
         {night && lit.filter(({ light }) => !failedLights.has(light.image)).map(({ light, level }) => (
           <img
-            key={light.image}
+            key={light.path}
             src={floorplanFileUrl(plan, light.image, true)}
             alt=""
             decoding="sync"
@@ -93,7 +93,7 @@ function LevelPicture({ plan, lights, night, plate, row, from, onOpen }: {
       </span>
       {lit.filter(({ light }) => !night || failedLights.has(light.image)).flatMap(({ light }) => light.lamps.map(([x, y], i) => (
         <span
-          key={`${light.image}-${i}`}
+          key={`${light.path}-${i}`}
           data-testid="lamp"
           data-lamp="lit"
           aria-hidden="true"
