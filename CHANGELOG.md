@@ -11,17 +11,22 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-30
+
 ### Added
 
 - **One Floorplan tile can show every level of the boat.** Add up to six
   floorplans in the tile's settings. The tile opens on all of them with their
   lights and most urgent readings, and you tap a level to open it. There's
   nothing you have to do on upgrade, and a tile with one floorplan works as
-  before. To line the levels up, and before a floorplan can be one of several,
-  upload its package again. On a tile that already has a floorplan, an upload no
-  longer swaps the picture, so pick the new one from **Replace with…**.
-  Helmcentral now also refuses a package with a broken picture, or with a light
-  that's solid where a transparent night picture is clear.
+  before. The overview can't show a floorplan you uploaded before this version, so
+  upload each package again. To line the levels up, first add a `span` to each
+  package. See
+  [Build a floorplan package](docs/how-to/build-a-floorplan-package.md). On a tile
+  that already has a floorplan, an upload no longer swaps the picture, so pick the
+  new one from **Replace with…**. Helmcentral now also refuses a package with a
+  broken picture, or with a light that's solid where a transparent night picture
+  is clear.
 
 ### Changed
 
@@ -36,20 +41,27 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   when you return to the dashboard. Alarms can still be acknowledged while it
   moves. An older browser, or a device set to reduce motion, switches straight
   over as before.
+- **If you might go back to v0.74.0, copy `dashboard-pages.json` first.** See
+  [Where Helmcentral keeps its state](docs/reference/configuration.md#dashboard-pages-file). After you change any dashboard page or wall display
+  in this version, v0.74.0 can't show your Floorplan tiles, and you'd have to put
+  the copy back or set them up again. It can't open a floorplan that has a `span`
+  either, so you'd have to upload that one again without it.
 
 ### Fixed
 
 - **The Tanks tile fits a tablet held upright.** The percents used to be cut off
   at the tile's edge. Each tank's name now has a line of its own there, with the
   bar and the percent under it.
-- **Mate brings you back to the berth you left from.** When you ask about getting
-  back to the marina, Mate now takes it to be where the boat is moored or
-  anchored, not your home marina. It also works out which day you're coming back
-  before it looks up the tide.
+- **Mate brings you back to the berth you left from.** When you plan a trip and
+  ask about getting back to the marina, Mate now takes it to be where the boat is
+  moored or anchored, not your home marina. If you ask once you're away, it goes
+  by what you've said in the conversation, or asks you which marina. It also works
+  out which day you're coming back before it looks up the tide.
 - **Mate gives the tide times at your own berth or anchorage.** Once the boat's
   sounder has learned how the tide there differs from the tide station's, Mate
   quotes the local times and no longer sends you to a tidal stream atlas for the
-  difference.
+  difference. Ask before you leave, because once you've gone Mate only has the
+  station's times.
 - **The tide calibration now follows a tide up to 90 minutes off the station's.**
   Before, a tide that ran more than 30 minutes earlier or later than the station's
   was shown as 30 minutes. A new stay may take a little longer to calibrate,
@@ -4947,7 +4959,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - Everything on a dashboard page is called a tile.
 
-[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.74.0...HEAD
+[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.75.0...HEAD
+[0.75.0]: https://github.com/gterrill/helmcentral/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/gterrill/helmcentral/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/gterrill/helmcentral/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/gterrill/helmcentral/compare/v0.71.0...v0.72.0
