@@ -278,3 +278,16 @@ func TestMateToolAudience_SearchWebIsForWatchReviewsOnly(t *testing.T) {
 		t.Error("search_web belongs to watch reviews alone")
 	}
 }
+
+// read_inbox reads an invoice off the boat at a price: chat only (ADR 0326).
+func TestMateToolAudience_ReadInboxIsChatOnly(t *testing.T) {
+	if lookupMateTool("read_inbox") == nil {
+		t.Fatal("read_inbox is not registered")
+	}
+	if watchReviewReadTool("read_inbox") || alarmReviewReadTool("read_inbox") || mcpOffered("read_inbox") {
+		t.Error("read_inbox belongs to the operator's chat alone")
+	}
+	if p, ok := mcpPolicyFor("read_inbox"); !ok || p.Status != mcpNever {
+		t.Errorf("policy %v %v", p, ok)
+	}
+}

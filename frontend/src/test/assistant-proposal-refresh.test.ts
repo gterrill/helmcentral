@@ -120,6 +120,28 @@ describe('applying a proposal refreshes the pages it changed', () => {
     expect(invalidated).toContain('/api/inventory/decks')
   })
 
+  function replyWithFiles(files: unknown[] | undefined) {
+    const body = proposalBody(['maintenance_log'])
+    const result = { ops: [{ type: 'maintenance_log', action: 'create', id: 'e1', files }] }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ proposal: { ...body.proposal, result } }) }))
+  }
+
+  // Apply again, the retry of a filing, comes through the same call.
+  it('reads the Inbox and Documents again when the change moves an Inbox file', async () => {
+    replyWithFiles([{ inbox_id: 'i1', filename: 'port.pdf', sha256: 'abc', status: 'attached', document_id: 'd1' }])
+    await applyAssistantProposal('p1')
+    for (const path of ['inbox', 'inbox-count', '/api/documents', '/api/document-folders/tree']) {
+      expect(invalidated).toContain(path)
+    }
+  })
+
+  it('leaves the Inbox alone when no file is involved', async () => {
+    replyWithFiles(undefined)
+    await applyAssistantProposal('p1')
+    expect(invalidated).not.toContain('inbox')
+    expect(invalidated).not.toContain('/api/documents')
+  })
+
   it('says so when a type has no entry, rather than skipping it quietly', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     reply(['sprocket'])

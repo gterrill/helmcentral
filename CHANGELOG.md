@@ -13,6 +13,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Ask Mate to log the invoices waiting in the Inbox.** Mate reads each one and
+  puts the service entries on one card, and **Apply** saves them and attaches the
+  PDFs. The card names any invoice it leaves in the Inbox, and any job it
+  didn't tick and why. It reads PDFs with text only, one file for each entry.
+  Mate's chat model gets the file names, date, supplier, cost, hours, item and
+  description of the work. Your document model gets the invoice's text with
+  payment details and long numbers taken out. Once attached, the whole file is in Documents, which sends
+  it to OpenRouter to be read when Mate is on, as it does any document.
 - **You can open a photo or PDF in the Inbox to see what it is.** Tap **Open**
   under it to see the photo at full size or read the PDF before you decide where
   it goes, without marking it.
@@ -27,6 +35,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   header labelled "Date in Service" and "Repair Date" ran those dates into other
   numbers, you got the invoice date or nothing. Helmcentral now reads the repair
   date itself, on the boat, when it's sure of it, and the form shows both dates.
+- **Log a service no longer reads an invoice date back to front.** A date printed
+  as 20/10/26 could be filled in as 26 October 2020. It's now read day first, and
+  left blank if the printed date could mean two different days.
 
 ## [0.75.0] - 2026-12-30
 

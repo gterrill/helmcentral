@@ -950,6 +950,7 @@ var newAssistantRunner = func(apiKey, model string, tools assistantToolDeps, opt
 func assistantTurnToolDeps(apiKey, settingsPath string, webSearch bool, today time.Time) assistantToolDeps {
 	tools := assistantProductionToolDeps(settingsPath)
 	tools.today = today
+	tools.searchUsage = &assistantUsageSink{}
 	if webSearch {
 		// The model is read fresh on every call so a Settings change applies
 		// to the very next search; a blank or unreadable model is an error,

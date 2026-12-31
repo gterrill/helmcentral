@@ -41,10 +41,13 @@ type changeOp struct {
 	// history both use it. Before and After hold the fields the operation
 	// names, as they were and as the dry run left them (a delete's Before is
 	// the whole record, and it has no After).
-	Label       string         `json:"label,omitempty"`
-	Description string         `json:"description"`
-	Before      map[string]any `json:"before,omitempty"`
-	After       map[string]any `json:"after,omitempty"`
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description"`
+	// Notes are short sentences under the description, worked out on the
+	// server (what a new log entry's invoice said).
+	Notes  []string       `json:"notes,omitempty"`
+	Before map[string]any `json:"before,omitempty"`
+	After  map[string]any `json:"after,omitempty"`
 	// Watches are records the operation depends on without targeting them.
 	Watches []recordWatch `json:"watches,omitempty"`
 	// Pins are facts about the world the operation's numbers were read against
@@ -64,6 +67,21 @@ type changeOpResult struct {
 	// HrefLabel is the words of a link to Href, when the type names one; the
 	// card then shows that link beside the description.
 	HrefLabel string `json:"href_label,omitempty"`
+	// Files are the Inbox files the operation puts on its record, and how
+	// filing each went (ADR 0326).
+	Files []changeFileResult `json:"files,omitempty"`
+}
+
+// changeFileResult is one Inbox file of an applied operation. Retry is false
+// when trying again could not attach it.
+type changeFileResult struct {
+	InboxID    string `json:"inbox_id"`
+	Filename   string `json:"filename"`
+	SHA256     string `json:"sha256"`
+	Status     string `json:"status"`
+	Reason     string `json:"reason,omitempty"`
+	DocumentID string `json:"document_id,omitempty"`
+	Retry      *bool  `json:"retry,omitempty"`
 }
 
 // changeResult is what Apply stores: one entry per operation, in order.
@@ -440,7 +458,15 @@ func (r *recordRegistry) run(env changeEnv, ops []changeOp) ([]opRun, error) {
 			if err != nil {
 				return nil, fail(fmt.Errorf("read back the %s: %w", t.Label, err))
 			}
-			runs[i] = opRun{id: id, before: &before, after: &after, effects: effects}
+			var extra map[string]any
+			if t.UpdateNotes != nil {
+				notes, err := t.UpdateNotes(env.tx, before, after, fields)
+				if err != nil {
+					return nil, fail(err)
+				}
+				extra = map[string]any{"notes": notes}
+			}
+			runs[i] = opRun{id: id, before: &before, after: &after, effects: effects, extra: extra}
 		case changeDelete:
 			before, err := t.Get(env.tx, id)
 			if err != nil {
@@ -493,12 +519,16 @@ func (r *recordRegistry) prepare(store *documentStore, today time.Time, in []cha
 	for i, op := range in {
 		// Output-only fields are never taken from the model.
 		op.Label, op.Description, op.Before, op.After, op.Watches, op.Pins = "", "", nil, nil, nil, nil
+		op.Notes = nil
 		ops[i] = op
 	}
 	for i := range ops {
 		if err := r.checkShape(i, ops); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkInboxFilesOnce(ops); err != nil {
+		return nil, err
 	}
 
 	err := store.RunTx(lockChangesetDryRun, func(tx *sql.Tx, now time.Time) error {
@@ -510,6 +540,9 @@ func (r *recordRegistry) prepare(store *documentStore, today time.Time, in []cha
 		}
 		runs, err := r.run(env, ops)
 		if err != nil {
+			return err
+		}
+		if err := checkBesideInvoices(ops, runs); err != nil {
 			return err
 		}
 		for i := range ops {
@@ -646,6 +679,7 @@ func (r *recordRegistry) describe(i int, op *changeOp, run opRun) error {
 		line += " (" + strings.Join(run.effects, "; ") + ")"
 	}
 	op.Description = line
+	op.Notes, _ = run.extra["notes"].([]string)
 	return nil
 }
 
@@ -723,6 +757,7 @@ func (r *recordRegistry) apply(tx *sql.Tx, now, today time.Time, ops []changeOp)
 			label = runs[i].after.Label
 		}
 		res := changeOpResult{Type: op.Type, Action: op.Action, ID: runs[i].id, Label: label}
+		res.Files, _ = runs[i].extra["files"].([]changeFileResult)
 		if t := r.types[op.Type]; runs[i].after != nil && t.Href != nil {
 			res.Href, res.HrefLabel = t.Href(*runs[i].after), t.HrefLabel
 		}
@@ -796,6 +831,9 @@ func (r *recordRegistry) checkFresh(q sqlQueryer, ops []changeOp) error {
 }
 
 func (r *recordRegistry) checkOneFresh(q sqlQueryer, typeName, id, version, label string) error {
+	if typeName == watchInboxFile {
+		return checkInboxFileFresh(q, id, version, label)
+	}
 	t, ok := r.types[typeName]
 	if !ok {
 		return &staleProposalError{reason: fmt.Sprintf("%s can no longer be changed by Mate, so nothing was applied", typeName)}

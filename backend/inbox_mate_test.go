@@ -69,7 +69,8 @@ func (d *fakeMateDoer) Do(req *http.Request) (*http.Response, error) {
 		}
 	}
 	body, _ := json.Marshal(map[string]any{
-		"id": "gen-1", "model": "fake",
+		"usage": map[string]any{"cost": 0.01},
+		"id":    "gen-1", "model": "fake",
 		"choices": []map[string]any{{"index": 0, "message": map[string]any{"role": "assistant", "content": content}}},
 	})
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(body)))}, nil

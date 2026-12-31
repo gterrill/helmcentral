@@ -267,7 +267,57 @@ func cmdCompleteMaintenanceRule(tx *sql.Tx, now time.Time, id string, req mainte
 	return completeMaintenanceRuleTx(tx, now, id, in, newFixedDueDate)
 }
 
+// cmdCreateMaintenanceLogEntry writes a standalone entry, one with no rule,
+// against an item. The operator types a GAUGE (raw meter) reading (2026-09-27
+// amendment), converted to true hours with the offset in force on the entry's
+// own performed_at, as completing a rule does.
+func cmdCreateMaintenanceLogEntry(tx *sql.Tx, now time.Time, req maintenanceLogEntryRequest) (maintenanceLogEntry, error) {
+	var none maintenanceLogEntry
+	kind := strings.TrimSpace(req.Kind)
+	in, verr := validateMaintenanceLogEntryCore(req, kind)
+	if verr != nil {
+		return none, verr
+	}
+	equipmentID := trimStringPtr(req.EquipmentID)
+	if equipmentID == nil {
+		return none, &inventoryValidationError{Field: "equipment_id", Message: "equipment_id is required"}
+	}
+	in.EquipmentID = equipmentID
+	in.Kind = kind
+
+	if in.Hours != nil {
+		performedAt, err := time.Parse("2006-01-02", in.PerformedAt)
+		if err != nil {
+			// Already passed installDatePattern in
+			// validateMaintenanceLogEntryCore.
+			return none, fmt.Errorf("parse performed_at: %w", err)
+		}
+		trueHours, err := convertGaugeHoursToTrueTx(tx, *equipmentID, *in.Hours, performedAt)
+		if err != nil {
+			return none, err
+		}
+		in.Hours = &trueHours
+	}
+
+	if err := checkMaintenancePartsExistTx(tx, in.Parts); err != nil {
+		return none, err
+	}
+	return insertMaintenanceLogEntryTx(tx, now, in)
+}
+
 // ── store entry points ──────────────────────────────────────────────────
+
+// CreateMaintenanceLogEntryCmd runs cmdCreateMaintenanceLogEntry in a
+// transaction of its own.
+func (s *documentStore) CreateMaintenanceLogEntryCmd(req maintenanceLogEntryRequest) (maintenanceLogEntry, error) {
+	entry, err := runCmd(s, lockDocumentsCreateLogEntry, func(tx *sql.Tx, now time.Time) (maintenanceLogEntry, error) {
+		return cmdCreateMaintenanceLogEntry(tx, now, req)
+	})
+	if err == nil {
+		wakeNormalForRepairRange(entry.EquipmentID, entry.StartedAt != nil)
+	}
+	return entry, err
+}
 
 // The REST handlers' way into the commands above: each runs one command in a
 // transaction of its own through RunTx, so no handler holds a *sql.Tx

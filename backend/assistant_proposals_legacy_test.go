@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -78,8 +79,8 @@ func TestLegacyProposals_AppliedResultsAndStatusesSurvive(t *testing.T) {
 		t.Fatalf("result: %v (%s)", err, applied.Result)
 	}
 	if applied.Status != assistantProposalApplied || len(res.Ops) != 2 ||
-		res.Ops[0] != (changeOpResult{Type: recordTypeMaintenanceRule, Action: changeCreate, ID: "rule-new", Href: "/inventory/maintenance"}) ||
-		res.Ops[1] != (changeOpResult{Type: recordTypeMaintenanceLog, Action: changeCreate, ID: "entry-1", Href: "/inventory/maintenance"}) {
+		!reflect.DeepEqual(res.Ops[0], changeOpResult{Type: recordTypeMaintenanceRule, Action: changeCreate, ID: "rule-new", Href: "/inventory/maintenance"}) ||
+		!reflect.DeepEqual(res.Ops[1], changeOpResult{Type: recordTypeMaintenanceLog, Action: changeCreate, ID: "entry-1", Href: "/inventory/maintenance"}) {
 		t.Fatalf("unexpected applied proposal %+v result %+v", applied, res)
 	}
 	if d, _ := env.asst.GetProposal("old-dismissed"); d.Status != assistantProposalDismissed {

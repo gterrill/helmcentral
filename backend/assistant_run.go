@@ -22,11 +22,14 @@ import (
 // A run's budget is progress, not a round count (ADR 0240). A round of tool
 // calls is progress when it makes at least one call that is new this run (the
 // same tool with the same arguments has not been called before) and that
-// succeeds. A model that keeps finding new things to look up may keep going,
-// because a passage with several legs legitimately needs many lookups; a model
-// that only repeats itself, or only fails, is stuck, and more rounds will not
-// change that. Three limits follow, and all of them end in the same way: the
-// tools are withdrawn and the model is asked for its answer.
+// succeeds. A new proposal call (propose_changes, log_invoices) refused for a
+// reason not yet seen this run is progress too: the model has learnt what to fix, and
+// assistantMaxToolFailures still caps the tries. A model that keeps finding new
+// things to look up may keep going, because a passage with several legs
+// legitimately needs many lookups; a model that only repeats itself, or only
+// fails, is stuck, and more rounds will not change that. Three limits follow,
+// and all of them end in the same way: the tools are withdrawn and the model is
+// asked for its answer.
 
 // assistantMaxStalledRounds is how many rounds in a row may make no progress
 // before the loop withdraws tools and forces the final answer. One round with
@@ -365,6 +368,10 @@ func assistantExcessToolCallResult(name string) (string, error) {
 // system message is also simply where the tool log above already has to
 // live, for the same reason.
 const assistantForcedFinalInstruction = "There is no more time to check anything further before you reply. Give your best answer now, in plain prose, using only what you have already found. If there is something you were not able to check, say so plainly in the answer."
+
+// assistantForcedFinalNoCardText is added to that when every attempt at a
+// proposal was refused (ADR 0326).
+const assistantForcedFinalNoCardText = "Every attempt to make a proposal was refused, so there is no card with an Apply button: don't mention Apply, say what was not logged and why."
 
 // assistantForcedFinalToolLogEntry records one tool call this run already
 // made and the result it got back, kept so the forced final round (see run)
@@ -1139,6 +1146,7 @@ func (r *assistantRunner) run(ctx context.Context, systemStable, systemLive stri
 	// seen holds every call made so far, by assistantCallKey, and stalled
 	// counts the rounds in a row that made no progress: the budget (ADR 0240).
 	seen := make(map[string]struct{})
+	refusals := make(map[string]struct{})
 	stalled := 0
 
 	// budgetReason says why the tools must be withdrawn when lookupRounds rounds
@@ -1246,6 +1254,9 @@ forcedLoop:
 			// is never modified - only this request's own Messages field is
 			// rebuilt from history, not from messages[1:].
 			forcedLive := systemLive + "\n\n" + assistantForcedFinalInstruction
+			if record.noCard() {
+				forcedLive += " " + assistantForcedFinalNoCardText
+			}
 			if tool := r.options.SubmitTool; tool != "" {
 				forcedLive += " File your result now by calling " + tool + " with what you have."
 			}
@@ -1594,8 +1605,8 @@ forcedLoop:
 		}
 
 		// A round is progress when one of its calls is new to this run and
-		// succeeded. A call that failed still counts as seen, so retrying it
-		// unchanged is not new.
+		// succeeded, or is a new proposal refused for a new reason. A call that
+		// failed still counts as seen, so retrying it unchanged is not new.
 		progress := false
 		for i, call := range choice.ToolCalls {
 			if i < len(calls) && calls[i].Error == assistantRoundFullError {
@@ -1607,6 +1618,14 @@ forcedLoop:
 			seen[key] = struct{}{}
 			if !repeat && i < len(calls) && calls[i].Error == "" {
 				progress = true
+			}
+			if isProposalTool(call.Function.Name) && i < len(calls) &&
+				assistantCallOutcome(calls[i].Error) == assistantOutcomeFailed {
+				_, heard := refusals[calls[i].Error]
+				refusals[calls[i].Error] = struct{}{}
+				if !repeat && !heard {
+					progress = true
+				}
 			}
 		}
 		if progress {
@@ -1696,7 +1715,8 @@ func assistantForcedReasonText(forced string, b assistantRunBudget) string {
 // assistant message in that message's own transaction, and the operator's
 // Apply tap on the card is what writes the records. A retried, duplicated or
 // cancelled call therefore produces at worst an extra card, never an extra
-// record.
+// record. log_invoices proposes the same way. Like read_inbox it may refresh an
+// invoice's stored read, which two calls write alike.
 //
 // Whoever adds a tool that mutates shared state must make it safe on its own
 // (its own lock or an idempotency rule) and name it here.
@@ -2089,8 +2109,33 @@ func assistantProposalHistoryBlock(p assistantProposal) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n\n[Proposal %s (%s)]", p.Status, status)
-	for _, op := range p.Ops {
+	var res changeResult
+	if len(p.Result) > 0 {
+		if err := json.Unmarshal(p.Result, &res); err != nil {
+			log.Printf("assistant: read proposal %s result for history: %v", p.ID, err)
+		}
+	}
+	for i, op := range p.Ops {
 		b.WriteString("\n- " + op.Description)
+		if len(op.Notes) > 0 {
+			b.WriteString("\n  " + strings.Join(op.Notes, " "))
+		}
+		if i >= len(res.Ops) {
+			continue
+		}
+		for _, f := range res.Ops[i].Files {
+			switch f.Status {
+			case proposalFileAttached:
+				fmt.Fprintf(&b, "\n  %s: attached", f.Filename)
+			case proposalFileNotAttached:
+				fmt.Fprintf(&b, "\n  %s: NOT attached: %s", f.Filename, f.Reason)
+			default:
+				fmt.Fprintf(&b, "\n  %s: not attached yet, still waiting", f.Filename)
+			}
+		}
+	}
+	if len(p.Notes) > 0 {
+		b.WriteString("\n" + strings.Join(p.Notes, " "))
 	}
 	return b.String()
 }

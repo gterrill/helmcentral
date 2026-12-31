@@ -129,6 +129,9 @@ type assistantToolDeps struct {
 	// is, so both tools report a plain error rather than panicking when
 	// it's unset.
 	documents func() *documentStore
+	// inbox is the Inbox (ADR 0279) read_inbox lists and reads. nil, or a nil
+	// store, makes the tool fail plainly.
+	inbox func() *inboxStore
 	// documentSearchReadiness is search_documents' seam into
 	// hybridDocumentSearch's semantic side (E1d, documents_hybrid.go) -
 	// checkAssistantReadiness's own signature, mirroring documentIndexer's
@@ -155,8 +158,8 @@ type assistantToolDeps struct {
 	// switched web search on, in which case the tool is not offered either;
 	// a call that arrives anyway is refused rather than guessed at.
 	webSearch func(ctx context.Context, query string) ([]assistantWebResult, error)
-	// searchUsage collects the web search sub-requests' usage for the run's
-	// cost (withWebSearch). nil when web search is not wired.
+	// searchUsage collects what a tool's own model calls cost, a web search or an
+	// invoice read, for the run's cost. nil where no run reports it.
 	searchUsage *assistantUsageSink
 	// signalKPositionHistory is get_nearby_vessels' seam into the SignalK
 	// History API (fetchSignalKPositionHistory, signalk.go, ADR 0128) for a
@@ -382,6 +385,7 @@ func assistantProductionToolDeps(settingsPath string) assistantToolDeps {
 		legPace:           learnedPaceModel,
 		help:              func() []helpPage { return globalHelp },
 		documents:         func() *documentStore { return globalDocumentStore },
+		inbox:             func() *inboxStore { return globalInboxStore },
 		documentSearchReadiness: func() (assistantReadiness, string, error) {
 			return checkAssistantReadiness(settingsPath)
 		},
@@ -622,6 +626,7 @@ var mateTools = []mateTool{
 	mateToolReadHelp,
 	mateToolSearchDocuments,
 	mateToolReadDocument,
+	mateToolReadInbox,
 	mateToolSearchConversations,
 	mateToolReadConversation,
 	mateToolGetNearbyVessels,
@@ -648,6 +653,7 @@ var mateTools = []mateTool{
 	mateToolListRecords,
 	mateToolGetRecord,
 	mateToolProposeChanges,
+	mateToolLogInvoices,
 	mateToolSavePlace,
 	mateToolRememberFact,
 	mateToolStartWatch,

@@ -278,7 +278,8 @@ Hours on the card are what the gauge shows, the same as the forms here. See
   and quantities on hand aren't adjusted.
 - **Not something Mate changes on its own:** Mate can propose additions and
   edits, but only your tap on **Apply** makes them. It can add an open job, but
-  it can't close, drop or change one. It also can't delete a rule or a log
-  entry, edit an existing log entry, add photos or parts, record a meter
-  replacement or attach a procedure note. You do those here, in Inventory →
+  it can't close, drop or change one. It can put a photo or PDF from the Inbox
+  on a new log entry, but it can't add one to an existing entry. It also can't
+  delete a rule or a log entry, edit an existing log entry, add parts, record a
+  meter replacement or attach a procedure note. You do those here, in Inventory →
   Service schedule.

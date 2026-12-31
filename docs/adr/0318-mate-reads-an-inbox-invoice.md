@@ -11,6 +11,8 @@ line that Mate does not choose an equipment item.
 Amended 2026-12-31: see [The boat reads the work date and the
 serial](#amendment-2026-12-31-the-boat-reads-the-work-date-and-the-serial).
 
+Amended 2026-12-31: Mate reads an invoice in chat too and lists its hours figures, see [ADR 0326](0326-mate-logs-services-from-inbox-invoices.md).
+
 ## Context
 
 An invoice already holds the date, the yard's name, the total and a line on what was
@@ -234,6 +236,11 @@ instructions.
 - The date must be a real day not after the boat's day. With the boat's day
   unknown, the date is dropped, with the reason `boatToday` gives ("the boat has not
   reported a position yet").
+- A date printed with a two-digit year is never year first (added 2026-12-31).
+  If Mate read it that way, the day-first reading is used when it is the only real
+  day not after the boat's day and is no earlier than the day Mate gave; otherwise
+  the date is dropped. An earlier day-first reading ("26-10-20" read as 20 October
+  2026) may mean the invoice does print the year first.
 - The cost must be a JSON number of zero or more. `"1,234.50"` and `-50` are dropped.
 - The currency is upper-cased and must parse as an ISO 4217 code. `$` and `XYZ` are
   dropped.

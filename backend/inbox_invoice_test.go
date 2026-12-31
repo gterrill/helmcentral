@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -795,5 +796,123 @@ func TestReadInvoiceLongFileIsCutAndTheOperatorAndMateAreTold(t *testing.T) {
 	}
 	if fieldsOf(body)["who"] != "Hamilton Island Marine Services" {
 		t.Errorf("a partly read file was treated as unread: %v", body)
+	}
+}
+
+// ── read_inbox (ADR 0326) ────────────────────────────────────────────────
+
+func TestReadInboxListsAndReadsCheckedFieldsOnly(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	listRaw, list := e.readInbox(t, "")
+	items, _ := list["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["id"] != port[:8] || items[0].(map[string]any)["filename"] != "port.pdf" || items[0].(map[string]any)["arrived"] == "" {
+		t.Fatalf("list: %s", listRaw)
+	}
+
+	raw, got := e.readInbox(t, port)
+	if got["performed_at"] != "2026-10-05" || got["date_basis"] != "work" || got["invoice_date_replaced"] != "2026-10-20" {
+		t.Errorf("date: %s", raw)
+	}
+	if got["cost"] != 1001.5 || got["currency"] != "AUD" || got["who"] != "Example Diesel" {
+		t.Errorf("fields: %s", raw)
+	}
+	match, _ := got["equipment_match"].(map[string]any)
+	if match["id"] != e.port.ID || match["name"] != "Port engine" {
+		t.Errorf("match: %s", raw)
+	}
+	// Two figures: unset, both listed.
+	if printed := fmt.Sprint(got["hours_printed"]); printed != "[935 965]" {
+		t.Errorf("hours_printed %s", printed)
+	}
+	if _, set := got["hours"]; set {
+		t.Errorf("hours set though the invoice prints two figures: %s", raw)
+	}
+	for _, leak := range []string{portSerial, "555111222", invoiceAccount, "062-000", "Pay to", "Tax Invoice"} {
+		if strings.Contains(raw, leak) || strings.Contains(listRaw, leak) {
+			t.Errorf("the tool result holds %q: %s", leak, raw)
+		}
+	}
+	sent := e.doer.body(0)
+	for _, leak := range []string{portSerial, "Port engine", "05/10/26", "2026-10-05"} {
+		if strings.Contains(sent, leak) {
+			t.Errorf("the document request holds %q", leak)
+		}
+	}
+
+	// A second read does not pay again, and one figure repeated sets hours.
+	if _, again := e.readInbox(t, port); again["performed_at"] != "2026-10-05" || e.doer.calls() != 1 {
+		t.Errorf("second read: %v calls %d", again, e.doer.calls())
+	}
+	_, stbd := e.readInbox(t, e.upload(t, "stbd.pdf", "INVSTBD", starboardSerial))
+	if stbd["hours"] != float64(949) || fmt.Sprint(stbd["hours_printed"]) != "[949]" {
+		t.Errorf("agreeing hours: %v", stbd)
+	}
+}
+
+func TestReadInboxMatchIsWorkedOutFreshWithoutPayingAgain(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	id := e.upload(t, "gen.pdf", "INVGEN", "GN7712345")
+	if _, got := e.readInbox(t, id); got["equipment_match"] != nil {
+		t.Fatalf("no serial recorded yet: %v", got)
+	}
+	e.gen.Serial = "GN7712345"
+	if _, err := e.docs.UpdateEquipment(e.gen.ID, e.gen); err != nil {
+		t.Fatal(err)
+	}
+	_, got := e.readInbox(t, id)
+	if match, _ := got["equipment_match"].(map[string]any); match["id"] != e.gen.ID || e.doer.calls() != 1 {
+		t.Errorf("%v calls %d", got, e.doer.calls())
+	}
+}
+
+func TestReadInboxGivesAPlainReasonForWhatItCannotRead(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	photo := uploadForFiling(t, 40, nil)
+	scan := uploadScannedPDF(t)
+	gone := e.upload(t, "gone.pdf", "INVPORT", portSerial)
+	it, err := e.inbox.Get(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(inboxFilePath(it.SHA256)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{photo: "is a photo", scan: "scanned PDF", gone: "no longer in the Inbox's files", "nope": "no waiting file has that id"} {
+		raw, got := e.readInbox(t, id)
+		if !strings.Contains(fmt.Sprint(got["not_read"]), want) {
+			t.Errorf("want %q: %s", want, raw)
+		}
+	}
+	if e.doer.calls() != 0 {
+		t.Errorf("calls %d", e.doer.calls())
+	}
+}
+
+func TestReadInboxScrubsASerialMateEchoes(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	e.doer.reply = func(int, string) (string, error) {
+		return `{"fields":{"who":"Yard ` + portSerial + `","description":"Serviced engine ` + portSerial + `, account 12345678"},"equipment_hint":"6.7 ` + portSerial + `","hours_printed":["935 h", 12]}`, nil
+	}
+	raw, got := e.readInbox(t, e.upload(t, "port.pdf", "INVPORT", portSerial))
+	if strings.Contains(raw, portSerial) || strings.Contains(raw, "12345678") {
+		t.Errorf("echoed number survived: %s", raw)
+	}
+	if _, set := got["hours"]; set {
+		t.Errorf("hours set beside a figure that couldn't be used: %s", raw)
+	}
+}
+
+func TestReadInvoiceEndpointJSONHasNoHours(t *testing.T) {
+	reply := strings.Replace(goodInvoiceReply, `"missing":{}`, `"hours_printed":[935,965],"missing":{}`, 1)
+	code, body := readWith(t, reply)
+	var keys []string
+	for k := range body {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	want := "date_as_printed date_basis equipment_hint equipment_match fields invoice_date_replaced missing not_read several_jobs"
+	if code != 200 || strings.Join(keys, " ") != want || fieldsOf(body)["hours"] != nil {
+		t.Errorf("%d %v", code, body)
 	}
 }

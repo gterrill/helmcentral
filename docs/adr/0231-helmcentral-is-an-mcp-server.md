@@ -191,6 +191,7 @@ tools out of "never" (their rows below are the original decisions).
 | `search_conversations` | never | Mate's chat history is the operator's, not an outside assistant's. |
 | `read_conversation` | never | Mate's chat history is the operator's, not an outside assistant's. |
 | `propose_changes` | never | Writes and proposals are out of scope: this server is read-only. |
+| `log_invoices` | never | Proposes service records from the Inbox; writes and proposals are out of scope. |
 | `fill_form` | never | Drives Helmcentral's own forms; writes. |
 | `inspect_form` | never | Reads a form on the operator's screen, which an outside assistant has no screen for. |
 | `start_watch` | never | Creates a watch: a write. |

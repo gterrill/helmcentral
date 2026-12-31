@@ -34,6 +34,9 @@ const TYPE_FIELD_LABELS: Record<string, Record<string, string>> = {
     tank_change_points: 'Tank change that counts (points)',
     pressure_fall_hpa: 'Pressure fall that counts (hPa)',
   },
+  maintenance_log: {
+    performed_at: 'Date',
+  },
   alarm_rule: {
     value: 'Threshold',
     clear_value: 'Clears at',
