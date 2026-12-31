@@ -90,7 +90,8 @@ func checkInboxFilesOnce(ops []changeOp) error {
 // last_done_meter_reading, or a second entry's meter_reading) must be one of
 // those entries', and a job's last done date can't be moved where only
 // completing the job does the whole of it. It reads the dry run, where each
-// operation's item is known however it was named and in whichever order.
+// operation's item is known however it was named and in whichever order. A job
+// with no equipment is left out: such jobs have nothing in common.
 func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 	item := func(i int) string { return stringOf(runs[i].after.Fields["equipment_id"]) }
 	takesFile := func(op changeOp) bool {
@@ -98,7 +99,7 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 	}
 	invoiced := map[string][]float64{}
 	for i, op := range ops {
-		if !takesFile(op) {
+		if !takesFile(op) || item(i) == "" {
 			continue
 		}
 		readings := invoiced[item(i)]

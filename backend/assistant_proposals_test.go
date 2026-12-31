@@ -1133,7 +1133,7 @@ func threeInvoices(t *testing.T, e *mateInvoiceEnv) (assistantProposal, []string
 func TestApplyProposal_ThreeInvoicesMakeThreeEntriesWithTheirPDFs(t *testing.T) {
 	e := newMateInvoiceEnv(t)
 	p, _, rule := threeInvoices(t, e)
-	if want := "Starboard engine · Oil and filter: last done 5 Oct 2026 at 949 h (meter) (was 26 Jan 2026 at 700 h)"; p.Ops[3].Description != want {
+	if want := "Starboard engine · Oil and filter: last done 5 Oct 2026 at 949 h (meter) (was 26 Jan 2026)"; p.Ops[3].Description != want {
 		t.Errorf("job line %q", p.Ops[3].Description)
 	}
 	applied, err := e.apply(p.ID)

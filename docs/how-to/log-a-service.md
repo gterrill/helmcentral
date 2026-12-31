@@ -114,11 +114,12 @@ You need Mate set up, and write access to apply the card.
 3. Read the short notes under each line. They say whether the serial number
    matched the item, and what to check, such as a date that's only the invoice
    date.
-4. If the card also updates a scheduled job's last done date, check what it
-   replaces, shown after "was". If the job counts hours and the card only gives
-   a date, a note says that the hours stay as they were. A job with a fixed due
-   date is completed with a log entry instead, so that its due date moves on.
-   Updating an acknowledged job clears the acknowledgement.
+4. If the card also updates a scheduled job's last done date, check the date it
+   replaces, shown after "was". The card doesn't show the old hours. If the job
+   counts hours and the card only gives a date, a note says that the hours stay
+   as they were. A job with a fixed due date is completed with a log entry
+   instead, so that its due date moves on. Updating an acknowledged job clears
+   the acknowledgement.
 5. Tap **Apply**. The entries are saved first, then each file moves from the
    Inbox onto its entry. The card says for each file whether it's attached.
 6. If a file isn't attached, the card says why and that the log entry is saved.

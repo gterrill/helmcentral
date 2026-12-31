@@ -81,7 +81,8 @@ func TestProposeRuleUpdate_SaysTheHoursStayWhenOnlyTheDateMoves(t *testing.T) {
 		}
 		return m
 	}
-	const stays = "This job also counts hours, and they stay at 700 h until you add the reading."
+	// No figure: the reading a stored baseline came from can't be worked back.
+	const stays = "This job also counts hours, and those stay as they were until you add the reading."
 	for name, c := range map[string]struct {
 		op   changeOp
 		want string
@@ -98,6 +99,54 @@ func TestProposeRuleUpdate_SaysTheHoursStayWhenOnlyTheDateMoves(t *testing.T) {
 			if got := notesOf(t, runPropose(t, e.deps, opsArgs(c.op)).Ops[0]); got != c.want {
 				t.Errorf("notes %q, want %q", got, c.want)
 			}
+		})
+	}
+}
+
+func TestProposeRuleUpdate_SaysOnlyTheOldDateItReplaces(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	rule := mustRule(t, e, maintenanceRuleRequest{EquipmentID: &e.gen.ID, Description: "Oil", IntervalHours: fptr(250)})
+	at := "2026-01-26"
+	if _, err := e.docs.SetMaintenanceRuleLastDoneCmd(e.deps.today, rule, maintenanceLastDoneRequest{LastDoneAt: &at, LastDoneHours: fptr(700)}); err != nil {
+		t.Fatal(err)
+	}
+	// A new meter since: 700 h less its offset is not what the old one showed.
+	if _, err := e.docs.RecordHourMeterReset(e.gen.ID, 900, 0, "2025-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		fields map[string]any
+		was    string // empty: nothing replaced
+	}{
+		"date and reading": {map[string]any{"last_done_at": "2026-10-05", "last_done_meter_reading": float64(49)}, "(was 26 Jan 2026)"},
+		"reading only":     {map[string]any{"last_done_meter_reading": float64(49)}, ""},
+		"same date":        {map[string]any{"last_done_at": at, "last_done_meter_reading": float64(49)}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := runPropose(t, e.deps, opsArgs(ruleTick(rule, c.fields))).Ops[0].Description
+			if c.was == "" && strings.Contains(got, "(was") || c.was != "" && !strings.HasSuffix(got, c.was) {
+				t.Errorf("line %q, want %q", got, c.was)
+			}
+		})
+	}
+}
+
+func TestProposeLogEntry_AnInvoiceForAJobWithNoEquipmentHoldsNoOtherJob(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	file := e.upload(t, "survey.pdf", "INVSURVEY", "ZZ0000000")
+	e.readInbox(t, file)
+	done := mustRule(t, e, maintenanceRuleRequest{Description: "Safety certificate", IntervalMonths: iptr(12)})
+	fixed := mustRule(t, e, maintenanceRuleRequest{Description: "Registration", FixedDueDate: "2027-01-01"})
+	acked := mustRule(t, e, maintenanceRuleRequest{Description: "Insurance", IntervalMonths: iptr(12)})
+	if _, err := e.docs.AcknowledgeMaintenanceRuleCmd(acked, "waiting on a quote"); err != nil {
+		t.Fatal(err)
+	}
+	entry := changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{
+		"rule_id": done, "performed_at": "2026-10-05", "inbox_file_ids": []any{file},
+	}}
+	for name, id := range map[string]string{"fixed date": fixed, "acknowledged": acked} {
+		t.Run(name, func(t *testing.T) {
+			runPropose(t, e.deps, opsArgs(entry, ruleTick(id, map[string]any{"last_done_at": "2026-10-05"})))
 		})
 	}
 }

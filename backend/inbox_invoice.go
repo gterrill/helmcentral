@@ -204,9 +204,11 @@ func readYearFirst(day, printed string) bool {
 }
 
 // twoDigitYearDay is the day a printed two-digit date names when Mate read it
-// year first, which it never is: the day-first reading, when that is the only
-// one that is a real day not after today. why says the date can't be used.
-func twoDigitYearDay(printed string, today time.Time) (day, why string) {
+// year first, as yearFirst: the day-first reading, when that is the only one
+// that is a real day not after today and is no earlier than yearFirst. An
+// earlier one may mean the date really is printed year first. why says the date
+// can't be used.
+func twoDigitYearDay(printed, yearFirst string, today time.Time) (day, why string) {
 	m := twoDigitDateRE.FindStringSubmatch(printed)
 	read := func(layout string) string {
 		d, err := time.Parse(layout, m[1]+"/"+m[3]+"/"+m[5])
@@ -217,7 +219,7 @@ func twoDigitYearDay(printed string, today time.Time) (day, why string) {
 	}
 	dayFirst, monthFirst := read("02/01/06"), read("01/02/06")
 	switch {
-	case dayFirst != "" && monthFirst != "" && dayFirst != monthFirst:
+	case dayFirst != "" && (monthFirst != "" && dayFirst != monthFirst || dayFirst < yearFirst):
 		return "", "the printed date " + printed + " can be read more than one way"
 	case dayFirst != "":
 		return dayFirst, ""
@@ -248,7 +250,7 @@ func checkInvoiceReply(r inboxInvoiceReply, today time.Time, todayErr error) inv
 		case todayErr != nil:
 			drop("performed_at", "the date wasn't used: "+todayErr.Error())
 		case readYearFirst(day, printed):
-			if fixed, why := twoDigitYearDay(printed, today); why != "" {
+			if fixed, why := twoDigitYearDay(printed, day, today); why != "" {
 				drop("performed_at", why)
 			} else {
 				keep("performed_at", fixed)

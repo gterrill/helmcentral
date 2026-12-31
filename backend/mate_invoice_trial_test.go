@@ -136,7 +136,10 @@ func TestReadInvoiceTwoDigitYearIsNeverReadYearFirst(t *testing.T) {
 	}{
 		{"day first only", "2020-10-26", "20/10/26", "2026-10-20", ""},
 		{"dots", "2020-10-26", "20.10.26", "2026-10-20", ""},
-		{"year-first reading in the future", "2028-10-26", "28/10/26", "2026-10-28", ""},
+		{"day-first earlier than a year-first day in the future", "2028-10-26", "28/10/26", nil, "28/10/26 can be read more than one way"},
+		{"printed year first, dashes", "2026-10-20", "26-10-20", nil, "26-10-20 can be read more than one way"},
+		{"printed year first, slashes", "2026-10-20", "26/10/20", nil, "26/10/20 can be read more than one way"},
+		{"one day either way round", "2026-10-26", "26/10/26", "2026-10-26", ""},
 		{"two readings", "2003-04-26", "03/04/26", nil, "03/04/26 can be read more than one way"},
 		{"same either way", "2005-05-26", "05-05-26", "2026-05-05", ""},
 		{"neither reading", "2028-12-26", "28/12/26", nil, "year first"},
@@ -181,12 +184,46 @@ func TestInvoicePromptSaysATwoDigitYearIsNeverFirst(t *testing.T) {
 
 // ── which reads are kept ────────────────────────────────────────────────
 
-func TestReadInboxDoesNotKeepAReplyThatGivesNothing(t *testing.T) {
+const replyGivingNothing = `{"fields":{"performed_at":null,"who":"[removed]","cost":null,"currency":"AUD","description":""},"equipment_hint":"Example","hours_printed":[]}`
+
+func TestReadInboxKeepsTheBoatsFactsWhenTheReplyGivesNothing(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	e.doer.reply = func(int, string) (string, error) { return replyGivingNothing, nil }
+	id := uploadTextInvoice(t, "port.pdf", append(mateInvoiceLines("INVPORT", portSerial), headerLabels, "935 AUD"))
+	e.readInbox(t, id)
+	got := notesOf(t, runPropose(t, e.deps, opsArgs(entryOp(e.port.ID, id, "2026-10-05", 100))).Ops[0])
+	for _, want := range []string{"Matched by the serial number on the invoice.", "The invoice says 935 h"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("notes %q lack %q", got, want)
+		}
+	}
+	msg := proposeError(t, e.deps, opsArgs(entryOp(e.starboard.ID, id, "2026-10-05", 100)))
+	if !strings.Contains(msg, "belongs to Port engine") {
+		t.Errorf("%s", msg)
+	}
+}
+
+func TestReadInboxAReplyThatGivesNothingReplacesAnOlderModelsRead(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, id)
+	globalInboxMate.readiness = func() (assistantReadiness, string, error) {
+		return assistantReadiness{Enabled: true, Configured: true, Model: "chat/model", DocumentModel: "other/model"}, "test-key", nil
+	}
+	globalInboxMate.forget()
+	e.doer.reply = func(int, string) (string, error) { return replyGivingNothing, nil }
+	e.readInbox(t, id)
+	op := entryOp(e.port.ID, id, "2026-10-05", 100)
+	op.Fields["who"] = "Harbour Marine"
+	if got := notesOf(t, runPropose(t, e.deps, opsArgs(op)).Ops[0]); strings.Contains(got, "Example Diesel") {
+		t.Errorf("notes still come from the older read: %q", got)
+	}
+}
+
+func TestReadInboxAsksAgainAfterAReplyThatGivesNothing(t *testing.T) {
 	e := newMateInvoiceEnv(t)
 	good := e.doer.reply
-	e.doer.reply = func(int, string) (string, error) {
-		return `{"fields":{"performed_at":null,"who":"[removed]","cost":null,"currency":"AUD","description":""},"equipment_hint":"Example","hours_printed":[]}`, nil
-	}
+	e.doer.reply = func(int, string) (string, error) { return replyGivingNothing, nil }
 	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
 	_, got := e.readInbox(t, id)
 	if match, _ := got["equipment_match"].(map[string]any); match["id"] != e.port.ID {

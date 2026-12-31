@@ -40,10 +40,13 @@ the boat also takes the figure printed just before the currency code, and takes
 none when there is more than one candidate.
 
 The boat keeps the model's answer on the Inbox row and pays for it once. It asks
-again when another document model has been chosen, and it doesn't keep an answer
-with no date, supplier, cost, description or hours. It works out the serial
-match, and the header's date and hours, again on each read, because the operator
-may have recorded a serial since. The read is deleted with the row.
+again when another document model has been chosen. An answer with no date,
+supplier, cost, description or hours is asked for again on the next read, but the
+row still keeps what the boat read itself, the serial match and the header's
+hours, so the card is still checked against them. That empty answer also replaces
+an older model's read. The boat works out the serial match, and the header's date
+and hours, again on each read, because the operator may have recorded a serial
+since. The read is deleted with the row.
 
 Beside the facts, never in them, the row keeps a hash of the serial numbers the
 match was worked out from, so the chat never sees it. If those serials differ when
@@ -72,9 +75,15 @@ The server refuses a proposal, at propose time, when:
 - on such an item, a job tick touches a job with a fixed due date, or leaves a
   job acknowledged.
 
+A job with no equipment stands apart from the two rules above that are per item:
+such jobs have nothing in common, so an invoice for one blocks no other.
+
 A scheduled job the invoice shows as done is ticked with a `maintenance_rule`
 update in the same proposal. No second log entry is written, so the cost counts
-once. The card says what the tick replaces: "(was 26 Jan 2026 at 700 h)".
+once. The card says which date the tick replaces: "(was 26 Jan 2026)". It never
+shows the old hours. They are stored as cumulative hours, and after a date-only
+tick the date they belong to isn't known, so a meter reading worked back from
+them can be wrong, or negative after a meter replacement.
 
 A tick only moves the baseline, unlike completing the job. So a job with a fixed
 due date is completed with `rule_id` on a log entry, which moves the date on, and
@@ -95,7 +104,8 @@ checked against it. A listed hours figure that isn't a number counts as a
 conflict, and a reading Mate gives when the invoice printed none is flagged. They
 also say when only part of the invoice was read, when one printed hours figure
 was left out, and when `who` differs from the invoice. Any update that moves a
-last done date without hours, on a job that counts them, says the hours stay.
+last done date without hours, on a job that counts them, says the hours stay,
+without giving a figure.
 
 ### Why filing comes after the commit
 

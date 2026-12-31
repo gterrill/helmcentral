@@ -69,6 +69,9 @@ type inboxStoredRead struct {
 	// SerialsHash is of the serial numbers the match was worked out from. Here,
 	// not in Facts, so the chat never sees it.
 	SerialsHash string `json:"serials_hash,omitempty"`
+	// AskAgain says the reply gave nothing, so the next read asks the model
+	// again. The facts are still kept for what the boat read itself.
+	AskAgain bool `json:"ask_again,omitempty"`
 }
 
 // decodeInboxRead is the stored read, or false when there is none of this
@@ -209,7 +212,7 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 		facts.NotRead = "Mate is off, so the invoice wasn't read"
 		return facts, nil
 	}
-	asked := mateOn && (!have || stored.Model != sess.model)
+	asked := mateOn && (!have || stored.AskAgain || stored.Model != sess.model)
 	if asked {
 		reply, _, err := askInvoice(ctx, sess, files)
 		if err != nil {
@@ -282,17 +285,12 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	if _, cut := invoiceMessageText(files); len(cut) > 0 {
 		facts.PartlyRead = invoiceCutReason(it.Filename)
 	}
-	// A reply with nothing in it is answered but not kept, so the next read asks
-	// again.
-	if asked && !replyGivesSomething(stored.Reply, a) {
-		return facts, nil
-	}
-
 	serials := make(map[string]string, len(equipment))
 	for _, item := range equipment {
 		serials[item.ID] = item.Serial
 	}
 	stored.Facts, stored.SerialsHash = facts, equipmentSerialsHash(serials)
+	stored.AskAgain = !replyGivesSomething(stored.Reply, a)
 	encoded, err := json.Marshal(stored)
 	if err != nil {
 		return facts, fmt.Errorf("encode invoice read: %w", err)
