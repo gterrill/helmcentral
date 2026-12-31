@@ -1,0 +1,245 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Fixes from a live trial of Mate logging services from Inbox invoices
+// (ADR 0326). Every figure here is made up.
+
+// ── one database file, however its path is written ──────────────────────
+
+func checkStoresShareOneFile(t *testing.T, path string) {
+	t.Helper()
+	docs, err := newDocumentStore(path)
+	if err != nil {
+		t.Fatalf("newDocumentStore: %v", err)
+	}
+	t.Cleanup(func() { _ = docs.Close() })
+	inbox, err := newInboxStore(path)
+	if err != nil {
+		t.Fatalf("newInboxStore: %v", err)
+	}
+	t.Cleanup(func() { _ = inbox.Close() })
+	if err := checkInboxStore(inbox, docs); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestInboxStorePathThroughASymlinkedDirectory(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	checkStoresShareOneFile(t, filepath.Join(link, "helmcentral.sqlite"))
+}
+
+func TestInboxStoreRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	checkStoresShareOneFile(t, "helmcentral.sqlite")
+}
+
+// ── hours printed apart from their label ────────────────────────────────
+
+func headerHoursLines(labels, figureLine string) []string {
+	return []string{
+		"Example Diesel Services - Tax Invoice INVHRS",
+		labels,
+		"M/V EXAMPLE            MARINE         CASH SALE                 " + figureLine,
+		"Serviced the port engine",
+		"@ 965 hrs",
+	}
+}
+
+// readHeaderHours reads an invoice of lines, for which Mate answers hours.
+func readHeaderHours(t *testing.T, hours string, lines []string) (string, map[string]any) {
+	t.Helper()
+	e := newMateInvoiceEnv(t)
+	e.doer.reply = func(int, string) (string, error) {
+		return mateInvoiceReply("INVHRS", hours, "100"), nil
+	}
+	return e.readInbox(t, uploadTextInvoice(t, "hrs.pdf", lines))
+}
+
+const headerLabels = "Cust Ord NO:HRS:Currency:"
+
+func TestReadInboxHeaderHoursThatDisagreeAreBothShown(t *testing.T) {
+	raw, got := readHeaderHours(t, "[965,965]", headerHoursLines(headerLabels, "935 AUD"))
+	if fmt.Sprint(got["hours_printed"]) != "[965 935]" || got["hours"] != nil {
+		t.Errorf("%s", raw)
+	}
+}
+
+func TestReadInboxHeaderHoursThatAgreeAreSet(t *testing.T) {
+	for _, hours := range []string{"[965]", "[]"} {
+		t.Run(hours, func(t *testing.T) {
+			raw, got := readHeaderHours(t, hours, headerHoursLines("Cust Ord NO: hrs  CURRENCY", "965 AUD"))
+			if got["hours"] != float64(965) || fmt.Sprint(got["hours_printed"]) != "[965]" {
+				t.Errorf("%s", raw)
+			}
+		})
+	}
+}
+
+func TestReadInboxHeaderHoursNeedTheLabels(t *testing.T) {
+	raw, got := readHeaderHours(t, "[965]", headerHoursLines("Cust Ord NO: Currency:", "935 AUD"))
+	if got["hours"] != float64(965) {
+		t.Errorf("%s", raw)
+	}
+}
+
+func TestReadInboxHeaderHoursSeveralCandidatesAreUnclear(t *testing.T) {
+	lines := append(headerHoursLines(headerLabels, "935 AUD"), "Deposit 500 AUD")
+	raw, got := readHeaderHours(t, "[965]", lines)
+	if fmt.Sprint(got["hours_printed"]) != "[965]" || got["hours"] != nil || got["hours_unclear"] != true {
+		t.Errorf("%s", raw)
+	}
+	if missing, _ := got["missing"].(map[string]any); !strings.Contains(fmt.Sprint(missing["hours"]), "header") {
+		t.Errorf("%s", raw)
+	}
+}
+
+func TestHeaderHoursTakesNoPrice(t *testing.T) {
+	for text, want := range map[string]string{
+		"935 AUD":          "[935]",
+		"935.5 AUD":        "[935.5]",
+		"935 AUD 935 AUD":  "[935]",
+		"935 AUD 500 USD":  "[935 500]",
+		"1234.50 AUD":      "[]",
+		"1,234 AUD":        "[]",
+		"1 234 AUD":        "[]",
+		"$935 AUD":         "[]",
+		"$ 935 AUD":        "[]",
+		"100001 AUD":       "[]",
+		"935 AUDIT":        "[]",
+		"935AUD":           "[]",
+		"935 QSB":          "[]",
+		"Total: 12.25 AUD": "[]",
+	} {
+		if got := fmt.Sprint(headerHours([]string{headerLabels + "\n" + text})); got != want {
+			t.Errorf("%q: %s, want %s", text, got, want)
+		}
+	}
+}
+
+// ── a two-digit year is never year first ────────────────────────────────
+
+func TestReadInvoiceTwoDigitYearIsNeverReadYearFirst(t *testing.T) {
+	cases := []struct {
+		name, performed, printed string
+		want                     any
+		reason                   string
+	}{
+		{"day first only", "2020-10-26", "20/10/26", "2026-10-20", ""},
+		{"dots", "2020-10-26", "20.10.26", "2026-10-20", ""},
+		{"year-first reading in the future", "2028-10-26", "28/10/26", "2026-10-28", ""},
+		{"two readings", "2003-04-26", "03/04/26", nil, "03/04/26 can be read more than one way"},
+		{"same either way", "2005-05-26", "05-05-26", "2026-05-05", ""},
+		{"neither reading", "2028-12-26", "28/12/26", nil, "year first"},
+		{"right already", "2026-10-20", "20/10/26", "2026-10-20", ""},
+		{"mixed separators are left", "2020-10-26", "20/10-26", "2020-10-26", ""},
+		{"four-digit year is left", "2020-10-26", "20/10/2026", "2020-10-26", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			reply := fmt.Sprintf(`{"fields":{"performed_at":%q},"date_as_printed":%q,"date_basis":"invoice"}`, c.performed, c.printed)
+			_, body := readWith(t, reply)
+			if got := fieldsOf(body)["performed_at"]; got != c.want {
+				t.Errorf("date %v, want %v (%v)", got, c.want, body)
+			}
+			if c.reason != "" && !strings.Contains(fmt.Sprint(missingOf(body)["performed_at"]), c.reason) {
+				t.Errorf("reason %v", missingOf(body))
+			}
+		})
+	}
+}
+
+func TestReadInboxGluedWorkDateStillWinsAfterAYearFirstDate(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	e.doer.reply = func(int, string) (string, error) {
+		return `{"fields":{"performed_at":"2020-10-26"},"date_as_printed":"20/10/26","date_basis":"invoice"}`, nil
+	}
+	lines := mateInvoiceLines("INVGLUE", "KX0000000")
+	lines[2] = "15/09/2412/10/26555111222"
+	raw, got := e.readInbox(t, uploadTextInvoice(t, "glued.pdf", lines))
+	if got["performed_at"] != "2026-10-12" || got["invoice_date_replaced"] != "2026-10-20" {
+		t.Errorf("%s", raw)
+	}
+}
+
+func TestInvoicePromptSaysATwoDigitYearIsNeverFirst(t *testing.T) {
+	for _, want := range []string{"two-digit year is never year first", "label and its figure apart"} {
+		if !strings.Contains(inboxInvoicePrompt, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+}
+
+// ── which reads are kept ────────────────────────────────────────────────
+
+func TestReadInboxDoesNotKeepAReplyThatGivesNothing(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	good := e.doer.reply
+	e.doer.reply = func(int, string) (string, error) {
+		return `{"fields":{"performed_at":null,"who":"[removed]","cost":null,"currency":"AUD","description":""},"equipment_hint":"Example","hours_printed":[]}`, nil
+	}
+	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	_, got := e.readInbox(t, id)
+	if match, _ := got["equipment_match"].(map[string]any); match["id"] != e.port.ID {
+		t.Errorf("the reply wasn't returned: %v", got)
+	}
+	e.doer.reply = good
+	if _, got := e.readInbox(t, id); got["who"] != "Example Diesel" || e.doer.calls() != 2 {
+		t.Errorf("not asked again: %v calls %d", got, e.doer.calls())
+	}
+	if e.readInbox(t, id); e.doer.calls() != 2 {
+		t.Errorf("a useful reply wasn't kept: calls %d", e.doer.calls())
+	}
+}
+
+func TestReadInboxKeepsAReplyThatGivesOnlyHours(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	e.doer.reply = func(int, string) (string, error) { return `{"hours_printed":[12]}`, nil }
+	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, id)
+	if e.readInbox(t, id); e.doer.calls() != 1 {
+		t.Errorf("calls %d", e.doer.calls())
+	}
+}
+
+func TestReadInboxAsksAgainWhenTheDocumentModelChanged(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, id)
+
+	globalInboxMate.readiness = func() (assistantReadiness, string, error) {
+		return assistantReadiness{Enabled: true, Configured: true, Model: "chat/model", DocumentModel: "other/model"}, "test-key", nil
+	}
+	globalInboxMate.forget()
+	e.readInbox(t, id)
+	if e.readInbox(t, id); e.doer.calls() != 2 {
+		t.Fatalf("calls %d, want one for each model", e.doer.calls())
+	}
+
+	withMateOff(t)
+	if raw, got := e.readInbox(t, id); got["who"] != "Example Diesel" || got["not_read"] != nil {
+		t.Errorf("Mate off: %s", raw)
+	}
+}
+
+// ── a serial recorded on the same card ──────────────────────────────────
+
+func TestProposeLogEntry_ASerialRecordedOnTheSameCardSaysToProposeItFirst(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	gen := e.upload(t, "gen.pdf", "INVGEN", "GN7712345")
+	e.readInbox(t, gen)
+	record := changeOp{Type: "equipment", Action: "update", ID: e.gen.ID, Fields: map[string]any{"serial": "GN7712345"}}
+	msg := proposeError(t, e.deps, opsArgs(record, entryOp(e.gen.ID, gen, "2026-10-05", 503)))
+	if !strings.Contains(msg, "serial numbers have changed") || !strings.Contains(msg, "propose that by itself first") {
+		t.Errorf("%s", msg)
+	}
+}

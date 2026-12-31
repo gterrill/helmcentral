@@ -2,16 +2,20 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/currency"
 )
 
 // What the boat reads from an invoice's raw text itself (ADR 0318), before the
 // blanking takes numbers out of it: the work date a yard's header glues to other
-// numbers, and the serial of the equipment. Neither goes to Mate.
+// numbers, the engine hours a header prints apart from their label, and the
+// serial of the equipment. The date and serial are never sent to Mate.
 
 // gluedDatesRE is two zero-padded dd/mm/yy dates printed with nothing between.
 var gluedDatesRE = regexp.MustCompile(`(\d{2}/\d{2}/\d{2})(\d{2}/\d{2}/\d{2})`)
@@ -83,6 +87,43 @@ func gluedWorkDate(texts []string, today time.Time, invoiceDay string) (day, pri
 		return "", "", false
 	}
 	return day, printed, true
+}
+
+var (
+	// headerHoursLabelsRE is a yard header's hours label next to its currency
+	// label. Their figures are printed together too, but far from the labels.
+	headerHoursLabelsRE = regexp.MustCompile(`(?i)HRS\s*:?\s*Currency`)
+	// headerHoursRE is a whole or one-decimal number and then a word of three
+	// capitals.
+	headerHoursRE = regexp.MustCompile(`(\d+(?:\.\d)?)\s+([A-Z]{3})\b`)
+)
+
+// headerHours is each different figure that could be the engine hours of such a
+// header: the one printed just before a currency code. Only a text that prints
+// both labels is looked at. A price is left: it has two decimals or a thousands
+// separator, or a $ beside it.
+func headerHours(texts []string) []float64 {
+	var hours []float64
+	for _, raw := range texts {
+		text := normalisePaymentText(raw)
+		if !headerHoursLabelsRE.MatchString(text) {
+			continue
+		}
+		for _, m := range headerHoursRE.FindAllStringSubmatchIndex(text, -1) {
+			if digitsRunOnBefore(text, m[2]) || partOfLongerNumber(text, m[2], m[3]) ||
+				strings.HasSuffix(strings.TrimRight(text[:m[2]], " "), "$") {
+				continue
+			}
+			if _, err := currency.ParseISO(text[m[4]:m[5]]); err != nil {
+				continue
+			}
+			h, err := strconv.ParseFloat(text[m[2]:m[3]], 64)
+			if err == nil && h <= inboxHoursMax && !slices.Contains(hours, h) {
+				hours = append(hours, h)
+			}
+		}
+	}
+	return hours
 }
 
 // inboxEquipmentMatch is the equipment item whose serial the invoice prints.

@@ -236,6 +236,9 @@ instructions.
 - The date must be a real day not after the boat's day. With the boat's day
   unknown, the date is dropped, with the reason `boatToday` gives ("the boat has not
   reported a position yet").
+- A date printed with a two-digit year is never year first (added 2026-12-31).
+  If Mate read it that way, the day-first reading is used when it is the only real
+  day not after the boat's day; otherwise the date is dropped.
 - The cost must be a JSON number of zero or more. `"1,234.50"` and `-50` are dropped.
 - The currency is upper-cased and must parse as an ISO 4217 code. `$` and `XYZ` are
   dropped.

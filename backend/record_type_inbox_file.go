@@ -158,7 +158,8 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 type invoiceSerialsChangedError struct{ filename string }
 
 func (e *invoiceSerialsChangedError) Error() string {
-	return "the recorded serial numbers have changed since " + e.filename + " was read; read it again with read_inbox"
+	return "the recorded serial numbers have changed since " + e.filename + " was read; read it again with read_inbox. " +
+		"If this proposal records a serial number, propose that by itself first"
 }
 
 func (e *invoiceSerialsChangedError) cardReason() string {

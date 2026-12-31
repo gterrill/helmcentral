@@ -60,9 +60,12 @@ type inboxInvoiceFacts struct {
 // inboxStoredRead is the invoice_read column: Mate's answer, kept so it isn't
 // paid for twice, and the facts as last worked out from it.
 type inboxStoredRead struct {
-	Version int               `json:"v"`
-	Reply   inboxInvoiceReply `json:"reply"`
-	Facts   inboxInvoiceFacts `json:"facts"`
+	Version int `json:"v"`
+	// Model is the document model chosen when the reply was asked for. Another
+	// one chosen since is asked again.
+	Model string            `json:"model,omitempty"`
+	Reply inboxInvoiceReply `json:"reply"`
+	Facts inboxInvoiceFacts `json:"facts"`
 	// SerialsHash is of the serial numbers the match was worked out from. Here,
 	// not in Facts, so the chat never sees it.
 	SerialsHash string `json:"serials_hash,omitempty"`
@@ -196,17 +199,18 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 		return facts, err
 	}
 	files := []invoiceFile{{id: it.ID, name: it.Filename, text: text}}
-	if !have {
-		sess, mateOn, err := globalInboxMate.session()
-		if err != nil {
-			log.Printf("inbox: read invoice: %v", err)
-			facts.NotRead = "Mate's settings couldn't be read, so the invoice wasn't read"
-			return facts, nil
-		}
-		if !mateOn {
-			facts.NotRead = "Mate is off, so the invoice wasn't read"
-			return facts, nil
-		}
+	sess, mateOn, err := globalInboxMate.session()
+	if err != nil {
+		log.Printf("inbox: read invoice: %v", err)
+		facts.NotRead = "Mate's settings couldn't be read, so the invoice wasn't read"
+		return facts, nil
+	}
+	if !have && !mateOn {
+		facts.NotRead = "Mate is off, so the invoice wasn't read"
+		return facts, nil
+	}
+	asked := mateOn && (!have || stored.Model != sess.model)
+	if asked {
 		reply, _, err := askInvoice(ctx, sess, files)
 		if err != nil {
 			log.Printf("inbox: read invoice %s: %v", it.ID, err)
@@ -217,7 +221,7 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 			}
 			return facts, nil
 		}
-		stored = inboxStoredRead{Version: inboxStoredReadVer, Reply: reply}
+		stored = inboxStoredRead{Version: inboxStoredReadVer, Model: sess.model, Reply: reply}
 	}
 
 	// Worked out again on every read: a serial may have been recorded since.
@@ -250,9 +254,16 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 		}
 	}
 	printed, unusable := checkHoursPrinted(stored.Reply.HoursPrinted)
-	facts.HoursPrinted, facts.HoursUnclear = printed, unusable
+	// Like the work date, the header's hours are read from the text every time.
+	header := headerHours(texts)
+	if len(header) == 1 && !slices.Contains(printed, header[0]) {
+		printed = append(printed, header[0])
+	}
+	facts.HoursPrinted, facts.HoursUnclear = printed, unusable || len(header) > 1
 	var noHours string
 	switch {
+	case len(header) > 1:
+		noHours = "the invoice's header prints more than one figure that could be the hours"
 	case unusable:
 		noHours = "an hours figure Mate read wasn't a usable number"
 	case len(printed) > 1:
@@ -271,6 +282,11 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	if _, cut := invoiceMessageText(files); len(cut) > 0 {
 		facts.PartlyRead = invoiceCutReason(it.Filename)
 	}
+	// A reply with nothing in it is answered but not kept, so the next read asks
+	// again.
+	if asked && !replyGivesSomething(stored.Reply, a) {
+		return facts, nil
+	}
 
 	serials := make(map[string]string, len(equipment))
 	for _, item := range equipment {
@@ -285,6 +301,16 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 		return facts, err
 	}
 	return facts, nil
+}
+
+// replyGivesSomething says Mate's reply holds a date, who, a cost, a
+// description or hours. a is the reply as checked; a date counts even when it
+// was dropped, since the boat's day may be why.
+func replyGivesSomething(r inboxInvoiceReply, a invoiceAnswer) bool {
+	date, _ := r.Fields.PerformedAt.(string)
+	hours, _ := checkHoursPrinted(r.HoursPrinted)
+	return strings.TrimSpace(date) != "" || a.fields["who"] != nil || a.fields["cost"] != nil ||
+		a.fields["description"] != nil || len(hours) > 0
 }
 
 // checkHoursPrinted keeps each usable hours figure Mate listed, once, in the

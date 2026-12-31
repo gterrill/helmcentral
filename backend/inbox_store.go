@@ -109,7 +109,12 @@ func newInboxStore(dbPath string) (*inboxStore, error) {
 		db.Close()
 		return nil, err
 	}
-	return &inboxStore{db: db, path: dbPath}, nil
+	resolved, err := resolvedDBPath(dbPath)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &inboxStore{db: db, path: resolved}, nil
 }
 
 func (s *inboxStore) Close() error { return s.db.Close() }

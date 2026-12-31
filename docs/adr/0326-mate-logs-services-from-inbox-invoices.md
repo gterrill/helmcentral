@@ -34,11 +34,16 @@ gets the invoice's text, a serial or an account number. A recorded serial or lon
 number inside a description is removed on the boat before Mate sees it.
 
 The document model now lists every hours figure it finds. `hours` is set only when
-they agree. The Inbox's own button still fills no hours into the form.
+they agree. The Inbox's own button still fills no hours into the form. Where a
+header prints the labels HRS and Currency together and the figures far from them,
+the boat also takes the figure printed just before the currency code, and takes
+none when there is more than one candidate.
 
-The boat keeps the model's answer on the Inbox row and pays for it once. It works
-out the serial match and the date from the header again on each read, because the
-operator may have recorded a serial since. The read is deleted with the row.
+The boat keeps the model's answer on the Inbox row and pays for it once. It asks
+again when another document model has been chosen, and it doesn't keep an answer
+with no date, supplier, cost, description or hours. It works out the serial
+match, and the header's date and hours, again on each read, because the operator
+may have recorded a serial since. The read is deleted with the row.
 
 Beside the facts, never in them, the row keeps a hash of the serial numbers the
 match was worked out from, so the chat never sees it. If those serials differ when

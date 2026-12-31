@@ -34,6 +34,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   header labelled "Date in Service" and "Repair Date" ran those dates into other
   numbers, you got the invoice date or nothing. Helmcentral now reads the repair
   date itself, on the boat, when it's sure of it, and the form shows both dates.
+- **Log a service no longer reads an invoice date back to front.** A date printed
+  as 20/10/26 could be filled in as 26 October 2020. It's now read day first, and
+  left blank if the printed date could mean two different days.
 
 ## [0.75.0] - 2026-12-30
 
