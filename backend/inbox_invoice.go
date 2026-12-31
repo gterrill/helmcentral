@@ -58,7 +58,7 @@ const inboxInvoicePrompt = `Below is the text of a service invoice or receipt fo
 	`"who" is the business or person who did the work. ` +
 	`"cost" is the total payable including tax, as a plain JSON number with no currency sign or thousands separator. ` +
 	`"currency" is the three-letter ISO code (AUD, USD, EUR). If the invoice shows only a "$" and nothing says which currency, use null: never assume one. ` +
-	`"description" is a plain sentence or two on the work done; if the invoice lists several jobs, list them all and set "several_jobs" to true. ` +
+	`"description" is a plain sentence or two on the work done, naming first what was replaced: an oil filter, a fuel filter or another service part listed only among the materials counts as replaced; if the invoice lists several jobs, list them all and set "several_jobs" to true. ` +
 	`"equipment_hint" is the name, make or model of the equipment the work was done on, exactly as the invoice prints it, or null. ` +
 	`"hours_printed" is every engine hour meter figure the invoice prints, each as a plain number, in the order printed, or [] when it prints none; labour hours are not engine hours, and a header may print the label and its figure apart. ` +
 	`Use null for anything the invoice does not say, and give a short reason for it under "missing". Never guess. ` +
@@ -91,7 +91,8 @@ var inboxInvoiceFieldNames = []string{"performed_at", "who", "cost", "currency",
 
 // cleanInvoiceText turns control characters and runs of white space into single
 // spaces, takes out the "[removed]" marker if Mate gave it back (with the space
-// or punctuation it leaves), and cuts the result to max characters.
+// or punctuation it leaves), and cuts the result to max characters, between words
+// and ending in "…".
 func cleanInvoiceText(v any, max int) string {
 	s, _ := v.(string)
 	s = strings.Map(func(r rune) rune {
@@ -104,7 +105,14 @@ func cleanInvoiceText(v any, max int) string {
 	if strings.Contains(s, paymentRemoved) {
 		s = stripRemovedMarker(s)
 	}
-	return truncateRunes(s, max)
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	cut := truncateRunes(s, max-1)
+	if i := strings.LastIndex(cut, " "); i > 0 && !strings.HasPrefix(s[len(cut):], " ") {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,;:") + "…"
 }
 
 // markerStand is what a marker is held as while its surroundings are tidied. A

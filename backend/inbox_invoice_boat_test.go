@@ -301,3 +301,20 @@ func TestReadInvoiceWithAnUnreadableEquipmentListFailsBeforeAskingMate(t *testin
 		t.Errorf("%d %v calls %d", code, body, doer.calls())
 	}
 }
+
+func TestCleanInvoiceTextCutsBetweenWords(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"replaced the oil filter", "replaced the oil filter"},
+		{"replaced the oil filter and the drive belt", "replaced the oil filter…"},
+		{"replaced the oil, fuel, zinc, and more parts", "replaced the oil, fuel…"},
+		{"onelongwordthatneverhasaspaceinit", "onelongwordthatneverhasa…"},
+	} {
+		got := cleanInvoiceText(c.in, 25)
+		if got != c.want {
+			t.Errorf("cleanInvoiceText(%q, 25) = %q, want %q", c.in, got, c.want)
+		}
+		if again := cleanInvoiceText(got, 25); again != got {
+			t.Errorf("cleaned twice: %q, want %q", again, got)
+		}
+	}
+}
