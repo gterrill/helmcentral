@@ -45,8 +45,8 @@ header prints the labels HRS and Currency together and the figures far from them
 the boat also takes the figure printed just before the currency code, and takes
 none when there is more than one candidate. From the same invoice it takes the
 figures its notes print as "@ 965 hrs" or "Hrs: 965", because the model can miss
-one and leave the other looking undisputed. A figure found only in the notes is never
-the reading by itself, and a line about labour or travel is skipped.
+one and leave the other looking undisputed. A figure found only in the notes is
+never the reading by itself, and a line about labour or travel is skipped.
 
 The boat keeps the model's answer on the Inbox row and pays for it once. It asks
 again when another document model has been chosen. An answer with no date,
@@ -82,6 +82,8 @@ The server refuses a proposal, at propose time, when:
 - on an item whose entry takes a file, a job tick or a second log entry gives a
   meter reading that no such entry carries, so a disputed figure can't arrive by
   another door;
+- on such an item, a job tick gives a reading without the entry's own date, since
+  the meter fitted that day decides what the reading means;
 - on such an item, a job tick touches a job with a fixed due date, or leaves a
   job acknowledged.
 
