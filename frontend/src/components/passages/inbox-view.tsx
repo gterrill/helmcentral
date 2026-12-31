@@ -534,6 +534,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
           lastId={lastUsed.equipment[0]}
           mode="choose"
           seedQuery={read.seedQuery}
+          seedId={read.seedId}
           status={read.pickerStatus}
           onClose={() => setDialog(null)}
           onPick={pickLogTarget}

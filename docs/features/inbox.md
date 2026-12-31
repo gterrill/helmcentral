@@ -313,6 +313,9 @@ saying plainly:
 - Your equipment list stays on the boat: Mate gets the invoice text and nothing
   about what's on your boat. It names the equipment as the invoice prints it,
   Helmcentral puts that in the search box, and you pick the item.
+- Serial numbers and header dates are read on the boat: Helmcentral looks through
+  the PDF's text itself. It looks for serial numbers you've recorded and for a
+  repair date run into other numbers. Neither one is sent to Mate by this.
 
 Mate sends each photo to the document model you chose, so every photo costs a
 little. The preview goes when it's sorted, and a picture goes again if you ask
@@ -381,7 +384,8 @@ If Mate can't do something, the Inbox says so and doesn't quietly do something e
 - An invoice Mate couldn't read: The form and the equipment list say why in one
   line, and the form stays empty and works as it always did. Each line starts the
   same way, with the cause first and ending "so the invoice wasn't read":
-  "Mate is off", "Mate's settings couldn't be read", "Mate didn't answer in
+  "Mate is off", "Mate's settings couldn't be read", "the equipment list
+  couldn't be read", "Mate didn't answer in
   time" (the read gets about 45 seconds once it has its turn, and 60 seconds in
   all), "Mate couldn't reach the model", "Mate's answer couldn't be used", or
   "OpenRouter can't run" the model you chose, with where to choose another. A PDF
@@ -454,6 +458,16 @@ you tap **Log a service**, before you've picked the item. Here's what you see:
   search box and is marked as Mate's. It only goes in if you haven't typed there.
   Mate doesn't choose the item for you. You still pick it, and what you type
   replaces Mate's words.
+- A serial number that matches: If the invoice prints the serial number you've
+  recorded on one item, that item's name goes into the search box instead. The
+  item is already picked. The line under the box says "The serial number on the
+  invoice matches" and names it. You still tap **Choose**, and anything you typed
+  or picked first stays. If you then change the search, that item stays picked
+  while it's in the list, and otherwise nothing is picked. The item you used last
+  time isn't highlighted once there's a match. A serial needs at least six letters
+  and digits, four of them digits, to count. It doesn't count when it's only part
+  of a longer number or model, such as digits inside a spaced-out ABN. If the
+  invoice matches two items, or none, the serial picks nothing.
 - In the form: It opens straight away and says Mate is still reading. You can start
   typing at once and **Save** works the whole time. When Mate answers, it fills in
   the date, who, the cost, the currency and the description, but only the fields
@@ -465,6 +479,28 @@ you tap **Log a service**, before you've picked the item. Here's what you see:
   empty. It never fills **Hours** or **Parts**, and **Kind** stays Maintenance. If
   the invoice has no date for the work, it uses the invoice's own date and says
   so. A date in the future is left out.
+- A work date run into the header: Some yards print two dates with no space
+  between them, such as 28/10/2408/10/26, and then more numbers. The first is
+  when the equipment went into service and the second is the repair. Mate can't see either one, because
+  long numbers are removed before it reads. When Mate has only the invoice's own
+  date, or no date, Helmcentral takes the repair date from the header itself. The
+  form then says something like "Work date 8 Oct 2026, from the invoice's header.
+  The invoice is dated 20 Oct 2026."
+
+  Two dates run together could also be an invoice date and a due date, so
+  Helmcentral only takes the repair date when all of these are true:
+
+  - The labels: The same file prints "Date in Service" followed by "Repair Date".
+  - The order: One of the two dates starts with a number above 12, which shows
+    the day comes first.
+  - The year: The second date isn't really one with a four-digit year.
+  - The dates: Both are real days, and every such pair on the files gives the
+    same repair date.
+  - The limits: The repair date isn't before the first date, after the invoice
+    date or in the future.
+
+  If any of these fails, you get what Mate found, labelled as the invoice date
+  where that's what it is.
 - Several jobs on one invoice: You get one entry with the whole cost. The
   description lists the jobs, and the line under the form says the cost is for the
   whole invoice.
@@ -519,7 +555,9 @@ is being filed".
 - Anyone who can make changes can share, and an item doesn't say who sent it.
 - Helmcentral doesn't guess which equipment item or job a photo is of. You pick it.
   Mate says only that a photo looks like equipment. For an invoice it reads the
-  name printed on it and puts it in the search box, and you still pick.
+  name printed on it and puts it in the search box, and you still pick. A serial
+  number that matches one item picks it for you, but nothing happens until you
+  tap **Choose**.
 - Mate reads only a PDF that has text. It doesn't read a photo of an invoice or a
   scan, because that would mean sending the picture. You type those in yourself.
 - Mate can be wrong about what a photo is, or what it shows. It's a suggestion and

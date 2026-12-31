@@ -23,7 +23,8 @@ import (
 // out on the boat, payment details are removed on the boat, and only what is
 // left goes to the document model. A photo or a scanned PDF is never sent. The
 // answer is a suggestion for the log entry form; nothing is saved, and the
-// equipment list never leaves the boat.
+// equipment list never leaves the boat. The work date and the equipment's serial
+// are also read from the text on the boat (inbox_invoice_boat.go).
 
 // ── asking Mate ──────────────────────────────────────────────────────────
 
@@ -272,17 +273,21 @@ type inboxNotRead struct {
 }
 
 // inboxInvoiceResponse is the answer to a read. Every key but message is always
-// there, empty when there is nothing to say, never null. The fields are in the
-// order encoding/json sorted the keys in before this was a struct.
+// there, empty when there is nothing to say. Only equipment_match is ever null:
+// no one item's serial is on the invoice. invoice_date_replaced is the invoice's
+// own date when the work date read on the boat took its place. The fields are in
+// the order of their keys.
 type inboxInvoiceResponse struct {
-	DateAsPrinted string            `json:"date_as_printed"`
-	DateBasis     string            `json:"date_basis"`
-	EquipmentHint string            `json:"equipment_hint"`
-	Fields        map[string]any    `json:"fields"`
-	Message       string            `json:"message,omitempty"`
-	Missing       map[string]string `json:"missing"`
-	NotRead       []inboxNotRead    `json:"not_read"`
-	SeveralJobs   bool              `json:"several_jobs"`
+	DateAsPrinted       string               `json:"date_as_printed"`
+	DateBasis           string               `json:"date_basis"`
+	EquipmentHint       string               `json:"equipment_hint"`
+	EquipmentMatch      *inboxEquipmentMatch `json:"equipment_match"`
+	Fields              map[string]any       `json:"fields"`
+	InvoiceDateReplaced string               `json:"invoice_date_replaced"`
+	Message             string               `json:"message,omitempty"`
+	Missing             map[string]string    `json:"missing"`
+	NotRead             []inboxNotRead       `json:"not_read"`
+	SeveralJobs         bool                 `json:"several_jobs"`
 }
 
 // inboxReadInvoiceHandler answers {"ids": [...]} with what Mate reads from the
@@ -377,6 +382,18 @@ func inboxReadInvoiceHandler(c echo.Context) error {
 		return c.JSON(http.StatusOK, out)
 	}
 
+	// Before the paid call: a read that can't look for the serial fails.
+	equipment, err := invoiceEquipmentList()
+	if err != nil {
+		log.Printf("inbox: read invoice: %v", err)
+		return inboxError(c, http.StatusServiceUnavailable, "the equipment list couldn't be read, so the invoice wasn't read")
+	}
+	texts := make([]string, len(files))
+	for i, f := range files {
+		texts[i] = f.text
+	}
+	out.EquipmentMatch = equipmentSerialMatch(texts, equipment)
+
 	message, cut := invoiceMessageText(files)
 	for _, i := range cut { // read in part: told apart from a file that was not sent
 		out.NotRead = append(out.NotRead, inboxNotRead{files[i].id, files[i].name, fmt.Sprintf("%s is long, so Mate only read the first part of it.", files[i].name)})
@@ -388,12 +405,43 @@ func inboxReadInvoiceHandler(c echo.Context) error {
 	}
 	today, todayErr := boatToday()
 	a := checkInvoiceReply(reply, today, todayErr)
+	out.InvoiceDateReplaced = useGluedWorkDate(&a, texts, today, todayErr)
 	out.Fields, out.Missing = a.fields, a.missing
 	out.EquipmentHint, out.DateAsPrinted, out.DateBasis, out.SeveralJobs = a.hint, a.printed, a.basis, a.several
 	if len(a.fields) == 0 { // about the form's fields, so a hint alone doesn't change it
 		out.Message = inboxInvoiceNothing
 	}
 	return c.JSON(http.StatusOK, out)
+}
+
+// invoiceEquipmentList is every item aboard, deployed and stored.
+func invoiceEquipmentList() ([]equipmentItem, error) {
+	store, err := requireDocumentStore("read invoice")
+	if err != nil {
+		return nil, err
+	}
+	return store.ListEquipment(equipmentFilter{})
+}
+
+// useGluedWorkDate puts the work date read on the boat into a, when Mate gave no
+// date or only the invoice's own. It returns the invoice date it replaced, if
+// any. With the boat's day unknown nothing is taken.
+func useGluedWorkDate(a *invoiceAnswer, texts []string, today time.Time, todayErr error) string {
+	mateDay, _ := a.fields["performed_at"].(string)
+	if todayErr != nil || mateDay != "" && a.basis != "invoice" {
+		return ""
+	}
+	invoiceDay := ""
+	if a.basis == "invoice" {
+		invoiceDay = mateDay
+	}
+	day, printed, ok := gluedWorkDate(texts, today, invoiceDay)
+	if !ok {
+		return ""
+	}
+	a.fields["performed_at"], a.basis, a.printed = day, "work", printed
+	delete(a.missing, "performed_at")
+	return invoiceDay
 }
 
 // inboxMIMEWord names a kind of file for a refusal.

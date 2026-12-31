@@ -24,10 +24,11 @@ vi.mock('@/hooks/use-vessel-clock', () => ({ useBoatDayKey: () => '2026-12-12' }
 vi.mock('@/hooks/use-document-folder-tree', () => ({ useDocumentFolderTree: () => ({ folders: [], loading: false }) }))
 vi.mock('@/hooks/use-inventory', async (orig) => ({
   ...(await orig<typeof import('@/hooks/use-inventory')>()),
-  useEquipment: () => ({ items: [
+  // Every search lists both items but 'pump', which lists only the bilge pump.
+  useEquipment: ({ q }: { q?: string }) => ({ items: [
     { id: 'e1', name: 'Bilge pump', manufacturer: '', model: '', aliases: [], status: 'deployed', zone_name: '' },
     { id: 'e2', name: 'Port engine', manufacturer: 'Yanmar', model: '4JH57', aliases: [], status: 'deployed', zone_name: '' },
-  ], loading: false, error: null, refresh: vi.fn() }),
+  ].filter((i) => q !== 'pump' || i.id === 'e1'), loading: false, error: null, refresh: vi.fn() }),
 }))
 const maint = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }))
 vi.mock('@/hooks/use-maintenance', async (orig) => ({
@@ -62,7 +63,8 @@ function entry(over: Partial<MaintenanceLogEntry> = {}): MaintenanceLogEntry {
 function answer(over: Partial<InvoiceRead> = {}): InvoiceRead {
   return {
     fields: { performed_at: '2026-04-03', who: 'Hamilton Island Marine', cost: 620, currency: 'AUD', description: 'Replaced the raw water impeller' },
-    missing: {}, equipment_hint: 'Yanmar 4JH57', date_as_printed: '03/04/26', date_basis: 'work', several_jobs: false, not_read: [], ...over,
+    missing: {}, equipment_hint: 'Yanmar 4JH57', equipment_match: null, date_as_printed: '03/04/26', date_basis: 'work',
+    invoice_date_replaced: '', several_jobs: false, not_read: [], ...over,
   }
 }
 
@@ -239,6 +241,108 @@ describe('the picker', () => {
     expect(screen.getByText("Mate didn't answer in time, so the invoice wasn't read")).toBeInTheDocument()
     fireEvent.change(search(), { target: { value: 'bilge' } })
     expect(search().value).toBe('bilge')
+  })
+})
+
+describe('a serial the box matched', () => {
+  const matched = () => answer({ equipment_match: { id: 'e2', name: 'Port engine' } })
+  const line = 'The serial number on the invoice matches “Port engine”.'
+  const start = () => {
+    env.items = [pdf()]
+    const d = pendingRead()
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    return d
+  }
+
+  it('searches for the item by name, has it picked and says why; the operator still confirms', async () => {
+    window.localStorage.setItem('inbox.lastEquipment', 'e1')
+    const d = start()
+    await act(async () => { d.resolve(matched()) })
+    expect(search().value).toBe('Port engine')
+    expect(screen.getByRole('radio', { name: /Port engine/ })).toBeChecked()
+    expect(screen.getByText(line)).toBeInTheDocument()
+    expect(screen.queryByText(/Mate read “/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Add log entry')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
+    expect(await screen.findByText('Add log entry')).toBeInTheDocument()
+  })
+
+  it('is used when the invoice printed no equipment name', async () => {
+    const d = start()
+    await act(async () => { d.resolve({ ...matched(), equipment_hint: '' }) })
+    expect(search().value).toBe('Port engine')
+    expect(screen.getByRole('radio', { name: /Port engine/ })).toBeChecked()
+  })
+
+  it('gives way to what the operator typed first', async () => {
+    const d = start()
+    fireEvent.change(search(), { target: { value: 'bilge' } })
+    await act(async () => { d.resolve(matched()) })
+    expect(search().value).toBe('bilge')
+    expect(screen.getByRole('radio', { name: /Port engine/ })).not.toBeChecked()
+    expect(screen.queryByText(line)).not.toBeInTheDocument()
+  })
+
+  it('keeps the matched item chosen when the search is edited, not the one used last', async () => {
+    window.localStorage.setItem('inbox.lastEquipment', 'e1')
+    const d = start()
+    await act(async () => { d.resolve(matched()) })
+    fireEvent.change(search(), { target: { value: 'Port' } })
+    expect(screen.getByRole('radio', { name: /Port engine/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Bilge pump/ })).not.toBeChecked()
+  })
+
+  it('has nothing chosen when the search hides the matched item', async () => {
+    window.localStorage.setItem('inbox.lastEquipment', 'e1')
+    const d = start()
+    await act(async () => { d.resolve(matched()) })
+    fireEvent.change(search(), { target: { value: 'pump' } })
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)) })
+    expect(screen.queryByRole('radio', { name: /Port engine/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Bilge pump/ })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Choose' })).toBeDisabled()
+  })
+
+  it('drops the last-used highlight when the match comes after the typing', async () => {
+    window.localStorage.setItem('inbox.lastEquipment', 'e1')
+    const d = start()
+    fireEvent.change(search(), { target: { value: 'b' } })
+    expect(screen.getByRole('radio', { name: /Bilge pump/ })).toBeChecked()
+    await act(async () => { d.resolve(matched()) })
+    expect(screen.getByRole('button', { name: 'Choose' })).toBeDisabled()
+  })
+
+  it('gives way to what the operator picked first', async () => {
+    const d = start()
+    fireEvent.click(screen.getByRole('radio', { name: /Bilge pump/ }))
+    await act(async () => { d.resolve(matched()) })
+    expect(search().value).toBe('')
+    expect(screen.getByRole('radio', { name: /Bilge pump/ })).toBeChecked()
+    expect(screen.queryByText(line)).not.toBeInTheDocument()
+  })
+})
+
+describe('a work date read from the header', () => {
+  const read = () => answer({
+    fields: { performed_at: '2026-10-08' }, date_as_printed: '08/10/26', date_basis: 'work', invoice_date_replaced: '2026-10-20',
+  })
+
+  it('says both the work date and the invoice date beside the date', () => {
+    expect(invoiceFieldNotes(read()).performedAt).toBe("Work date 8 Oct 2026, from the invoice's header. The invoice is dated 20 Oct 2026.")
+  })
+
+  it('shows that line in the form', async () => {
+    env.items = [pdf()]
+    const d = pendingRead()
+    view()
+    mark(/invoice_1\.pdf/)
+    tapLog()
+    await pick()
+    await act(async () => { d.resolve(read()) })
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-10-08')
+    expect(screen.getByText("Work date 8 Oct 2026, from the invoice's header. The invoice is dated 20 Oct 2026.")).toBeInTheDocument()
   })
 })
 

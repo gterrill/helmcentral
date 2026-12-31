@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/api-query'
 import { inboxApi, type InboxItem } from '@/lib/inbox-api'
 import {
   invoiceFieldNotes,
+  invoiceMatchLine,
   invoiceSeedLine,
   invoiceStatusLines,
   invoiceValues,
@@ -27,6 +28,8 @@ const NOT_ASKED = "Helmcentral couldn't ask Mate to read the invoice, so it wasn
 interface Held {
   prefill: Prefill<SuggestField>
   seedQuery?: string
+  /** The item the box matched by serial number, picked while its name is the search. */
+  seedId?: string
   pickerStatus: ReactNode | ((seeded: boolean) => ReactNode)
 }
 
@@ -51,8 +54,13 @@ const done = (answer: InvoiceRead): Held => ({
     fieldNote: invoiceFieldNotes(answer),
     status: (result) => lines(invoiceStatusLines(answer, result)),
   },
-  seedQuery: answer.equipment_hint,
-  pickerStatus: (seeded) => (seeded ? <p className="text-xs text-muted-foreground">{invoiceSeedLine(answer.equipment_hint)}</p> : null),
+  seedQuery: answer.equipment_match?.name ?? answer.equipment_hint,
+  seedId: answer.equipment_match?.id,
+  pickerStatus: (seeded) => (seeded ? (
+    <p className="text-xs text-muted-foreground">
+      {answer.equipment_match ? invoiceMatchLine(answer.equipment_match.name) : invoiceSeedLine(answer.equipment_hint)}
+    </p>
+  ) : null),
 })
 
 interface UseInvoiceReadOptions {
@@ -101,6 +109,7 @@ export function useInvoiceRead({ enabled, active }: UseInvoiceReadOptions) {
     prefill: held?.prefill,
     /** For the equipment picker. */
     seedQuery: held?.seedQuery,
+    seedId: held?.seedId,
     pickerStatus: held?.pickerStatus,
     start,
     stop,

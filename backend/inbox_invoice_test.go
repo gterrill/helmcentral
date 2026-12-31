@@ -243,6 +243,7 @@ func TestReadInvoiceAnswerHasTheSameKeysWhetherOrNotMateWasAsked(t *testing.T) {
 	reason, _ := body["not_read"].([]any)[0].(map[string]any)["reason"].(string)
 	want := map[string]any{
 		"fields": map[string]any{}, "missing": map[string]any{}, "equipment_hint": "", "date_as_printed": "", "date_basis": "", "several_jobs": false,
+		"equipment_match": nil, "invoice_date_replaced": "",
 		"not_read": []any{map[string]any{"id": scan, "name": "scan.pdf", "reason": reason}},
 	}
 	if !reflect.DeepEqual(body, want) {
