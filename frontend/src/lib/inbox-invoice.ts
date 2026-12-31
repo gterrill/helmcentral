@@ -1,7 +1,9 @@
 // Mate reading an Inbox invoice (ADR 0318): the box's answer, and what the Add
-// log entry form and the equipment picker make of it. Nothing here chooses an
-// equipment item or saves anything; Mate's values are suggestions the operator
-// can change.
+// log entry form and the equipment picker make of it. Nothing here saves
+// anything: the values are suggestions the operator can change, and an item the
+// box matched by serial number still has to be confirmed.
+
+import { formatDayMonthIn } from '@/lib/vessel-time'
 
 /** A file the box did not send to Mate, with the reason in words for the operator. */
 export interface InvoiceNotRead {
@@ -20,6 +22,10 @@ export interface InvoiceRead {
   date_as_printed: string
   /** Whether performed_at is the day the work was done or the invoice's own date. */
   date_basis: 'work' | 'invoice' | ''
+  /** The invoice's own date, when the work date the box read from its header took its place; blank otherwise. */
+  invoice_date_replaced: string
+  /** The one item whose serial number the box found on the invoice. */
+  equipment_match: { id: string; name: string } | null
   several_jobs: boolean
   not_read: InvoiceNotRead[]
   /** Set when Mate read the invoice and found nothing to fill in. */
@@ -54,11 +60,16 @@ export function invoiceValues(read: InvoiceRead): Partial<Record<SuggestField, s
   return values
 }
 
+/** "8 Oct 2026" from YYYY-MM-DD; read as UTC so no zone shifts the day. */
+const dayWords = (ymd: string) => formatDayMonthIn(`${ymd}T00:00:00Z`, 'UTC', { year: true })
+
 /** The line beside each field the invoice filled; the date also says how the invoice printed it. */
 export function invoiceFieldNotes(read: InvoiceRead): Partial<Record<SuggestField, string>> {
   const notes: Partial<Record<SuggestField, string>> = {}
   for (const field of SUGGEST_FIELDS) notes[field] = 'From the invoice'
-  if (read.date_as_printed) {
+  if (read.invoice_date_replaced && read.fields.performed_at) {
+    notes.performedAt = `Work date ${dayWords(read.fields.performed_at)}, from the invoice's header. The invoice is dated ${dayWords(read.invoice_date_replaced)}.`
+  } else if (read.date_as_printed) {
     notes.performedAt = `From the invoice. Printed ${read.date_as_printed}${read.date_basis === 'invoice' ? ' (the invoice date)' : ''}`
   }
   return notes
@@ -110,6 +121,11 @@ export function invoiceStatusLines(read: InvoiceRead, { filled, kept }: { filled
     notes.push('The invoice lists several jobs, so the cost is for the whole invoice.')
   }
   return [lines.join(' '), ...notes].filter((l) => l !== '')
+}
+
+/** The line under the equipment search when the invoice carries an item's serial number. */
+export function invoiceMatchLine(name: string): string {
+  return `The serial number on the invoice matches “${name}”.`
 }
 
 /** The line under the equipment search once the invoice has named something. */

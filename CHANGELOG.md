@@ -16,6 +16,17 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 - **You can open a photo or PDF in the Inbox to see what it is.** Tap **Open**
   under it to see the photo at full size or read the PDF before you decide where
   it goes, without marking it.
+- **Log a service picks the item when the invoice carries its serial number.**
+  If a PDF invoice prints the serial number you've recorded on one piece of
+  equipment, that item is already picked and the list says why. You still tap
+  **Choose**.
+
+### Fixed
+
+- **Log a service gets the repair date from a crowded invoice header.** Where a
+  header labelled "Date in Service" and "Repair Date" ran those dates into other
+  numbers, you got the invoice date or nothing. Helmcentral now reads the repair
+  date itself, on the boat, when it's sure of it, and the form shows both dates.
 
 ## [0.75.0] - 2026-12-30
 

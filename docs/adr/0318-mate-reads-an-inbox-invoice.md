@@ -8,6 +8,9 @@ operator to type. It uses the Mate slots, timeouts and wording of
 [ADR 0283](0283-mate-sorts-and-titles-inbox-photos.md), and amends that ADR's
 line that Mate does not choose an equipment item.
 
+Amended 2026-12-31: see [The boat reads the work date and the
+serial](#amendment-2026-12-31-the-boat-reads-the-work-date-and-the-serial).
+
 ## Context
 
 An invoice already holds the date, the yard's name, the total and a line on what was
@@ -286,3 +289,67 @@ the operator's own setting.
   an invoice number, an ABN or a time range. Neither fails a read.
 - The operator may see a total or a date Mate misread. Every field is editable and
   nothing saves until Save.
+
+## Amendment (2026-12-31): the boat reads the work date and the serial
+
+The operator's yard prints two dates run together in its header, the date in
+service and then the date of the repair, with the order number straight after:
+`28/10/2408/10/266867079`. The redaction takes that token for a long number and
+removes it, so Mate saw only the invoice date and offered it as the day of the
+work. The same header carries the engine's serial, which the redaction removes
+too.
+
+**The boat reads both from the raw text, and nothing more leaves it.** The
+redaction and the prompt are unchanged.
+
+A wrong work date or a wrong item costs more than a missing one, so **when in
+doubt, the boat takes nothing**.
+
+### The work date
+
+`gluedWorkDate` looks for two zero-padded `dd/mm/yy` dates at the start of a run
+of digits and takes the second. Two glued dates could as easily be an invoice date
+and a due date, so at least one pair must prove what it is:
+
+- **Its labels.** The same file prints "Date in Service" directly followed by
+  "Repair Date", in either case, with at most a colon and white space between.
+- **Its order.** One of its two dates starts above 12, so it can only be day
+  first. `03/04/2405/03/26` could be either, and gives nothing.
+- **Its year.** The second date's year doesn't run on as a four-digit one.
+  `28/10/1908/10/2026` would otherwise read as 8 October 2020.
+
+The boat also takes nothing unless every pair in every file, proven or not, is two
+real days with plausible years naming the same second date, and no pair puts that
+date before its first. The date may not fall after the boat's day or after the
+invoice date Mate read.
+
+The recovered date applies only when Mate gave no date, or gave one with
+`date_basis` "invoice". A "work" date from Mate stands. `invoice_date_replaced`
+then carries the invoice date, and the form shows both.
+
+### The serial
+
+`equipmentSerialMatch` compares each item's recorded serial with the text by
+letters and digits, in either case, needing six of them with four digits. The
+serial must not be part of something longer:
+
+- **A letter before it** is allowed, because the PDF glues labels on.
+- **A letter or digit straight after it** rejects the match. `KX12345B` is not in
+  `KX12345B07`.
+- **A digit at either end** rejects it when another digit sits beside that end,
+  directly or across one space or separator. `824753` is not in
+  `ABN 51 824 753 556`. Two spaces are a column gap and still separate.
+
+Exactly one matching item comes back as `equipment_match`; two give none.
+
+The picker searches for that item's name and has it picked, unless the operator
+has typed or picked first, and the operator still taps Choose. Once a match has
+arrived, the picker drops the highlight on the item used last time. Editing the
+search keeps the matched item chosen while the list shows it, and otherwise
+chooses nothing.
+
+### When it can't
+
+An equipment list that can't be read fails the read with 503, before the paid
+call. A yard with another header layout gets Mate's date, labelled as the invoice
+date, as before.

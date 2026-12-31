@@ -69,7 +69,12 @@ entry from there.
 
 If Mate is set up and the invoice is a PDF with text, Mate reads it when you tap
 **Log a service**. It puts the name printed on the invoice into the search box, and
-you still pick the item. In the form it fills in the date, who, the cost, the
+you still pick the item. If the invoice carries the serial number you've recorded
+on one item, that item is searched for and already picked, and you tap
+**Choose** to confirm it. Where a header labelled "Date in Service" and "Repair
+Date" runs those dates into other numbers, Helmcentral can read the repair date on
+the boat. It only does so when it's sure, and then it says so beside **Date**,
+with the invoice date too. In the form it fills in the date, who, the cost, the
 currency and the description, but only the fields you haven't typed in. Each says
 "From the invoice", and you can change any of them. Look them over before you
 **Save**, because Mate can misread a total or take the invoice date for the day

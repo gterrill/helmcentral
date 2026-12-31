@@ -82,12 +82,14 @@ export interface InboxTargetDialogProps {
   mode?: 'add' | 'choose'
   /** Goes into the search box, but only until the operator types there (even if they empty it again) or picks an item. It only searches; the operator still picks. */
   seedQuery?: string
+  /** An item to have picked if it arrives while the seed is in the box, unless the operator has picked one. Once given, the item used last time no longer counts. The operator still confirms it. */
+  seedId?: string
   /** A line under the search box; given a function, it is told whether the seed is still in the box as it was put there. */
   status?: ReactNode | ((seeded: boolean) => ReactNode)
 }
 
 // A dialog is mounted for one kind at a time, so the hook it calls never changes.
-export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add', seedQuery, status }: InboxTargetDialogProps) {
+export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mode = 'add', seedQuery, seedId, status }: InboxTargetDialogProps) {
   const target = TARGETS[kind]
   // What the operator has typed; null until they have, so the seed shows until then.
   const [typedQuery, setTypedQuery] = useState<string | null>(null)
@@ -95,10 +97,15 @@ export function InboxTargetDialog({ kind, count = 0, lastId, onPick, onClose, mo
   const seeded = !!seedQuery && query === seedQuery // the seed is in the box, put there or typed
   const [pickedId, setPickedId] = useState<string | null>(null)
   const { options, loading, error, listedFor } = target.useTargets(query)
+  // The seeded item that was offered: it arrived with its search in the box. It
+  // stays offered when the operator then edits the search.
+  const [offeredId, setOfferedId] = useState<string | null>(null)
+  if (seeded && seedId && offeredId !== seedId) setOfferedId(seedId)
   // Add here files only to an item on show: the choice, or failing that the
-  // remembered item, counts only while it is among those listed. A search that
-  // hides the choice clears it.
-  const chosen = options.find((o) => o.id === (pickedId ?? lastId)) ?? null
+  // fallback, counts only while it is among those listed. A search that hides
+  // the choice clears it. A seeded item replaces the remembered one for good,
+  // so editing the search never moves the choice to another item.
+  const chosen = options.find((o) => o.id === (pickedId ?? (seedId ? offeredId : lastId))) ?? null
   // Picking settles the search on the query the list on show was fetched for,
   // which trails a seed that has just come until the debounce passes. The seed
   // stays in the box only if that list is its search.
