@@ -13,6 +13,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ### Added
 
+- **Ask Mate to log the invoices waiting in the Inbox.** Mate reads each one and
+  puts the service entries on one card, and **Apply** saves them and attaches the
+  PDFs. It reads PDFs with text only, one file for each entry. Mate's chat model
+  gets the file names, date, supplier, cost, hours, item and description of the
+  work. Your document model gets the invoice's text with payment details and long
+  numbers taken out, and once attached the file is read by Documents as usual.
 - **You can open a photo or PDF in the Inbox to see what it is.** Tap **Open**
   under it to see the photo at full size or read the PDF before you decide where
   it goes, without marking it.

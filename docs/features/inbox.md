@@ -536,6 +536,10 @@ tap **Save**. For what leaves the boat, see [Mate in the Inbox](#mate-in-the-inb
   the same file again on that entry. Helmcentral recognises it and uses the copy
   it already has.
 
+You can also ask Mate to log several invoices at once and attach each one. See
+[Ask Mate to log the invoices in the
+Inbox](../how-to/log-a-service.md#ask-mate-to-log-the-invoices-in-the-inbox).
+
 This is for logging work that's done. Completing a scheduled rule is still done
 from **Jobs** or the service schedule, as described in [Log a
 service](../how-to/log-a-service.md).

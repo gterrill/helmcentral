@@ -30,6 +30,18 @@ interface ProposalOpApi {
   description: string
   before?: Record<string, unknown>
   after?: Record<string, unknown>
+  notes?: string[]
+}
+
+interface ProposalFileApi {
+  inbox_id: string
+  filename: string
+  sha256: string
+  status: AssistantProposalFileStatus
+  reason?: string
+  /** False when trying again could not attach the file. */
+  retry?: false
+  document_id?: string
 }
 
 interface ProposalOpResultApi {
@@ -39,6 +51,7 @@ interface ProposalOpResultApi {
   label?: string
   href?: string
   href_label?: string
+  files?: ProposalFileApi[]
 }
 
 export interface ProposalApi {
@@ -128,6 +141,23 @@ export interface AssistantProposalOp {
   hrefLabel?: string
   /** The id of the record an applied operation wrote, from the stored result. */
   resultId?: string
+  /** Short sentences the server worked out about the change (what an invoice said). */
+  notes?: string[]
+  /** The Inbox files an applied operation moves onto its record (ADR 0326). */
+  files?: AssistantProposalFile[]
+}
+
+export type AssistantProposalFileStatus = 'waiting' | 'attached' | 'not_attached'
+
+export interface AssistantProposalFile {
+  inboxId: string
+  filename: string
+  sha256: string
+  status: AssistantProposalFileStatus
+  reason?: string
+  /** False when trying again could not attach the file. */
+  retry?: false
+  documentId?: string
 }
 
 /** A change Mate proposed (ADR 0146, generalised by ADR 0158). `status` is the stored
@@ -222,6 +252,16 @@ export function mapProposal(api: ProposalApi): AssistantProposal {
       href: api.result?.ops[i]?.href,
       hrefLabel: api.result?.ops[i]?.href_label,
       resultId: api.result?.ops[i]?.id,
+      notes: o.notes,
+      files: api.result?.ops[i]?.files?.map((f) => ({
+        inboxId: f.inbox_id,
+        filename: f.filename,
+        sha256: f.sha256,
+        status: f.status,
+        reason: f.reason,
+        retry: f.retry,
+        documentId: f.document_id,
+      })),
     })),
     staleReason: api.stale_reason,
     resolvedAt: api.resolved_at,

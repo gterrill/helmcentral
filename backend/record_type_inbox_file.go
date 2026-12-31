@@ -82,6 +82,42 @@ func checkInboxFilesOnce(ops []changeOp) error {
 	return nil
 }
 
+// checkJobTickHours holds a job tick to the hours of the invoice entries
+// beside it: on an item whose entry takes an Inbox file, a rule's
+// last_done_meter_reading must be one of those entries' meter_reading. It
+// reads the dry run, where each operation's item is known however it was
+// named and in whichever order.
+func checkJobTickHours(ops []changeOp, runs []opRun) error {
+	item := func(i int) string { return stringOf(runs[i].after.Fields["equipment_id"]) }
+	invoiced := map[string][]float64{}
+	for i, op := range ops {
+		if op.Type != recordTypeMaintenanceLog || len(opInboxIDs(op.Fields[inboxFileIDs])) == 0 {
+			continue
+		}
+		readings := invoiced[item(i)]
+		if meter := floatPtrOf(op.Fields["meter_reading"]); meter != nil {
+			readings = append(readings, *meter)
+		}
+		invoiced[item(i)] = readings
+	}
+	for i, op := range ops {
+		meter := floatPtrOf(op.Fields["last_done_meter_reading"])
+		if op.Type != recordTypeMaintenanceRule || meter == nil {
+			continue
+		}
+		readings, ok := invoiced[item(i)]
+		if !ok || slices.Contains(readings, *meter) {
+			continue
+		}
+		reason := "leave last_done_meter_reading out: no log entry for this item's invoice has a meter_reading"
+		if len(readings) > 0 {
+			reason = "leave last_done_meter_reading out, or give the meter_reading of the log entry for this item's invoice, " + hoursList(readings)
+		}
+		return &changeOpError{Index: i, Type: op.Type, Action: op.Action, Err: fieldErr("last_done_meter_reading", "%s", reason)}
+	}
+	return nil
+}
+
 // inboxFileRef is what a changeset reads of one Inbox row.
 type inboxFileRef struct {
 	item     inboxItem

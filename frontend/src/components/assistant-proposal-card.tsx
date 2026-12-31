@@ -1,10 +1,10 @@
-import { Check, Loader2, Wrench } from 'lucide-react'
+import { Check, Loader2, Paperclip, TriangleAlert, Wrench } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { fieldLabel, fieldView, fieldViewFillsWidth, formatFieldValue } from '@/components/assistant-proposal-views'
-import type { AssistantProposal, AssistantProposalOp } from '@/hooks/use-assistant-conversations'
+import type { AssistantProposal, AssistantProposalFile, AssistantProposalOp } from '@/hooks/use-assistant-conversations'
 import { appliedProposalOf, applyAssistantProposal, dismissAssistantProposal, ProposalActionError, refusedProposalStatus, undoAssistantProposal } from '@/lib/assistant-proposal-actions'
 import { cn } from '@/lib/utils'
 import { errorMessage } from '@/lib/errors'
@@ -35,7 +35,7 @@ interface AssistantProposalCardProps {
  */
 export function AssistantProposalCard({ proposal, canWrite, onChange }: AssistantProposalCardProps) {
   const changeCount = proposal.ops.length
-  const [busy, setBusy] = useState<'apply' | 'dismiss' | null>(null)
+  const [busy, setBusy] = useState<'apply' | 'dismiss' | 'attach' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const run = useCallback(
@@ -46,7 +46,11 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
         const updated =
           kind === 'apply' ? await applyAssistantProposal(proposal.id) : await dismissAssistantProposal(proposal.id)
         onChange(updated)
-        if (kind === 'apply') toast.success(`Applied ${changeCount} ${changeCount === 1 ? 'change' : 'changes'}`)
+        if (kind === 'apply') {
+          const left = unattached(updated)
+          if (left.length > 0) toast.warning(`Saved, but ${left.map((f) => f.filename).join(', ')} ${left.length === 1 ? "isn't" : "aren't"} attached`)
+          else toast.success(`Applied ${changeCount} ${changeCount === 1 ? 'change' : 'changes'}`)
+        }
       } catch (err) {
         const message = errorMessage(err)
         // A 409 from Apply names the stored status it refused for. Stale
@@ -70,6 +74,23 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
     },
     [proposal, onChange, changeCount],
   )
+
+  // The entries are saved; Apply again only files what is not yet attached, so
+  // there is nothing to confirm and a failure never takes the card back.
+  const attach = useCallback(async () => {
+    setBusy('attach')
+    setError(null)
+    try {
+      onChange(await applyAssistantProposal(proposal.id))
+    } catch (err) {
+      const saved = appliedProposalOf(err)
+      if (saved) onChange(saved)
+      setError(errorMessage(err))
+    } finally {
+      setBusy(null)
+    }
+  }, [proposal.id, onChange])
+  const canAttach = proposal.status === 'applied' && canWrite && unattached(proposal).some((f) => f.retry !== false)
 
   // A fact kept because the skipper asked is saved with the reply. Undo is the
   // server's: it removes the fact and stores the card as undone, or refuses
@@ -131,7 +152,13 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
                 op.description
               )}
             </span>
+            {op.notes?.map((note) => (
+              <p key={note} className="min-w-0 break-words text-xs text-muted-foreground">
+                {note}
+              </p>
+            ))}
             <OpFields op={op} ops={proposal.ops} />
+            {applied && op.files?.map((file) => <FileLine key={file.inboxId} file={file} />)}
             {applied && op.href && op.hrefLabel && (
               <a href={op.href} className="text-xs text-primary underline underline-offset-2">
                 {op.hrefLabel}
@@ -168,6 +195,15 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
         </div>
       )}
 
+      {canAttach && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" disabled={busy !== null} onClick={() => { void attach() }}>
+            {busy === 'attach' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            {busy === 'attach' ? 'Attaching…' : 'Attach invoice'}
+          </Button>
+        </div>
+      )}
+
       {pending && canWrite && (
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" disabled={busy !== null} onClick={() => { void run('apply') }}>
@@ -183,7 +219,27 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
   )
 }
 
-/** The fields a change names. A create shows what it sets, an update what
+/** The files of an applied proposal that are not on their record. */
+function unattached(proposal: AssistantProposal): AssistantProposalFile[] {
+  return proposal.ops.flatMap((op) => op.files ?? []).filter((f) => f.status !== 'attached')
+}
+
+/** How filing one Inbox file went. The words and the icon carry it, not the colour. */
+function FileLine({ file }: { file: AssistantProposalFile }) {
+  const attached = file.status === 'attached'
+  const Icon = attached ? Paperclip : TriangleAlert
+  const reason = file.reason ? `: ${file.reason.replace(/\.$/, '')}` : ''
+  return (
+    <p className={cn('flex min-w-0 items-start gap-1.5 text-xs', attached ? 'text-muted-foreground' : 'text-foreground')}>
+      <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">
+        {attached ? `${file.filename} is attached to the log entry.` : `${file.filename} isn't attached${reason}. The log entry is saved.`}
+      </span>
+    </p>
+  )
+}
+
+/** The fields a change names.A create shows what it sets, an update what
  * changes, and a delete what the record held. A field with its own view (a
  * deck plan) shows that instead of text. */
 function OpFields({ op, ops }: { op: AssistantProposalOp; ops: AssistantProposalOp[] }) {

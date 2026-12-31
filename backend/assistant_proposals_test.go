@@ -1098,7 +1098,8 @@ func TestApplyProposal_PanicReleasesTheRecordStoreLock(t *testing.T) {
 // ── invoices from the Inbox (ADR 0326) ───────────────────────────────────
 
 // threeInvoices reads three invoices and proposes an entry for each, with a
-// job ticked off on the port engine.
+// job ticked off on the starboard engine, whose invoice's hours are not in
+// dispute.
 func threeInvoices(t *testing.T, e *mateInvoiceEnv) (assistantProposal, []string, maintenanceRule) {
 	t.Helper()
 	ids := []string{
@@ -1109,7 +1110,7 @@ func threeInvoices(t *testing.T, e *mateInvoiceEnv) (assistantProposal, []string
 	for _, id := range ids {
 		e.readInbox(t, id)
 	}
-	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.port.ID, Description: "Oil and filter", IntervalMonths: iptr(12)})
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.starboard.ID, Description: "Oil and filter", IntervalMonths: iptr(12)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1132,7 +1133,7 @@ func threeInvoices(t *testing.T, e *mateInvoiceEnv) (assistantProposal, []string
 func TestApplyProposal_ThreeInvoicesMakeThreeEntriesWithTheirPDFs(t *testing.T) {
 	e := newMateInvoiceEnv(t)
 	p, _, rule := threeInvoices(t, e)
-	if want := "Port engine · Oil and filter: last done 5 Oct 2026 at 949 h (meter) (was 26 Jan 2026 at 700 h)"; p.Ops[3].Description != want {
+	if want := "Starboard engine · Oil and filter: last done 5 Oct 2026 at 949 h (meter) (was 26 Jan 2026 at 700 h)"; p.Ops[3].Description != want {
 		t.Errorf("job line %q", p.Ops[3].Description)
 	}
 	applied, err := e.apply(p.ID)

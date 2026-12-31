@@ -534,6 +534,9 @@ func (r *recordRegistry) prepare(store *documentStore, today time.Time, in []cha
 		if err != nil {
 			return err
 		}
+		if err := checkJobTickHours(ops, runs); err != nil {
+			return err
+		}
 		for i := range ops {
 			if err := r.describe(i, &ops[i], runs[i]); err != nil {
 				return err

@@ -7,7 +7,8 @@ import { MATE_MEMORIES_PATH } from '@/hooks/use-mate-memories'
 import { decksRecordApplied, equipmentRecordApplied, zonesRecordApplied } from '@/hooks/use-inventory'
 import { maintenanceLogRecordApplied, maintenanceRulesRecordApplied } from '@/hooks/use-maintenance'
 import { openJobRecordApplied } from '@/hooks/use-open-jobs'
-import { documentRecordApplied } from '@/hooks/use-documents'
+import { documentRecordApplied, invalidateDocumentLists } from '@/hooks/use-documents'
+import { inboxApi } from '@/lib/inbox-api'
 import { vesselParticularsRecordApplied } from '@/hooks/use-vessel-particulars'
 import { PLANS_PATH } from '@/hooks/use-plans'
 
@@ -41,7 +42,15 @@ export const PROPOSAL_REFRESH: Record<string, (op: AssistantProposalOp) => void>
   plan: () => void refetchQuery([PLANS_PATH], PLANS_PATH),
 }
 
+/** A filing moves a file out of the Inbox and into Documents, so both are read
+ * again, as after the Inbox's own filing. */
+function refreshAfterFiling(): void {
+  inboxApi.refresh().catch((err) => console.error('Could not refresh the Inbox after Apply', err))
+  invalidateDocumentLists({ counts: true })
+}
+
 function refreshPagesFor(proposal: AssistantProposal | undefined): void {
+  if (proposal?.ops.some((op) => op.files?.length)) refreshAfterFiling()
   for (const op of proposal?.ops ?? []) {
     const refresh = PROPOSAL_REFRESH[op.type]
     if (refresh) refresh(op)

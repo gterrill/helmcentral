@@ -54,7 +54,9 @@ The server refuses a proposal, at propose time, when:
 - the invoice prints conflicting hours and Mate gives a reading, unless the
   reading is one of the printed figures and `hours_confirmed` records that the
   operator chose it;
-- the file is not a JPEG, PNG or PDF, or is not in the Inbox.
+- the file is not a JPEG, PNG or PDF, or is not in the Inbox;
+- a job tick on an item whose entry takes a file gives a meter reading that no
+  such entry carries, so a disputed figure can't arrive through the job.
 
 A scheduled job the invoice shows as done is ticked with a `maintenance_rule`
 update in the same proposal. No second log entry is written, so the cost counts

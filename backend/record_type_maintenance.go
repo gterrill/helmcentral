@@ -912,11 +912,13 @@ func watchMaintenanceLog(q sqlQueryer, fields fieldSet) ([]recordWatch, error) {
 	return watches, nil
 }
 
-// hideLogWriteOnlyFields keeps a file's id and the operator's confirmation off
-// the card's field list; the description names the file.
+// hideLogWriteOnlyFields keeps ids and the operator's confirmation off the
+// card's field list; the description names the file, the item and the job.
 func hideLogWriteOnlyFields(op changeOp, _, _ *recordSnapshot) (map[string]any, map[string]any, error) {
 	after := maps.Clone(op.After)
 	delete(after, inboxFileIDs)
 	delete(after, "hours_confirmed")
+	delete(after, "rule_id")
+	delete(after, "equipment_id")
 	return op.Before, after, nil
 }

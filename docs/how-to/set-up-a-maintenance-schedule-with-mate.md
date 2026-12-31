@@ -65,8 +65,12 @@ redo it, it reads the schedule again and writes a fresh card.
 ## What Mate can't do here
 
 Mate can't delete a rule or a log entry, and it can't edit an entry already in
-the service log. It can't add photos or parts to a job, record a meter
-replacement or attach a procedure note either. Do those in **Inventory → Service schedule**. See
+the service log. It can put a photo or PDF from the Inbox on a new log entry,
+as in [Ask Mate to log the invoices in the
+Inbox](log-a-service.md#ask-mate-to-log-the-invoices-in-the-inbox). It can't add
+one to an entry that already exists. It can't add photos to a job or parts to
+anything, record a meter replacement or attach a procedure note either. Do those
+in **Inventory → Service schedule**. See
 [Maintenance](../features/maintenance.md) for the whole feature, and
 [Set up a maintenance schedule](set-up-a-maintenance-schedule.md) for doing it
 by hand.

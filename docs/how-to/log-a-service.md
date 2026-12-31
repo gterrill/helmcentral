@@ -100,6 +100,61 @@ Tapping **Cancel** before **Save** sends nothing, and the invoice stays in the
 Inbox. To use the same invoice on a second entry later, pick the same file again
 with **Add from library** on that entry.
 
+## Ask Mate to log the invoices in the Inbox
+
+If several invoices are waiting in the Inbox, Mate can log them all on one card.
+You need Mate set up, and write access to apply the card.
+
+1. Open Mate and say what you want. For example: "There are three invoices in the
+   Inbox, for the port engine, the starboard engine and the generator. Log the
+   services and attach each one."
+2. Mate reads each invoice and answers with one card. Each entry has its own
+   line, such as "Log a service on Port engine: 5 Oct 2026, by Harbour Diesel,
+   AUD 1234.50, with port.pdf attached".
+3. Read the short notes under each line. They say whether the serial number
+   matched the item, and what to check, such as a date that's only the invoice
+   date.
+4. If the card also updates a scheduled job's last done date, check what it
+   replaces, shown after "was".
+5. Tap **Apply**. The entries are saved first, then each file moves from the
+   Inbox onto its entry. The card says for each file whether it's attached.
+6. If a file isn't attached, the card says why and that the log entry is saved.
+   Tap **Attach invoice** to try that file again. It doesn't make a second entry.
+
+There's no **Attach invoice** button when trying again can't work, such as when
+the file is no longer in the Inbox. If a file is binned or filed somewhere else
+before you tap **Apply**, the card is marked **Out of date** and nothing is saved.
+
+When an invoice prints two different hours figures, Mate leaves the hours blank
+and the note shows both. A scheduled job gets the date without the hours. You can
+tell Mate which figure is right and ask for a new card. You can also add it to the
+entry afterwards.
+
+Here's where it stops:
+
+- PDFs with text only: Mate can't read a photo or a scan. It can still put one on
+  an entry if you tell it what was done, and the card says nothing was checked.
+- One file for each entry: A paper invoice in several photos needs **Log a
+  service** in the Inbox instead.
+- The right item: With no serial number to go on, Mate asks you which item unless
+  only one clearly fits.
+- A long Inbox: Mate sees the newest 30 files.
+
+Here's what leaves the boat:
+
+- Mate's chat model: It gets the file names, the date, the supplier, the cost, the
+  hours figures and the description of the work. It also gets the item's name. It
+  never gets the invoice's text or an account number.
+- Serial numbers: Helmcentral matches them on the boat, so reading an invoice
+  doesn't give one to the chat model. Mate can still read the ones you've recorded
+  on your equipment, as it can the rest of your records.
+- Your document model: It gets the invoice's text, with payment details and long
+  numbers taken out first, the same as [Log a service in the
+  Inbox](../features/inbox.md#logging-a-service-from-an-invoice). A short serial
+  number can still be in that text.
+- After **Apply**: The file is in Documents. With Mate on, Documents sends it to
+  OpenRouter to be read, with no numbers removed.
+
 ## Edit or delete a log entry
 
 Open the entry from the item's own Maintenance block to change any of its

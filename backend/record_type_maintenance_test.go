@@ -584,6 +584,94 @@ func TestProposeLogEntry_HoursStayBlankWhileTheInvoiceDisagrees(t *testing.T) {
 	}
 }
 
+func TestProposeLogEntry_AJobTickCannotCarryHoursTheEntryLacks(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, port)
+	rule := func(item, description string) string {
+		t.Helper()
+		r, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &item, Description: description, IntervalMonths: iptr(12)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	oil, belt, genOil := rule(e.port.ID, "Oil"), rule(e.port.ID, "Belt"), rule(e.gen.ID, "Oil")
+
+	entry := func(confirmed float64) changeOp {
+		o := entryOp(e.port.ID, port, "2026-10-05", 1001.5)
+		if confirmed != 0 {
+			o.Fields["meter_reading"], o.Fields["hours_confirmed"] = confirmed, true
+		}
+		return o
+	}
+	byRule := entry(0)
+	delete(byRule.Fields, "equipment_id")
+	byRule.Fields["rule_id"] = oil
+	noFile := entry(0)
+	delete(noFile.Fields, "inbox_file_ids")
+	tick := func(id string, hours float64) changeOp {
+		fields := map[string]any{"last_done_at": "2026-10-05"}
+		if hours != 0 {
+			fields["last_done_meter_reading"] = hours
+		}
+		return changeOp{Type: "maintenance_rule", Action: "update", ID: id, Fields: fields}
+	}
+	newRule := changeOp{Type: "maintenance_rule", Action: "create", Fields: map[string]any{
+		"equipment_id": e.port.ID, "description": "Impeller", "interval_months": 12, "last_done_meter_reading": float64(965),
+	}}
+
+	for name, c := range map[string]struct {
+		ops     []changeOp
+		refused bool
+	}{
+		"hours in dispute":               {[]changeOp{entry(0), tick(oil, 965)}, true},
+		"tick before the entry":          {[]changeOp{tick(oil, 965), entry(0)}, true},
+		"confirmed, same figure":         {[]changeOp{entry(965), tick(oil, 965)}, false},
+		"confirmed, tick first":          {[]changeOp{tick(oil, 965), entry(965)}, false},
+		"confirmed, the other figure":    {[]changeOp{entry(965), tick(oil, 935)}, true},
+		"tick with a date only":          {[]changeOp{entry(0), tick(oil, 0)}, false},
+		"tick on another item":           {[]changeOp{entry(0), tick(genOil, 965)}, false},
+		"entry by rule_id":               {[]changeOp{byRule, tick(belt, 965)}, true},
+		"new rule":                       {[]changeOp{entry(0), newRule}, true},
+		"entry with no file":             {[]changeOp{noFile, tick(oil, 965)}, false},
+		"one of two entries has no file": {[]changeOp{entry(965), noFile, tick(oil, 965)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if !c.refused {
+				runPropose(t, e.deps, opsArgs(c.ops...))
+				return
+			}
+			msg := proposeError(t, e.deps, opsArgs(c.ops...))
+			if !strings.Contains(msg, "maintenance_rule") || !strings.Contains(msg, "last_done_meter_reading: ") || !strings.Contains(msg, "leave last_done_meter_reading out") {
+				t.Errorf("%s", msg)
+			}
+		})
+	}
+}
+
+// The description names the item and the job, so their ids are not listed on
+// the card under it.
+func TestProposeLogEntry_CardListsNoIds(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.port.ID, Description: "Oil", IntervalMonths: iptr(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := runPropose(t, e.deps, opsArgs(
+		changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{"rule_id": rule.ID, "performed_at": "2026-10-05"}},
+		changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{"equipment_id": e.gen.ID, "performed_at": "2026-10-05"}},
+	))
+	for i, field := range []string{"rule_id", "equipment_id"} {
+		if _, ok := p.Ops[i].After[field]; ok {
+			t.Errorf("operations[%d] lists %s: %v", i, field, p.Ops[i].After)
+		}
+		if p.Ops[i].Fields[field] == nil {
+			t.Errorf("operations[%d] lost %s from what Apply runs: %v", i, field, p.Ops[i].Fields)
+		}
+	}
+}
+
 func TestProposeLogEntry_CardLinesComeFromTheStoredRead(t *testing.T) {
 	e := newMateInvoiceEnv(t)
 	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
