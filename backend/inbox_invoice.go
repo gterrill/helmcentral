@@ -206,8 +206,8 @@ func readYearFirst(day, printed string) bool {
 // twoDigitYearDay is the day a printed two-digit date names when Mate read it
 // year first, as yearFirst: the day-first reading, when that is the only one
 // that is a real day not after today and is no earlier than yearFirst. An
-// earlier one may mean the date really is printed year first. why says the date
-// can't be used.
+// earlier one may mean the date really is printed year first, unless yearFirst
+// is still to come. why says the date can't be used.
 func twoDigitYearDay(printed, yearFirst string, today time.Time) (day, why string) {
 	m := twoDigitDateRE.FindStringSubmatch(printed)
 	read := func(layout string) string {
@@ -218,8 +218,9 @@ func twoDigitYearDay(printed, yearFirst string, today time.Time) (day, why strin
 		return d.Format("2006-01-02")
 	}
 	dayFirst, monthFirst := read("02/01/06"), read("01/02/06")
+	yearFirstPossible := yearFirst <= today.Format("2006-01-02")
 	switch {
-	case dayFirst != "" && (monthFirst != "" && dayFirst != monthFirst || dayFirst < yearFirst):
+	case dayFirst != "" && (monthFirst != "" && dayFirst != monthFirst || yearFirstPossible && dayFirst < yearFirst):
 		return "", "the printed date " + printed + " can be read more than one way"
 	case dayFirst != "":
 		return dayFirst, ""

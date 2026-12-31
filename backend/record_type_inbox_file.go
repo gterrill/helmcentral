@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // An Inbox file going onto a new log entry (ADR 0326). The Inbox is not a
@@ -274,8 +275,19 @@ func logEntryInboxFiles(q sqlQueryer, fields fieldSet) ([]inboxFileRef, error) {
 	return out, nil
 }
 
-// spacedOnce is s with its surrounding and repeated spaces taken out.
-func spacedOnce(s string) string { return strings.Join(strings.Fields(s), " ") }
+// sameSupplier compares two names by their letters and digits, in either case:
+// a header can lose the space or the full stop inside one.
+func sameSupplier(a, b string) bool {
+	bare := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return unicode.ToLower(r)
+			}
+			return -1
+		}, s)
+	}
+	return bare(a) == bare(b)
+}
 
 // hoursList is "935 h and 965 h".
 func hoursList(hours []float64) string {
@@ -364,7 +376,7 @@ func checkLogEntryInvoices(q sqlQueryer, files []inboxFileRef, equipmentID strin
 			notes = append(notes, "The invoice says "+hoursList(printed)+", but the hours are blank.")
 		}
 
-		if facts.Who != "" && !strings.EqualFold(spacedOnce(facts.Who), spacedOnce(stringOf(fields["who"]))) {
+		if facts.Who != "" && !sameSupplier(facts.Who, stringOf(fields["who"])) {
 			notes = append(notes, "The invoice says the work was done by "+strings.TrimSuffix(facts.Who, ".")+".")
 		}
 

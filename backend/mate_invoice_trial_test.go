@@ -74,6 +74,50 @@ func TestReadInboxHeaderHoursThatDisagreeAreBothShown(t *testing.T) {
 	}
 }
 
+// One model listed no hours at all, so the header's figure looked undisputed.
+func TestReadInboxHoursTheModelMissedAreReadFromTheNotes(t *testing.T) {
+	for _, line := range []string{"@ 965 hrs", "Hrs: 965 Hrs", "Hrs:965"} {
+		t.Run(line, func(t *testing.T) {
+			lines := headerHoursLines(headerLabels, "935 AUD")
+			lines[len(lines)-1] = line
+			raw, got := readHeaderHours(t, "[]", lines)
+			if fmt.Sprint(got["hours_printed"]) != "[935 965]" || got["hours"] != nil {
+				t.Errorf("%s", raw)
+			}
+		})
+	}
+}
+
+func TestNotedHoursTakesOnlyALabelledFigure(t *testing.T) {
+	for text, want := range map[string]string{
+		"change @ 949 hrs":       "[949]",
+		"@ 949.5 hours":          "[949.5]",
+		"Hrs: 949 Hrs @ 949 hrs": "[949]",
+		"Labour 4 hrs":           "[]",
+		"Labour @ 95.50":         "[]",
+		"@ 1,949 hrs":            "[]",
+		"@ 949.55 hrs":           "[]",
+		"@ 100001 hrs":           "[]",
+		"HRS:Currency: 949":      "[]",
+	} {
+		if got := fmt.Sprint(notedHours([]string{headerLabels + "\n" + text})); got != want {
+			t.Errorf("%q: %s, want %s", text, got, want)
+		}
+	}
+	if got := notedHours([]string{"@ 949 hrs"}); got != nil {
+		t.Errorf("no header labels: %v, want none", got)
+	}
+}
+
+func TestSameSupplierIgnoresSpacingAndPunctuation(t *testing.T) {
+	if !sameSupplier("Example Diesel Pty. Ltd.Townsville", "example diesel Pty Ltd Townsville") {
+		t.Error("a missing space made another supplier")
+	}
+	if sameSupplier("Example Diesel", "Example Marine") {
+		t.Error("two suppliers were taken for one")
+	}
+}
+
 func TestReadInboxHeaderHoursThatAgreeAreSet(t *testing.T) {
 	for _, hours := range []string{"[965]", "[]"} {
 		t.Run(hours, func(t *testing.T) {
@@ -136,7 +180,7 @@ func TestReadInvoiceTwoDigitYearIsNeverReadYearFirst(t *testing.T) {
 	}{
 		{"day first only", "2020-10-26", "20/10/26", "2026-10-20", ""},
 		{"dots", "2020-10-26", "20.10.26", "2026-10-20", ""},
-		{"day-first earlier than a year-first day in the future", "2028-10-26", "28/10/26", nil, "28/10/26 can be read more than one way"},
+		{"year-first reading in the future", "2028-10-26", "28/10/26", "2026-10-28", ""},
 		{"printed year first, dashes", "2026-10-20", "26-10-20", nil, "26-10-20 can be read more than one way"},
 		{"printed year first, slashes", "2026-10-20", "26/10/20", nil, "26/10/20 can be read more than one way"},
 		{"one day either way round", "2026-10-26", "26/10/26", "2026-10-26", ""},

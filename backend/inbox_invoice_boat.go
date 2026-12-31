@@ -126,6 +126,30 @@ func headerHours(texts []string) []float64 {
 	return hours
 }
 
+// notedHoursRE is a figure the yard's notes give as the engine's: "@ 965 hrs" or
+// "Hrs: 965".
+var notedHoursRE = regexp.MustCompile(`(?i)(?:@\s*(\d+(?:\.\d)?)\s*h(?:ou)?rs?\b|\bHrs\s*:\s*(\d+(?:\.\d)?)(?:\s|$))`)
+
+// notedHours is each different figure the notes of such a text give as the
+// engine hours, so one Mate misses still counts against the header's. Like
+// headerHours it looks only at a text that prints the header's two labels.
+func notedHours(texts []string) []float64 {
+	var hours []float64
+	for _, raw := range texts {
+		text := normalisePaymentText(raw)
+		if !headerHoursLabelsRE.MatchString(text) {
+			continue
+		}
+		for _, m := range notedHoursRE.FindAllStringSubmatch(text, -1) {
+			h, err := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
+			if err == nil && h <= inboxHoursMax && !slices.Contains(hours, h) {
+				hours = append(hours, h)
+			}
+		}
+	}
+	return hours
+}
+
 // inboxEquipmentMatch is the equipment item whose serial the invoice prints.
 type inboxEquipmentMatch struct {
 	ID   string `json:"id"`

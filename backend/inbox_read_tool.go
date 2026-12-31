@@ -257,10 +257,16 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 		}
 	}
 	printed, unusable := checkHoursPrinted(stored.Reply.HoursPrinted)
-	// Like the work date, the header's hours are read from the text every time.
+	// Like the work date, these hours are read from the text every time.
 	header := headerHours(texts)
-	if len(header) == 1 && !slices.Contains(printed, header[0]) {
-		printed = append(printed, header[0])
+	found := notedHours(texts)
+	if len(header) == 1 {
+		found = append(header, found...)
+	}
+	for _, h := range found {
+		if !slices.Contains(printed, h) {
+			printed = append(printed, h)
+		}
 	}
 	facts.HoursPrinted, facts.HoursUnclear = printed, unusable || len(header) > 1
 	var noHours string
