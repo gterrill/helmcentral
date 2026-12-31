@@ -59,6 +59,7 @@ export interface ProposalApi {
   message_id: string
   status: AssistantProposalStatus
   ops: ProposalOpApi[]
+  notes?: string[]
   stale_reason?: string
   resolved_at?: string
   /** What Apply did, one entry per operation: present once applied. */
@@ -168,6 +169,8 @@ export interface AssistantProposal {
   messageId: string
   status: AssistantProposalStatus
   ops: AssistantProposalOp[]
+  /** What the card leaves out, in the server's words (ADR 0326). */
+  notes?: string[]
   /** Why a `stale` proposal could not be applied, in the server's words. */
   staleReason?: string
   resolvedAt?: string
@@ -263,6 +266,7 @@ export function mapProposal(api: ProposalApi): AssistantProposal {
         documentId: f.document_id,
       })),
     })),
+    notes: api.notes,
     staleReason: api.stale_reason,
     resolvedAt: api.resolved_at,
   }

@@ -55,6 +55,9 @@ type assistantProposal struct {
 	MessageID string     `json:"message_id"`
 	Ops       []changeOp `json:"ops"`
 	Status    string     `json:"status"`
+	// Notes are what the card says about what it leaves out (ADR 0326),
+	// written by the server.
+	Notes []string `json:"notes,omitempty"`
 	// StaleReason is why a stale proposal was refused, in words for the card.
 	StaleReason string          `json:"stale_reason,omitempty"`
 	ResolvedAt  *time.Time      `json:"resolved_at,omitempty"`
@@ -72,6 +75,10 @@ type assistantProposal struct {
 func createAssistantProposalsSchema(db *sql.DB) error {
 	if _, err := db.Exec(assistantProposalsTableDDL); err != nil {
 		return fmt.Errorf("create assistant_message_proposals table: %w", err)
+	}
+	// Before the rebuild below, which copies every column.
+	if err := addProposalNotesColumn(db); err != nil {
+		return err
 	}
 	if err := allowUndoneProposalStatus(db); err != nil {
 		return err
@@ -92,8 +99,25 @@ const assistantProposalsTableDDL = `
 		stale_reason TEXT NOT NULL DEFAULT '',
 		resolved_at INTEGER,
 		result      TEXT NOT NULL DEFAULT '',
-		created_at  INTEGER NOT NULL
+		created_at  INTEGER NOT NULL,
+		notes       TEXT NOT NULL DEFAULT ''
 	)`
+
+// addProposalNotesColumn gives a proposals table made before cards had notes
+// (ADR 0326) its column; those rows have none.
+func addProposalNotesColumn(db *sql.DB) error {
+	var have int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('assistant_message_proposals') WHERE name = 'notes'`).Scan(&have); err != nil {
+		return fmt.Errorf("read assistant_message_proposals columns: %w", err)
+	}
+	if have > 0 {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE assistant_message_proposals ADD COLUMN notes TEXT NOT NULL DEFAULT ''`); err != nil {
+		return fmt.Errorf("add assistant_message_proposals.notes: %w", err)
+	}
+	return nil
+}
 
 // allowUndoneProposalStatus rebuilds a proposals table made before 'undone'
 // existed, because SQLite cannot change a CHECK in place. Every row is kept.
@@ -128,18 +152,23 @@ func allowUndoneProposalStatus(db *sql.DB) error {
 	return nil
 }
 
-const assistantProposalColumns = `id, message_id, ops, status, stale_reason, resolved_at, result, created_at`
+const assistantProposalColumns = `id, message_id, ops, status, stale_reason, resolved_at, result, created_at, notes`
 
 func scanAssistantProposal(row rowScanner) (assistantProposal, error) {
 	var p assistantProposal
-	var opsJSON, result string
+	var opsJSON, result, notes string
 	var resolvedAt sql.NullInt64
 	var createdAt int64
-	if err := row.Scan(&p.ID, &p.MessageID, &opsJSON, &p.Status, &p.StaleReason, &resolvedAt, &result, &createdAt); err != nil {
+	if err := row.Scan(&p.ID, &p.MessageID, &opsJSON, &p.Status, &p.StaleReason, &resolvedAt, &result, &createdAt, &notes); err != nil {
 		return assistantProposal{}, err
 	}
 	if err := json.Unmarshal([]byte(opsJSON), &p.Ops); err != nil {
 		return assistantProposal{}, fmt.Errorf("decode proposal %s ops: %w", p.ID, err)
+	}
+	if notes != "" {
+		if err := json.Unmarshal([]byte(notes), &p.Notes); err != nil {
+			return assistantProposal{}, fmt.Errorf("decode proposal %s notes: %w", p.ID, err)
+		}
 	}
 	if resolvedAt.Valid {
 		t := time.Unix(resolvedAt.Int64, 0).UTC()
@@ -179,6 +208,14 @@ func insertAssistantProposalsTx(tx *sql.Tx, messageID string, proposals []assist
 		if err != nil {
 			return fmt.Errorf("encode proposal %s ops: %w", p.ID, err)
 		}
+		notes := ""
+		if len(p.Notes) > 0 {
+			encoded, err := json.Marshal(p.Notes)
+			if err != nil {
+				return fmt.Errorf("encode proposal %s notes: %w", p.ID, err)
+			}
+			notes = string(encoded)
+		}
 		p.MessageID = messageID
 		p.CreatedAt = now
 		// A proposal comes in pending (the zero value), or applied through
@@ -211,9 +248,9 @@ func insertAssistantProposalsTx(tx *sql.Tx, messageID string, proposals []assist
 			return fmt.Errorf("insert proposal %s: cannot be saved as %q", p.ID, p.Status)
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO assistant_message_proposals (id, message_id, position, ops, status, stale_reason, resolved_at, result, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, messageID, i, string(opsJSON), p.Status, p.StaleReason, resolvedAt, string(p.Result), now.Unix()); err != nil {
+			`INSERT INTO assistant_message_proposals (id, message_id, position, ops, status, stale_reason, resolved_at, result, created_at, notes)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, messageID, i, string(opsJSON), p.Status, p.StaleReason, resolvedAt, string(p.Result), now.Unix(), notes); err != nil {
 			return fmt.Errorf("insert proposal %s: %w", p.ID, err)
 		}
 	}

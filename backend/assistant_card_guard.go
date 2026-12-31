@@ -29,7 +29,7 @@ var (
 	cardUntilRE = regexp.MustCompile(`(?i)\b(nothing|not)\b.*\b(until|before)\b`)
 )
 
-const assistantProposalCardInstruction = "Your draft says a proposal or card is waiting, or to tap Apply, but every propose_changes call this turn was refused, so no card exists. Either fix the proposal and call propose_changes again, or say plainly that nothing was proposed and why."
+const assistantProposalCardInstruction = "Your draft says a proposal or card is waiting, or to tap Apply, but every attempt to make a proposal this turn was refused, so no card exists. Either fix it and call the same tool again, or say plainly that nothing was proposed and why."
 
 // claimsACard reports whether any clause of draft says there is a card to act on.
 func claimsACard(draft string) bool {

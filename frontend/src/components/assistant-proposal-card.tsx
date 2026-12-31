@@ -168,6 +168,12 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
         ))}
       </ul>
 
+      {proposal.notes?.map((note) => (
+        <p key={note} className="min-w-0 break-words text-xs text-muted-foreground">
+          {note}
+        </p>
+      ))}
+
       {pending && !canWrite && (
         <p className="text-xs text-muted-foreground">Read-only session. Applying these changes needs write access.</p>
       )}

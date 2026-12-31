@@ -28,8 +28,9 @@ call that is new to the run (the same tool with the same arguments, compared as
 canonical JSON, has not been made before) and that call succeeds. A retry of a
 failed call changes nothing and is not new. Two rounds in a row without progress
 is a stall, and the loop withdraws the tools and asks for the answer.
-The one exception is `propose_changes`: a new call refused for a reason not yet
-seen in the run is progress, and the per-tool failure limit still caps the tries.
+The one exception is a proposal tool, `propose_changes` or `log_invoices`: a new
+call refused for a reason not yet seen in the run is progress, and the per-tool
+failure limit still caps the tries.
 
 **Two ceilings remain** as a safety net against a model that invents new
 arguments for ever: 30 rounds, and 10 minutes for the tool phase. The field run

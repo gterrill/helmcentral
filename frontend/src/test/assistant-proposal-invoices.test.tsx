@@ -73,6 +73,19 @@ describe('a proposal card with Inbox invoices', () => {
     expect(note.compareDocumentPosition(screen.getByText('Who')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it.each(['pending', 'applied'] as const)('%s: says once, below the changes, what the card leaves out', (status) => {
+    const left = ['Not on this card: port.pdf.', 'Not ticked: Port engine · Fuel filters, already done 3 Nov 2026.']
+    render(<Thread initial={mapProposal({ ...wire(status), notes: left })} />)
+
+    const changes = screen.getByRole('list')
+    for (const text of left) {
+      const note = screen.getByText(text)
+      expect(note).toHaveClass('text-xs', 'text-muted-foreground')
+      expect(changes).not.toContainElement(note)
+      expect(changes.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
   it('labels the work date in the operator\'s words', () => {
     render(<Thread initial={mapProposal(wire('pending'))} />)
     expect(screen.getByText('Date').closest('div')).toHaveTextContent('2026-10-05')

@@ -371,6 +371,7 @@ var (
 	lockAlarmReviewRead       = newLockOp("alarm_review.ReadReviews")
 
 	lockMaintenanceListRules      = newLockOp("maintenance.ListRules")
+	lockLogInvoicesReadHours      = newLockOp("maintenance.LogInvoicesReadHours")
 	lockMaintenanceListLogEntries = newLockOp("maintenance.ListLogEntries")
 
 	lockSignalKUnitsLoad   = newLockOp("signalk_units.Load")

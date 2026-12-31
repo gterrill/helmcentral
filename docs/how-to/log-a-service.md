@@ -108,7 +108,9 @@ You need Mate set up, and write access to apply the card.
 1. Open Mate and say what you want. For example: "There are three invoices in the
    Inbox, for the port engine, the starboard engine and the generator. Log the
    services and attach each one."
-2. Mate reads each invoice and answers with one card. Each entry has its own
+2. Mate reads each invoice and answers with one card. Mate picks which invoices
+   and which jobs go on it. Helmcentral writes the date, supplier, cost and hours
+   from what was read off each invoice. Each entry has its own
    line, such as "Log a service on Port engine: 5 Oct 2026, by Harbour Diesel,
    AUD 1234.50, with port.pdf attached".
 3. Read the short notes under each line. They say whether the serial number
@@ -120,9 +122,19 @@ You need Mate set up, and write access to apply the card.
    as they were. A job with a fixed due date is completed with a log entry
    instead, so that its due date moves on. Updating an acknowledged job clears
    the acknowledgement.
-5. Tap **Apply**. The entries are saved first, then each file moves from the
+5. Read the lines under the changes. They name what the card leaves out:
+
+    - Invoices: "Not on this card: port.pdf." is a file that was read and isn't
+      being logged. It stays in the Inbox.
+    - Jobs: "Not ticked: Port engine · Fuel filters, already done 3 Nov 2026."
+      A job is left alone when it was already done later than the invoice's
+      date, or on that date with no new hours to add. It's also left alone when
+      it's marked not applicable, or when it has a fixed due date that the invoice
+      can't move on.
+
+6. Tap **Apply**. The entries are saved first, then each file moves from the
    Inbox onto its entry. The card says for each file whether it's attached.
-6. If a file isn't attached, the card says why and that the log entry is saved.
+7. If a file isn't attached, the card says why and that the log entry is saved.
    Tap **Attach file** to try that file again. It doesn't make a second entry.
    If a file is attached but couldn't be cleared from the Inbox, the card says
    so, and you delete it in the Inbox.

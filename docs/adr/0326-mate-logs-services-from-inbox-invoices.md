@@ -18,7 +18,8 @@ each invoice with the Inbox's button and saved three forms.
 
 ## Decision
 
-**Mate reads each invoice, proposes one card, and one Apply saves the entries and
+**Mate reads each invoice and says which to log and which jobs each one covers.
+The server writes one card from what it read, and one Apply saves the entries and
 files the PDFs.**
 
 ### What Mate reads
@@ -62,7 +63,50 @@ match was worked out from, so the chat never sees it. If those serials differ wh
 a proposal is made or applied, the match can't be trusted and the server refuses.
 Reading again costs nothing, because the model's answer is kept.
 
-### What Mate may propose
+### What Mate says and what the server writes
+
+Mate first wrote the card itself, seven `propose_changes` operations for three
+invoices, copying each figure from what it had read. In half the live chats it
+slipped: fields that don't exist, one file on two entries, a job reading where
+the hours conflicted, an invoice left off. So Mate now calls `log_invoices` and
+gives only the judgement:
+
+- each invoice's file, and `equipment_id` when no serial number matched;
+- the rule ids of the jobs the invoice says were done;
+- `hours_operator_confirmed`, only for a figure the operator gave;
+- `kind`, when the work was a repair or an improvement;
+- `left_out`, the files the operator didn't ask to log.
+
+The server works the facts out again from the stored read, so a serial recorded
+since is used, and builds the changeset. The serial match beats `equipment_id`.
+Date, supplier, cost, currency, description, hours and file all come from the
+read. No outside assistant can call the tool.
+
+A job with a fixed due date is completed, on the invoice's own entry when it can
+be and on an entry of its own, with no file or cost, when it can't. Every other
+job is ticked. A job two invoices cover takes the later date, once. The card
+leaves a job alone, and says so, when:
+
+- it was last done later than the invoice's date;
+- it was done on that date and the invoice adds no hours;
+- it is marked not applicable;
+- it has a fixed due date and the invoice can't complete it, for want of an
+  hours reading or a new due date.
+
+The call is refused, with every problem at once, when a file is unknown, unread
+or undated, when no item can be named, when a job isn't the item's, or when a
+read invoice still waiting is in neither `invoices` nor `left_out`. That last
+check is what stops an invoice going missing unnoticed.
+
+The card's notes ("Not on this card: port.pdf.", "Not ticked: ...") are stored
+with the proposal, so they survive Apply and a reload.
+
+`propose_changes` can still put a file on an entry, for one `log_invoices` can't
+log, such as a photo.
+
+### What the changeset is held to
+
+Both tools go through the same dry run and the same checks.
 
 A `maintenance_log` create takes exactly one of `rule_id` or `equipment_id`,
 except that a job's own item may be named beside its `rule_id` and is ignored. An
@@ -92,8 +136,8 @@ The server refuses a proposal, at propose time, when:
 A job with no equipment stands apart from the two rules above that are per item:
 such jobs have nothing in common, so an invoice for one blocks no other.
 
-A scheduled job the invoice shows as done is ticked with a `maintenance_rule`
-update in the same proposal. No second log entry is written, so the cost counts
+A scheduled job an invoice covers is ticked with a `maintenance_rule` update in
+the same proposal. No second log entry is written, so the cost counts
 once. The card says which date the tick replaces: "(was 26 Jan 2026)". It never
 shows the old hours. They are stored as cumulative hours, and after a date-only
 tick the date they belong to isn't known, so a meter reading worked back from
@@ -161,6 +205,8 @@ Apply away.
 - The Inbox and the records must share one database file. A proposal that attaches
   a file fails with an error if they do not.
 - An entry takes one file from a proposal.
-- Mate's prompt carries the judgement the server cannot check: that "inspected" is
-  not "replaced", and which item an invoice with no serial means. The operator
-  checks both on the card.
+- Mate's prompt carries only the judgement the server cannot check: that
+  "inspected" is not "replaced", and which item an invoice with no serial means.
+  The operator checks both on the card.
+- A change to what an entry or a tick holds is a change to server code, not to
+  the prompt.

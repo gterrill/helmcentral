@@ -22,8 +22,8 @@ import (
 // A run's budget is progress, not a round count (ADR 0240). A round of tool
 // calls is progress when it makes at least one call that is new this run (the
 // same tool with the same arguments has not been called before) and that
-// succeeds. A new propose_changes call refused for a reason not yet seen this
-// run is progress too: the model has learnt what to fix, and
+// succeeds. A new proposal call (propose_changes, log_invoices) refused for a
+// reason not yet seen this run is progress too: the model has learnt what to fix, and
 // assistantMaxToolFailures still caps the tries. A model that keeps finding new
 // things to look up may keep going, because a passage with several legs
 // legitimately needs many lookups; a model that only repeats itself, or only
@@ -369,9 +369,9 @@ func assistantExcessToolCallResult(name string) (string, error) {
 // live, for the same reason.
 const assistantForcedFinalInstruction = "There is no more time to check anything further before you reply. Give your best answer now, in plain prose, using only what you have already found. If there is something you were not able to check, say so plainly in the answer."
 
-// assistantForcedFinalNoCardText is added to that when every propose_changes
-// call was refused (ADR 0326).
-const assistantForcedFinalNoCardText = "Every propose_changes call was refused, so there is no card: don't mention Apply, say what was not logged and why."
+// assistantForcedFinalNoCardText is added to that when every attempt at a
+// proposal was refused (ADR 0326).
+const assistantForcedFinalNoCardText = "Every attempt to make a proposal was refused, so there is no card: don't mention Apply, say what was not logged and why."
 
 // assistantForcedFinalToolLogEntry records one tool call this run already
 // made and the result it got back, kept so the forced final round (see run)
@@ -1619,7 +1619,7 @@ forcedLoop:
 			if !repeat && i < len(calls) && calls[i].Error == "" {
 				progress = true
 			}
-			if call.Function.Name == assistantProposalToolTag && i < len(calls) &&
+			if isProposalTool(call.Function.Name) && i < len(calls) &&
 				assistantCallOutcome(calls[i].Error) == assistantOutcomeFailed {
 				_, heard := refusals[calls[i].Error]
 				refusals[calls[i].Error] = struct{}{}
@@ -1715,7 +1715,8 @@ func assistantForcedReasonText(forced string, b assistantRunBudget) string {
 // assistant message in that message's own transaction, and the operator's
 // Apply tap on the card is what writes the records. A retried, duplicated or
 // cancelled call therefore produces at worst an extra card, never an extra
-// record.
+// record. log_invoices proposes the same way. Like read_inbox it may refresh an
+// invoice's stored read, which two calls write alike.
 //
 // Whoever adds a tool that mutates shared state must make it safe on its own
 // (its own lock or an idempotency rule) and name it here.

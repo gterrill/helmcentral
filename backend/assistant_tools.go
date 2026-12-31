@@ -653,6 +653,7 @@ var mateTools = []mateTool{
 	mateToolListRecords,
 	mateToolGetRecord,
 	mateToolProposeChanges,
+	mateToolLogInvoices,
 	mateToolSavePlace,
 	mateToolRememberFact,
 	mateToolStartWatch,

@@ -92,10 +92,19 @@ func (r mateRunRecord) succeeded(name string) []mateRunCall {
 	return out
 }
 
-// noCard reports whether propose_changes was called this run and never
+// noCard reports whether a proposal tool was called this run and none
 // succeeded, so the reply has no card under it.
 func (r mateRunRecord) noCard() bool {
-	return len(r.named(assistantProposalToolTag)) > 0 && len(r.succeeded(assistantProposalToolTag)) == 0
+	tried := false
+	for _, c := range r {
+		if isProposalTool(c.call.Function.Name) {
+			if c.ok() {
+				return false
+			}
+			tried = true
+		}
+	}
+	return tried
 }
 
 // producedSince reports whether any call from index n on ran without error.

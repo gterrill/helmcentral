@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/google/uuid"
 )
 
 // propose_changes (ADR 0158, replacing ADR 0146's propose_maintenance_changes).
@@ -50,33 +48,7 @@ func (d assistantToolDeps) executeProposeChanges(ctx context.Context, raw json.R
 	if err := dec.Decode(&args); err != nil {
 		return "", fmt.Errorf("parse %s arguments: %w", assistantProposalToolTag, err)
 	}
-	if usesInboxFiles(args.Operations) {
-		inbox, err := d.inboxStoreFor(assistantProposalToolTag)
-		if err != nil {
-			return "", err
-		}
-		if err := checkInboxStore(inbox, store); err != nil {
-			return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
-		}
-		if err := resolveInboxFileIDs(inbox, args.Operations); err != nil {
-			return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
-		}
-	}
-	ops, err := defaultRecordRegistry.prepare(store, d.today, args.Operations)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
-	}
-
-	result := assistantProposeResult{
-		Proposal: assistantProposal{ID: uuid.NewString(), Ops: ops, Status: assistantProposalPending},
-		NextStep: "This is a proposal, not a change. Nothing has been written. The operator sees it as a card under your " +
-			"reply with Apply and Dismiss buttons. Tell them to tap Apply to make the change, and never say it is done.",
-	}
-	body, err := json.Marshal(result)
-	if err != nil {
-		return "", fmt.Errorf("%s: marshal proposal: %w", assistantProposalToolTag, err)
-	}
-	return string(body), nil
+	return d.proposalResult(assistantProposalToolTag, store, args.Operations, nil)
 }
 
 // recordStore is the document store the record tools read and the propose
@@ -108,7 +80,8 @@ var mateToolProposeChanges = mateTool{
 			"A later operation can refer to a record an earlier create makes by its position, as $1, $2: " +
 			"\"create the deck and move these locations onto it\" is one proposal. A call that fails names the " +
 			"operation and the field to correct. A new maintenance_log entry is for a rule or, with no rule, for an " +
-			"item, and can take a file waiting in the Inbox (inbox_file_ids, ids from read_inbox). Anything else, " +
+			"item. Log invoices waiting in the Inbox with log_invoices, not here: inbox_file_ids is only for a file " +
+			"log_invoices can't log. Anything else, " +
 			"such as deleting rules or log entries, other photos and attachments, parts, meter replacements and " +
 			"procedure notes, cannot be proposed.",
 		Parameters: json.RawMessage(`{

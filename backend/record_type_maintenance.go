@@ -622,7 +622,7 @@ func maintenanceLogRecordType() *recordType {
 			{Name: "equipment_id", Kind: kindID, Writable: true, Ref: recordTypeEquipment, Description: "the item the entry belongs to; give it instead of rule_id to log work that completes no rule"},
 			{Name: "kind", Kind: kindString, Writable: true, Enum: []string{"maintenance", "repair", "improvement"}, Description: "with equipment_id only; maintenance when left out"},
 			{Name: "currency", Kind: kindString, Writable: true, Description: "the currency of cost, e.g. \"AUD\""},
-			{Name: inboxFileIDs, Kind: kindStringList, Writable: true, Description: "a file waiting in the Inbox (an id from read_inbox) to move onto the new entry; at most one"},
+			{Name: inboxFileIDs, Kind: kindStringList, Writable: true, Description: "a file waiting in the Inbox (an id from read_inbox) to move onto the new entry; at most one. Only for a file log_invoices can't log"},
 			{Name: "hours_confirmed", Kind: kindBoolean, Writable: true, Description: "write-only: true only when the operator told you which figure is right, for an invoice that prints more than one hours figure"},
 			{Name: "engine_hours", Kind: kindNumber, Description: "cumulative engine hours when it was done, which equals the meter only if no meter replacement is recorded"},
 		},

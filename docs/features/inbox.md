@@ -536,7 +536,8 @@ tap **Save**. For what leaves the boat, see [Mate in the Inbox](#mate-in-the-inb
   the same file again on that entry. Helmcentral recognises it and uses the copy
   it already has.
 
-You can also ask Mate to log several invoices at once and attach each one. See
+You can also ask Mate to log several invoices at once and attach each one.
+The one card says which invoices and jobs it leaves out. See
 [Ask Mate to log the invoices in the
 Inbox](../how-to/log-a-service.md#ask-mate-to-log-the-invoices-in-the-inbox).
 
