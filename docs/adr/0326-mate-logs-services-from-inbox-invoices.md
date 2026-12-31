@@ -40,6 +40,11 @@ The boat keeps the model's answer on the Inbox row and pays for it once. It work
 out the serial match and the date from the header again on each read, because the
 operator may have recorded a serial since. The read is deleted with the row.
 
+Beside the facts, never in them, the row keeps a hash of the serial numbers the
+match was worked out from, so the chat never sees it. If those serials differ when
+a proposal is made or applied, the match can't be trusted and the server refuses.
+Reading again costs nothing, because the model's answer is kept.
+
 ### What Mate may propose
 
 A `maintenance_log` create takes exactly one of `rule_id` or `equipment_id`. An
@@ -55,12 +60,20 @@ The server refuses a proposal, at propose time, when:
   reading is one of the printed figures and `hours_confirmed` records that the
   operator chose it;
 - the file is not a JPEG, PNG or PDF, or is not in the Inbox;
-- a job tick on an item whose entry takes a file gives a meter reading that no
-  such entry carries, so a disputed figure can't arrive through the job.
+- a serial number has been recorded or changed since the file was read;
+- on an item whose entry takes a file, a job tick or a second log entry gives a
+  meter reading that no such entry carries, so a disputed figure can't arrive by
+  another door;
+- on such an item, a job tick touches a job with a fixed due date, or leaves a
+  job acknowledged.
 
 A scheduled job the invoice shows as done is ticked with a `maintenance_rule`
 update in the same proposal. No second log entry is written, so the cost counts
 once. The card says what the tick replaces: "(was 26 Jan 2026 at 700 h)".
+
+A tick only moves the baseline, unlike completing the job. So a job with a fixed
+due date is completed with `rule_id` on a log entry, which moves the date on, and
+a tick on an acknowledged job must also clear `acknowledged_reason`.
 
 ### What the card says
 
@@ -74,7 +87,10 @@ Notes say whether the serial matched, that conflicting hours were left blank, th
 the date is the invoice date, and that the invoice says something other than what
 Mate proposed. A file Mate attaches without reading gets one note: nothing was
 checked against it. A listed hours figure that isn't a number counts as a
-conflict, and a reading Mate gives when the invoice printed none is flagged.
+conflict, and a reading Mate gives when the invoice printed none is flagged. They
+also say when only part of the invoice was read, when one printed hours figure
+was left out, and when `who` differs from the invoice. Any update that moves a
+last done date without hours, on a job that counts them, says the hours stay.
 
 ### Why filing comes after the commit
 
@@ -93,6 +109,8 @@ files. Each file ends as `attached` or `not_attached` with a reason. Apply answe
 | A file is binned or filed before Apply | The proposal is stale, naming the file. Nothing is written. |
 | Another request is filing the file | 423, "port.pdf is being filed right now. Try again in a moment." The proposal stays pending. |
 | Filing fails after the save | The entry stays. The file says why. Apply again retries only unfiled files. |
+| The file is attached but the Inbox row won't clear | `attached`, with a sentence saying to delete it in the Inbox. |
+| A serial number changes before Apply | The proposal is stale, naming the file. Nothing is written. |
 | The helm restarts between save and filing | The file stays `waiting`. Apply again files it. |
 | The file has left the Inbox | Not attached, and not retried, unless its bytes are already on the entry. |
 | The log entry has been deleted | Not attached, and not retried. |

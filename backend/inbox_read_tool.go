@@ -63,6 +63,9 @@ type inboxStoredRead struct {
 	Version int               `json:"v"`
 	Reply   inboxInvoiceReply `json:"reply"`
 	Facts   inboxInvoiceFacts `json:"facts"`
+	// SerialsHash is of the serial numbers the match was worked out from. Here,
+	// not in Facts, so the chat never sees it.
+	SerialsHash string `json:"serials_hash,omitempty"`
 }
 
 // decodeInboxRead is the stored read, or false when there is none of this
@@ -269,7 +272,11 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 		facts.PartlyRead = invoiceCutReason(it.Filename)
 	}
 
-	stored.Facts = facts
+	serials := make(map[string]string, len(equipment))
+	for _, item := range equipment {
+		serials[item.ID] = item.Serial
+	}
+	stored.Facts, stored.SerialsHash = facts, equipmentSerialsHash(serials)
 	encoded, err := json.Marshal(stored)
 	if err != nil {
 		return facts, fmt.Errorf("encode invoice read: %w", err)

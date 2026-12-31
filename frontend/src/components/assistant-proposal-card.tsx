@@ -199,7 +199,7 @@ export function AssistantProposalCard({ proposal, canWrite, onChange }: Assistan
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" disabled={busy !== null} onClick={() => { void attach() }}>
             {busy === 'attach' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-            {busy === 'attach' ? 'Attaching…' : 'Attach invoice'}
+            {busy === 'attach' ? 'Attaching…' : 'Attach file'}
           </Button>
         </div>
       )}
@@ -233,13 +233,13 @@ function FileLine({ file }: { file: AssistantProposalFile }) {
     <p className={cn('flex min-w-0 items-start gap-1.5 text-xs', attached ? 'text-muted-foreground' : 'text-foreground')}>
       <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 break-words">
-        {attached ? `${file.filename} is attached to the log entry.` : `${file.filename} isn't attached${reason}. The log entry is saved.`}
+        {attached ? `${file.filename} is attached to the log entry.${file.reason ? ` ${file.reason}` : ''}` :`${file.filename} isn't attached${reason}. The log entry is saved.`}
       </span>
     </p>
   )
 }
 
-/** The fields a change names.A create shows what it sets, an update what
+/** The fields a change names. A create shows what it sets, an update what
  * changes, and a delete what the record held. A field with its own view (a
  * deck plan) shows that instead of text. */
 function OpFields({ op, ops }: { op: AssistantProposalOp; ops: AssistantProposalOp[] }) {

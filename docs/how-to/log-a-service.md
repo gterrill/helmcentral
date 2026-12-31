@@ -115,15 +115,22 @@ You need Mate set up, and write access to apply the card.
    matched the item, and what to check, such as a date that's only the invoice
    date.
 4. If the card also updates a scheduled job's last done date, check what it
-   replaces, shown after "was".
+   replaces, shown after "was". If the job counts hours and the card only gives
+   a date, a note says that the hours stay as they were. A job with a fixed due
+   date is completed with a log entry instead, so that its due date moves on.
+   Updating an acknowledged job clears the acknowledgement.
 5. Tap **Apply**. The entries are saved first, then each file moves from the
    Inbox onto its entry. The card says for each file whether it's attached.
 6. If a file isn't attached, the card says why and that the log entry is saved.
-   Tap **Attach invoice** to try that file again. It doesn't make a second entry.
+   Tap **Attach file** to try that file again. It doesn't make a second entry.
+   If a file is attached but couldn't be cleared from the Inbox, the card says
+   so, and you delete it in the Inbox.
 
-There's no **Attach invoice** button when trying again can't work, such as when
-the file is no longer in the Inbox. If a file is binned or filed somewhere else
-before you tap **Apply**, the card is marked **Out of date** and nothing is saved.
+There's no **Attach file** button when trying again can't work, such as when the
+file is no longer in the Inbox. The card is marked **Out of date** and nothing is
+saved if, before you tap **Apply**, a file is binned or filed somewhere else. The
+same happens if a serial number on your equipment has changed since Mate read an
+invoice. Ask Mate to redo it, and it reads the invoice again.
 
 When an invoice prints two different hours figures, Mate leaves the hours blank
 and the note shows both. A scheduled job gets the date without the hours. You can

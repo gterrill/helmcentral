@@ -458,7 +458,15 @@ func (r *recordRegistry) run(env changeEnv, ops []changeOp) ([]opRun, error) {
 			if err != nil {
 				return nil, fail(fmt.Errorf("read back the %s: %w", t.Label, err))
 			}
-			runs[i] = opRun{id: id, before: &before, after: &after, effects: effects}
+			var extra map[string]any
+			if t.UpdateNotes != nil {
+				notes, err := t.UpdateNotes(env.tx, before, after, fields)
+				if err != nil {
+					return nil, fail(err)
+				}
+				extra = map[string]any{"notes": notes}
+			}
+			runs[i] = opRun{id: id, before: &before, after: &after, effects: effects, extra: extra}
 		case changeDelete:
 			before, err := t.Get(env.tx, id)
 			if err != nil {
@@ -534,7 +542,7 @@ func (r *recordRegistry) prepare(store *documentStore, today time.Time, in []cha
 		if err != nil {
 			return err
 		}
-		if err := checkJobTickHours(ops, runs); err != nil {
+		if err := checkBesideInvoices(ops, runs); err != nil {
 			return err
 		}
 		for i := range ops {

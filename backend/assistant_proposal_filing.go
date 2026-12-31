@@ -108,6 +108,14 @@ func fileProposalFile(inbox *inboxStore, records *documentStore, lib *inboxLibra
 	case linkErr != nil:
 		log.Printf("proposals: filing %s: %v", file.Filename, linkErr)
 	case documentID != "":
+		// Attached all the same, but the Inbox may not have been cleared.
+		_, getErr := inbox.Get(file.InboxID)
+		switch {
+		case getErr == nil:
+			out.Reason = "It is still in the Inbox, so delete it there."
+		case !errors.Is(getErr, errInboxItemNotFound):
+			log.Printf("proposals: filing %s: %v", file.Filename, getErr)
+		}
 		return attached(documentID)
 	}
 	if errors.Is(err, errInboxItemNotFound) {

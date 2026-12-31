@@ -160,6 +160,9 @@ type recordType struct {
 	// UpdateEffects is Effects for an update: what else the given fields
 	// change that the field list does not show. Optional.
 	UpdateEffects func(q sqlQueryer, before recordSnapshot, given fieldSet) ([]string, error)
+	// UpdateNotes is what the card says under an update's line, worked out from
+	// the record as it was and as the update leaves it. Optional.
+	UpdateNotes func(q sqlQueryer, before, after recordSnapshot, given fieldSet) ([]string, error)
 	// Watch lists other records an operation's fields depend on. Optional.
 	Watch func(q sqlQueryer, fields fieldSet) ([]recordWatch, error)
 	// Describe writes the operator's line for an operation. Optional: the

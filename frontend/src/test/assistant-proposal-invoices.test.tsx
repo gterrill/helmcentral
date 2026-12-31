@@ -82,14 +82,21 @@ describe('a proposal card with Inbox invoices', () => {
     render(<Thread initial={mapProposal(wire('applied', [file()]))} />)
 
     expect(screen.getByText('port.pdf is attached to the log entry.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Attach invoice' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attach file' })).not.toBeInTheDocument()
+  })
+
+  it('applied and attached but left in the Inbox: says that too, with nothing to retry', () => {
+    render(<Thread initial={mapProposal(wire('applied', [file({ reason: 'It is still in the Inbox, so delete it there.' })]))} />)
+
+    expect(screen.getByText('port.pdf is attached to the log entry. It is still in the Inbox, so delete it there.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attach file' })).not.toBeInTheDocument()
   })
 
   it('applied and not attached: gives the reason and says the entry is saved, after a reload too', () => {
     render(<Thread initial={mapProposal(wire('applied', [notAttached()]))} />)
 
     expect(screen.getByText("port.pdf isn't attached: the disk is full. The log entry is saved.")).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Attach invoice' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
   })
 
@@ -97,36 +104,36 @@ describe('a proposal card with Inbox invoices', () => {
     render(<Thread initial={mapProposal(wire('applied', [file({ status: 'waiting', document_id: undefined })]))} />)
 
     expect(screen.getByText("port.pdf isn't attached. The log entry is saved.")).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Attach invoice' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBeEnabled()
   })
 
   it('offers no retry for a file that retrying cannot attach', () => {
     render(<Thread initial={mapProposal(wire('applied', [notAttached({ reason: 'no longer in the Inbox', retry: false })]))} />)
 
     expect(screen.getByText("port.pdf isn't attached: no longer in the Inbox. The log entry is saved.")).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Attach invoice' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attach file' })).not.toBeInTheDocument()
   })
 
   it('offers no retry to a read-only session', () => {
     render(<Thread initial={mapProposal(wire('applied', [notAttached()]))} canWrite={false} />)
 
     expect(screen.getByText(/isn't attached/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Attach invoice' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attach file' })).not.toBeInTheDocument()
   })
 
-  it('Attach invoice posts Apply again, shows busy, and shows the answer with no toast', async () => {
+  it('Attach file posts Apply again, shows busy, and shows the answer with no toast', async () => {
     let answer: (v: unknown) => void = () => {}
     const fetchMock = vi.fn().mockReturnValue(new Promise((resolve) => { answer = resolve }))
     vi.stubGlobal('fetch', fetchMock)
     render(<Thread initial={mapProposal(wire('applied', [notAttached()]))} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach invoice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach file' }))
 
     expect(screen.getByRole('button', { name: 'Attaching…' })).toBeDisabled()
     expect(fetchMock).toHaveBeenCalledWith('/api/assistant/proposals/p1/apply', expect.objectContaining({ method: 'POST' }))
     answer({ ok: true, status: 200, json: async () => ({ proposal: wire('applied', [file()]) }) })
     await screen.findByText('port.pdf is attached to the log entry.')
-    expect(screen.queryByRole('button', { name: 'Attach invoice' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Attach file' })).not.toBeInTheDocument()
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.warning).not.toHaveBeenCalled()
   })
@@ -135,11 +142,11 @@ describe('a proposal card with Inbox invoices', () => {
     vi.stubGlobal('fetch', respond(409, { error: 'the box said no' }))
     render(<Thread initial={mapProposal(wire('applied', [notAttached()]))} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Attach invoice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Attach file' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('the box said no')
     expect(screen.getByTestId('assistant-proposal-card')).toHaveAttribute('data-status', 'applied')
-    expect(screen.getByRole('button', { name: 'Attach invoice' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBeEnabled()
   })
 
   it('Apply that leaves a file behind says which, not that everything was applied', async () => {

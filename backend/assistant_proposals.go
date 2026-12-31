@@ -537,6 +537,10 @@ func applyProposalTx(tx *sql.Tx, now, today time.Time, id string) (assistantProp
 
 	results, err := defaultRecordRegistry.apply(tx, now, today, p.Ops)
 	if err != nil {
+		var serials *invoiceSerialsChangedError
+		if errors.As(err, &serials) {
+			return assistantProposal{}, nil, &staleProposalError{reason: serials.cardReason()}
+		}
 		var oerr *changeOpError
 		if errors.As(err, &oerr) {
 			// The operator reads which change failed and why; the original

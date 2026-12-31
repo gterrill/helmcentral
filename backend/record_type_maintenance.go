@@ -143,6 +143,7 @@ func maintenanceRuleRecordType() *recordType {
 		Create:        createMaintenanceRuleRecord,
 		Update:        updateMaintenanceRuleRecord,
 		UpdateEffects: replacedLastDone,
+		UpdateNotes:   hoursLeftBehind,
 		Describe:      describeMaintenanceRule,
 		Href:          func(recordSnapshot) string { return "/inventory/maintenance" },
 	}
@@ -418,25 +419,62 @@ func replacedLastDone(q sqlQueryer, before recordSnapshot, given fieldSet) ([]st
 	if hasAt && rule.LastDoneAt != "" && stringOf(given["last_done_at"]) != rule.LastDoneAt {
 		words = append(words, formatProposalDate(rule.LastDoneAt))
 	}
-	if meter != nil && rule.LastDoneHours != nil && rule.EquipmentID != nil {
-		at := time.Now()
-		if rule.LastDoneAt != "" {
-			if at, err = time.Parse("2006-01-02", rule.LastDoneAt); err != nil {
-				return nil, fmt.Errorf("parse last_done_at: %w", err)
-			}
-		}
-		resets, err := hourMeterResetsFor(q, *rule.EquipmentID)
+	if meter != nil {
+		old, err := lastDoneMeter(q, rule, rule.LastDoneAt)
 		if err != nil {
 			return nil, err
 		}
-		if old := *rule.LastDoneHours - offsetInForceAt(resets, at); old != *meter {
-			words = append(words, "at "+formatProposalNumber(old)+" h")
+		if old != nil && *old != *meter {
+			words = append(words, "at "+formatProposalNumber(*old)+" h")
 		}
 	}
 	if len(words) == 0 {
 		return nil, nil
 	}
 	return []string{strings.Join(words, " ")}, nil
+}
+
+// lastDoneMeter is a rule's last-done hours as the gauge read them on the date
+// they are from, at; nil when there are none.
+func lastDoneMeter(q sqlQueryer, rule maintenanceRule, at string) (*float64, error) {
+	if rule.LastDoneHours == nil || rule.EquipmentID == nil {
+		return nil, nil
+	}
+	day := time.Now()
+	if at != "" {
+		parsed, err := time.Parse("2006-01-02", at)
+		if err != nil {
+			return nil, fmt.Errorf("parse last_done_at: %w", err)
+		}
+		day = parsed
+	}
+	resets, err := hourMeterResetsFor(q, *rule.EquipmentID)
+	if err != nil {
+		return nil, err
+	}
+	meter := *rule.LastDoneHours - offsetInForceAt(resets, day)
+	return &meter, nil
+}
+
+// hoursLeftBehind notes an update that moves a job's last done date and leaves
+// its hours, on a job that counts hours.
+func hoursLeftBehind(q sqlQueryer, before, after recordSnapshot, given fieldSet) ([]string, error) {
+	if _, hasAt := given["last_done_at"]; !hasAt || given["last_done_meter_reading"] != nil || after.Fields["interval_hours"] == nil {
+		return nil, nil
+	}
+	eff, err := effectiveRuleByID(q, currentMaintenanceProfiles(), after.ID)
+	if err != nil {
+		return nil, err
+	}
+	// The hours are still the ones from the date before this update.
+	meter, err := lastDoneMeter(q, eff.maintenanceRule, stringOf(before.Fields["last_done_at"]))
+	if err != nil {
+		return nil, err
+	}
+	if meter == nil {
+		return []string{"This job also counts hours, and it has no reading yet."}, nil
+	}
+	return []string{"This job also counts hours, and they stay at " + formatProposalNumber(*meter) + " h until you add the reading."}, nil
 }
 
 // ── summaries ───────────────────────────────────────────────────────────

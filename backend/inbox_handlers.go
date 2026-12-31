@@ -825,17 +825,18 @@ func withClaimedInboxItem(store *inboxStore, id string, file func(it inboxItem) 
 
 // finishFiled is the tail both ways of filing share: remember the original
 // before clearing, so a failure to clear still leaves the photo recognised if
-// it is shared again; clear the item; wake the indexer. A failed clear comes
-// back as a refusal saying clearFailed.
+// it is shared again; wake the indexer, as the document is in the library
+// either way; clear the item. A failed clear comes back as a refusal saying
+// clearFailed.
 func finishFiled(store *inboxStore, it inboxItem, clearFailed string) error {
 	if err := store.MarkFiled(it.SourceSHA256, it.SHA256); err != nil {
 		log.Printf("inbox: %v", err)
 	}
+	wakeDocumentIndexer()
 	if err := inboxRemoveItem(store, it); err != nil {
 		log.Printf("inbox: clearing %s: %v", it.ID, err)
 		return refusedf("%s", clearFailed)
 	}
-	wakeDocumentIndexer()
 	return nil
 }
 

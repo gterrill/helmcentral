@@ -18,7 +18,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   PDFs. It reads PDFs with text only, one file for each entry. Mate's chat model
   gets the file names, date, supplier, cost, hours, item and description of the
   work. Your document model gets the invoice's text with payment details and long
-  numbers taken out, and once attached the file is read by Documents as usual.
+  numbers taken out. Once attached, the whole file is in Documents, which sends
+  it to OpenRouter to be read when Mate is on, as it does any document.
 - **You can open a photo or PDF in the Inbox to see what it is.** Tap **Open**
   under it to see the photo at full size or read the PDF before you decide where
   it goes, without marking it.

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -82,16 +85,20 @@ func checkInboxFilesOnce(ops []changeOp) error {
 	return nil
 }
 
-// checkJobTickHours holds a job tick to the hours of the invoice entries
-// beside it: on an item whose entry takes an Inbox file, a rule's
-// last_done_meter_reading must be one of those entries' meter_reading. It
-// reads the dry run, where each operation's item is known however it was
-// named and in whichever order.
-func checkJobTickHours(ops []changeOp, runs []opRun) error {
+// checkBesideInvoices holds the rest of a changeset to the invoice entries in
+// it. On an item whose entry takes an Inbox file, another reading (a job's
+// last_done_meter_reading, or a second entry's meter_reading) must be one of
+// those entries', and a job's last done date can't be moved where only
+// completing the job does the whole of it. It reads the dry run, where each
+// operation's item is known however it was named and in whichever order.
+func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 	item := func(i int) string { return stringOf(runs[i].after.Fields["equipment_id"]) }
+	takesFile := func(op changeOp) bool {
+		return op.Type == recordTypeMaintenanceLog && len(opInboxIDs(op.Fields[inboxFileIDs])) > 0
+	}
 	invoiced := map[string][]float64{}
 	for i, op := range ops {
-		if op.Type != recordTypeMaintenanceLog || len(opInboxIDs(op.Fields[inboxFileIDs])) == 0 {
+		if !takesFile(op) {
 			continue
 		}
 		readings := invoiced[item(i)]
@@ -101,21 +108,95 @@ func checkJobTickHours(ops []changeOp, runs []opRun) error {
 		invoiced[item(i)] = readings
 	}
 	for i, op := range ops {
-		meter := floatPtrOf(op.Fields["last_done_meter_reading"])
-		if op.Type != recordTypeMaintenanceRule || meter == nil {
+		var field string
+		switch {
+		case op.Type == recordTypeMaintenanceRule:
+			field = "last_done_meter_reading"
+		case op.Type == recordTypeMaintenanceLog && !takesFile(op):
+			field = "meter_reading"
+		default:
 			continue
 		}
 		readings, ok := invoiced[item(i)]
-		if !ok || slices.Contains(readings, *meter) {
+		if !ok {
 			continue
 		}
-		reason := "leave last_done_meter_reading out: no log entry for this item's invoice has a meter_reading"
-		if len(readings) > 0 {
-			reason = "leave last_done_meter_reading out, or give the meter_reading of the log entry for this item's invoice, " + hoursList(readings)
+		refuse := func(field, reason string) error {
+			return &changeOpError{Index: i, Type: op.Type, Action: op.Action, Err: fieldErr(field, "%s", reason)}
 		}
-		return &changeOpError{Index: i, Type: op.Type, Action: op.Action, Err: fieldErr("last_done_meter_reading", "%s", reason)}
+		meter := floatPtrOf(op.Fields[field])
+		_, hasAt := op.Fields["last_done_at"]
+		if op.Type == recordTypeMaintenanceRule && op.Action == changeUpdate && (hasAt || meter != nil) {
+			given := "last_done_at"
+			if !hasAt {
+				given = field
+			}
+			before := runs[i].before.Fields
+			if before["fixed_due_date"] != nil {
+				return refuse(given, "this job has a fixed due date, which only completing it moves on: leave this update out and give its rule_id on a log entry instead (on the invoice's own entry if no other job needs it)")
+			}
+			ack, clears := op.Fields["acknowledged_reason"]
+			if before["acknowledged_reason"] != nil && (!clears || stringOf(ack) != "") {
+				return refuse(given, "this job is acknowledged: add acknowledged_reason: null to this update")
+			}
+		}
+		if meter == nil || slices.Contains(readings, *meter) {
+			continue
+		}
+		reason := "leave " + field + " out: no log entry for this item's invoice has a meter_reading"
+		if len(readings) > 0 {
+			reason = "leave " + field + " out, or give the meter_reading of the log entry for this item's invoice, " + hoursList(readings)
+		}
+		return refuse(field, reason)
 	}
 	return nil
+}
+
+// invoiceSerialsChangedError is a stored read whose serial match was worked out
+// from other serial numbers than are recorded now. Error is what Mate reads;
+// cardReason is what the operator reads when Apply meets it.
+type invoiceSerialsChangedError struct{ filename string }
+
+func (e *invoiceSerialsChangedError) Error() string {
+	return "the recorded serial numbers have changed since " + e.filename + " was read; read it again with read_inbox"
+}
+
+func (e *invoiceSerialsChangedError) cardReason() string {
+	return "The recorded serial numbers have changed since Mate read " + e.filename + ", so nothing was applied."
+}
+
+// equipmentSerialsHash is a hash of every recorded serial and the item it is
+// on. Items with none change no match and are left out.
+func equipmentSerialsHash(serials map[string]string) string {
+	h := sha256.New()
+	for _, id := range slices.Sorted(maps.Keys(serials)) {
+		if serial := strings.TrimSpace(serials[id]); serial != "" {
+			fmt.Fprintf(h, "%q %q\n", id, serial)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// recordedSerialsHash is equipmentSerialsHash of the records as q sees them.
+func recordedSerialsHash(q sqlQueryer) (string, error) {
+	rows, err := q.Query(`SELECT id, serial FROM equipment`)
+	if err != nil {
+		return "", fmt.Errorf("read serial numbers: %w", err)
+	}
+	defer rows.Close()
+	serials := map[string]string{}
+	for rows.Next() {
+		var id string
+		var serial sql.NullString
+		if err := rows.Scan(&id, &serial); err != nil {
+			return "", fmt.Errorf("read serial numbers: %w", err)
+		}
+		serials[id] = serial.String
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("read serial numbers: %w", err)
+	}
+	return equipmentSerialsHash(serials), nil
 }
 
 // inboxFileRef is what a changeset reads of one Inbox row.
@@ -124,6 +205,8 @@ type inboxFileRef struct {
 	filingMs sql.NullInt64
 	// facts is what read_inbox last made of the file, nil when it wasn't read.
 	facts *inboxInvoiceFacts
+	// serialsHash is of the serial numbers the facts' match was worked out from.
+	serialsHash string
 }
 
 func inboxFileRefByID(q sqlQueryer, id string) (inboxFileRef, error) {
@@ -144,7 +227,7 @@ func inboxFileRefByID(q sqlQueryer, id string) (inboxFileRef, error) {
 		return ref, err
 	}
 	if ok {
-		ref.facts = &stored.Facts
+		ref.facts, ref.serialsHash = &stored.Facts, stored.SerialsHash
 	}
 	return ref, nil
 }
@@ -189,6 +272,9 @@ func logEntryInboxFiles(q sqlQueryer, fields fieldSet) ([]inboxFileRef, error) {
 	return out, nil
 }
 
+// spacedOnce is s with its surrounding and repeated spaces taken out.
+func spacedOnce(s string) string { return strings.Join(strings.Fields(s), " ") }
+
 // hoursList is "935 h and 965 h".
 func hoursList(hours []float64) string {
 	words := make([]string, len(hours))
@@ -231,6 +317,16 @@ func checkLogEntryInvoices(q sqlQueryer, files []inboxFileRef, equipmentID strin
 			notes = append(notes, "The invoice wasn't read, so nothing here was checked against it.")
 			continue
 		}
+		current, err := recordedSerialsHash(q)
+		if err != nil {
+			return nil, err
+		}
+		if current != f.serialsHash {
+			return nil, &invoiceSerialsChangedError{f.item.Filename}
+		}
+		if facts.PartlyRead != "" {
+			notes = append(notes, "Only the first part of the invoice was read, so check the figures against the PDF.")
+		}
 		switch match := facts.EquipmentMatch; {
 		case match == nil:
 			notes = append(notes, "No serial match. Check this is the right item.")
@@ -262,6 +358,12 @@ func checkLogEntryInvoices(q sqlQueryer, files []inboxFileRef, equipmentID strin
 			notes = append(notes, "The invoice prints "+hoursList(printed)+". "+hoursList([]float64{*meter})+" is the one you confirmed.")
 		case len(printed) == 1 && meter != nil && *meter != printed[0]:
 			notes = append(notes, "The invoice says "+hoursList(printed)+".")
+		case len(printed) == 1 && meter == nil:
+			notes = append(notes, "The invoice says "+hoursList(printed)+", but the hours are blank.")
+		}
+
+		if facts.Who != "" && !strings.EqualFold(spacedOnce(facts.Who), spacedOnce(stringOf(fields["who"]))) {
+			notes = append(notes, "The invoice says the work was done by "+strings.TrimSuffix(facts.Who, ".")+".")
 		}
 
 		switch {
