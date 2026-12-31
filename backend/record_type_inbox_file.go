@@ -78,7 +78,7 @@ func checkInboxFilesOnce(ops []changeOp) error {
 	for i, op := range ops {
 		for _, id := range opInboxIDs(op.Fields[inboxFileIDs]) {
 			if first, ok := seen[id]; ok {
-				return fmt.Errorf("operations[%d] (%s %s): %s: file %q is already attached by operations[%d]; one file goes on one entry", i, op.Type, op.Action, inboxFileIDs, id, first)
+				return fmt.Errorf("operations[%d] (%s %s): %s: file %q is already attached by operations[%d]; one file goes on one entry. Log each invoice once, with equipment_id, and tick each job it covers with a maintenance_rule update of last_done_at", i, op.Type, op.Action, inboxFileIDs, id, first)
 			}
 			seen[id] = i
 		}
@@ -99,6 +99,11 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 		return op.Type == recordTypeMaintenanceLog && len(opInboxIDs(op.Fields[inboxFileIDs])) > 0
 	}
 	invoiced := map[string][]float64{}
+	type reading struct {
+		item, day string
+		hours     float64
+	}
+	readOn := map[reading]bool{}
 	for i, op := range ops {
 		if !takesFile(op) || item(i) == "" {
 			continue
@@ -106,6 +111,7 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 		readings := invoiced[item(i)]
 		if meter := floatPtrOf(op.Fields["meter_reading"]); meter != nil {
 			readings = append(readings, *meter)
+			readOn[reading{item(i), stringOf(op.Fields["performed_at"]), *meter}] = true
 		}
 		invoiced[item(i)] = readings
 	}
@@ -142,7 +148,15 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 				return refuse(given, "this job is acknowledged: add acknowledged_reason: null to this update")
 			}
 		}
-		if meter == nil || slices.Contains(readings, *meter) {
+		if meter == nil {
+			continue
+		}
+		if slices.Contains(readings, *meter) {
+			// A reading becomes engine hours by the meter fitted on its day, so a
+			// job's must be dated as the entry it copies.
+			if op.Type == recordTypeMaintenanceRule && !readOn[reading{item(i), stringOf(op.Fields["last_done_at"]), *meter}] {
+				return refuse(field, "leave last_done_meter_reading out, or give last_done_at with it as the performed_at of the log entry the reading comes from")
+			}
 			continue
 		}
 		reason := "leave " + field + " out: no log entry for this item's invoice has a meter_reading"
@@ -348,6 +362,8 @@ func checkLogEntryInvoices(q sqlQueryer, files []inboxFileRef, equipmentID strin
 		switch match := facts.EquipmentMatch; {
 		case match == nil:
 			notes = append(notes, "No serial match. Check this is the right item.")
+		case equipmentID == "":
+			notes = append(notes, "The serial number on the invoice belongs to "+match.Name+".")
 		case match.ID == equipmentID:
 			notes = append(notes, "Matched by the serial number on the invoice.")
 		default:

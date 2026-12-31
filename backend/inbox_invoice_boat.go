@@ -130,9 +130,13 @@ func headerHours(texts []string) []float64 {
 // "Hrs: 965".
 var notedHoursRE = regexp.MustCompile(`(?i)(?:@\s*(\d+(?:\.\d)?)\s*h(?:ou)?rs?\b|\bHrs\s*:\s*(\d+(?:\.\d)?)(?:\s|$))`)
 
+// labourWordsRE is a line about someone's time, not the engine's.
+var labourWordsRE = regexp.MustCompile(`(?i)\b(?:labou?r|travel|technician|mechanic|rate|overtime)`)
+
 // notedHours is each different figure the notes of such a text give as the
-// engine hours, so one Mate misses still counts against the header's. Like
-// headerHours it looks only at a text that prints the header's two labels.
+// engine hours, so one Mate misses still counts against another. It is never
+// enough by itself. Like headerHours it looks only at a text that prints the
+// header's two labels.
 func notedHours(texts []string) []float64 {
 	var hours []float64
 	for _, raw := range texts {
@@ -140,8 +144,13 @@ func notedHours(texts []string) []float64 {
 		if !headerHoursLabelsRE.MatchString(text) {
 			continue
 		}
-		for _, m := range notedHoursRE.FindAllStringSubmatch(text, -1) {
-			h, err := strconv.ParseFloat(m[1]+m[2], 64) // one of the two is empty
+		for _, at := range notedHoursRE.FindAllStringSubmatchIndex(text, -1) {
+			line := text[strings.LastIndexByte(text[:at[0]], '\n')+1 : at[0]]
+			if labourWordsRE.MatchString(line) {
+				continue
+			}
+			figure := text[max(at[2], at[4]):max(at[3], at[5])] // one of the two is -1
+			h, err := strconv.ParseFloat(figure, 64)
 			if err == nil && h <= inboxHoursMax && !slices.Contains(hours, h) {
 				hours = append(hours, h)
 			}

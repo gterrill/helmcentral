@@ -88,12 +88,38 @@ func TestReadInboxHoursTheModelMissedAreReadFromTheNotes(t *testing.T) {
 	}
 }
 
+// A figure only the notes give could be anything timed, so it can cast doubt on
+// another but never stand as the reading by itself.
+func TestReadInboxNotedHoursAloneAreNotTheReading(t *testing.T) {
+	raw, got := readHeaderHours(t, "[]", []string{"Example Diesel Services - Tax Invoice INVHRS", headerLabels, "M/V EXAMPLE  CASH SALE  AUD", "Hrs: 4.5"})
+	if got["hours"] != nil || got["hours_printed"] != nil {
+		t.Errorf("%s", raw)
+	}
+}
+
+func TestReadInboxReportsWhatItSpent(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	e.deps.searchUsage = &assistantUsageSink{}
+	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, id)
+	if got := e.deps.drainUsage(); got.Cost == 0 {
+		t.Errorf("the read's cost isn't in the reply's: %+v", got)
+	}
+	e.readInbox(t, id)
+	if got := e.deps.drainUsage(); got.Cost != 0 {
+		t.Errorf("a stored read cost %v", got.Cost)
+	}
+}
+
 func TestNotedHoursTakesOnlyALabelledFigure(t *testing.T) {
 	for text, want := range map[string]string{
 		"change @ 949 hrs":       "[949]",
 		"@ 949.5 hours":          "[949.5]",
 		"Hrs: 949 Hrs @ 949 hrs": "[949]",
 		"Labour 4 hrs":           "[]",
+		"Labour @ 4 hrs":         "[]",
+		"Labor Hrs: 4.5":         "[]",
+		"Travel time Hrs: 2":     "[]",
 		"Labour @ 95.50":         "[]",
 		"@ 1,949 hrs":            "[]",
 		"@ 949.55 hrs":           "[]",

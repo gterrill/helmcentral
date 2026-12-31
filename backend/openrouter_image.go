@@ -41,17 +41,15 @@ func decodeModelJSON(raw string, into any) error {
 }
 
 // openRouterText sends a prompt that is all text, with no image, file or
-// plugin, and returns the reply text.
-func openRouterText(ctx context.Context, doer openRouterDoer, apiKey, model, prompt string) (string, error) {
+// plugin, and returns the reply text and what it cost.
+func openRouterText(ctx context.Context, doer openRouterDoer, apiKey, model, prompt string) (string, openRouterUsage, error) {
 	req := openRouterChatRequest{
 		Model:    model,
 		Messages: []openRouterMessage{openRouterUserMessage(openRouterContentBlock{Type: "text", Text: prompt})},
+		Usage:    &openRouterUsageOption{Include: true},
 	}
-	_, msg, err := openRouterFirstChoice(ctx, doer, apiKey, req)
-	if err != nil {
-		return "", err
-	}
-	return string(msg.Content), nil
+	resp, msg, err := openRouterFirstChoice(ctx, doer, apiKey, req)
+	return string(msg.Content), resp.Usage, err
 }
 
 // openRouterImageText sends one image with a prompt and returns the reply text.

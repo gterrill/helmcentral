@@ -90,6 +90,8 @@ type inboxMateSession struct {
 	doer   openRouterDoer
 	// gen is the settings generation the reading was taken under.
 	gen int
+	// spent collects what a text ask costs, when a Mate reply is to show it.
+	spent *assistantUsageSink
 }
 
 // session says whether Mate is set up and, if so, what to call. An assistant
@@ -198,7 +200,14 @@ func (s inboxMateSession) askJSON(ctx context.Context, timeout time.Duration, pr
 // askTextJSON is askJSON for a prompt that carries its own text and no image.
 func (s inboxMateSession) askTextJSON(ctx context.Context, timeout time.Duration, prompt string, into any) error {
 	return s.askSlotted(ctx, timeout, func(callCtx context.Context) (string, error) {
-		return openRouterText(callCtx, s.doer, s.apiKey, s.model, prompt)
+		text, usage, err := openRouterText(callCtx, s.doer, s.apiKey, s.model, prompt)
+		if s.spent != nil {
+			s.spent.add(usage)
+			if err != nil {
+				s.spent.failed(err)
+			}
+		}
+		return text, err
 	}, into)
 }
 

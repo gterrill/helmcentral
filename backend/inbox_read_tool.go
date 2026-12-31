@@ -232,6 +232,7 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	}
 	asked := mateOn && (!have || stored.AskAgain || stored.Model != sess.model)
 	if asked {
+		sess.spent = d.searchUsage
 		reply, _, err := askInvoice(ctx, sess, files)
 		if err != nil {
 			log.Printf("inbox: read invoice %s: %v", it.ID, err)
@@ -277,9 +278,12 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	printed, unusable := checkHoursPrinted(stored.Reply.HoursPrinted)
 	// Like the work date, these hours are read from the text every time.
 	header := headerHours(texts)
-	found := notedHours(texts)
+	var found []float64
 	if len(header) == 1 {
-		found = append(header, found...)
+		found = header
+	}
+	if len(printed)+len(found) > 0 {
+		found = slices.Concat(found, notedHours(texts))
 	}
 	for _, h := range found {
 		if !slices.Contains(printed, h) {

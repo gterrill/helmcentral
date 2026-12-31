@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -621,10 +622,16 @@ func TestProposeLogEntry_AJobTickCannotCarryHoursTheEntryLacks(t *testing.T) {
 		"equipment_id": e.port.ID, "description": "Impeller", "interval_months": 12, "last_done_meter_reading": float64(965),
 	}}
 
+	undated, otherDay := tick(oil, 965), tick(oil, 965)
+	delete(undated.Fields, "last_done_at")
+	otherDay.Fields["last_done_at"] = "2026-10-06"
+
 	for name, c := range map[string]struct {
 		ops     []changeOp
 		refused bool
 	}{
+		"reading with no date":           {[]changeOp{entry(965), undated}, true},
+		"reading with another day":       {[]changeOp{entry(965), otherDay}, true},
 		"hours in dispute":               {[]changeOp{entry(0), tick(oil, 965)}, true},
 		"tick before the entry":          {[]changeOp{tick(oil, 965), entry(0)}, true},
 		"confirmed, same figure":         {[]changeOp{entry(965), tick(oil, 965)}, false},
@@ -674,6 +681,24 @@ func TestProposeLogEntry_CardListsNoIds(t *testing.T) {
 
 // The line already gives the date, hours, supplier and cost, so a card of three
 // invoices lists only what the line leaves out.
+// A job with no equipment can't be the item a serial belongs to, so the card
+// names that item and nothing is refused.
+func TestProposeLogEntry_AJobWithNoEquipmentTakesAnInvoiceWithASerial(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	id := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, id)
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{Description: "Raft service", IntervalMonths: iptr(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := runPropose(t, e.deps, opsArgs(changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{
+		"rule_id": rule.ID, "performed_at": "2026-10-05", "inbox_file_ids": []any{id},
+	}}))
+	if want := "The serial number on the invoice belongs to Port engine."; !slices.Contains(p.Ops[0].Notes, want) {
+		t.Errorf("notes %q, want %q", p.Ops[0].Notes, want)
+	}
+}
+
 func TestProposeLogEntry_CardDoesNotRepeatTheLine(t *testing.T) {
 	e := newMateInvoiceEnv(t)
 	p := runPropose(t, e.deps, opsArgs(changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{

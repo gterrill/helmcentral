@@ -136,8 +136,10 @@ func (d assistantToolDeps) drainUsage() openRouterUsage {
 // an error from it, such as a blank model, fails the search), and its usage is
 // collected for the run's cost.
 func (d assistantToolDeps) withWebSearch(doer openRouterDoer, apiKey string, modelFn func() (string, error)) assistantToolDeps {
-	sink := &assistantUsageSink{}
-	d.searchUsage = sink
+	if d.searchUsage == nil {
+		d.searchUsage = &assistantUsageSink{}
+	}
+	sink := d.searchUsage
 	d.webSearch = func(ctx context.Context, query string) ([]assistantWebResult, error) {
 		model, err := modelFn()
 		if err != nil {
