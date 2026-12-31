@@ -84,8 +84,8 @@ describe('InboxView', () => {
       item({ suggested_kind: null, classify_error: "Mate couldn't sort this yet. Trying again at 3.40 PM", next_try_ms: Date.now() + 60 * min, group: { kind: 'no_time' }, capture_ms: null, filename: 'failed.jpg' }),
     ]
     view()
-    expect(within(screen.getByRole('region', { name: 'Documents' })).getByRole('button', { name: /receipt\.jpg/ })).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Equipment' })).getByRole('button', { name: /pump\.jpg/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Documents' })).getByRole('button', { name: /^receipt\.jpg/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Equipment' })).getByRole('button', { name: /^pump\.jpg/ })).toBeInTheDocument()
     const unsorted = screen.getByRole('region', { name: 'Unsorted' })
     expect(within(unsorted).getByText('Mate has not looked at this yet')).toBeInTheDocument()
     expect(within(unsorted).getByText("Mate couldn't sort this yet. Trying again at 3.40 PM")).toBeInTheDocument()
@@ -198,7 +198,7 @@ describe('InboxView', () => {
     env.mateSorting = true
     env.items = [item({ suggested_kind: 'document' })]
     view()
-    fireEvent.click(screen.getByRole('button', { name: /IMG_1/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^IMG_1/ }))
     expect(screen.getByRole('button', { name: 'Add to passage' })).toBeEnabled()
   })
 
@@ -207,9 +207,9 @@ describe('InboxView', () => {
     view()
     const add = screen.getByRole('button', { name: /Add to passage/ })
     expect(add).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: /IMG_1\.jpg/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^IMG_1\.jpg/ }))
     expect(add).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: /IMG_2\.jpg/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^IMG_2\.jpg/ }))
     expect(add).toBeDisabled()
     expect(add).toHaveAttribute('title', expect.stringMatching(/once the passage is recorded/))
     expect(screen.getByRole('status')).toHaveTextContent('2 marked')
@@ -245,9 +245,9 @@ describe('InboxView', () => {
       item({ thumb_url: undefined, filename: 'chart.pdf', mime: 'application/pdf' }),
     ]
     view()
-    const photoButton = screen.getByRole('button', { name: /plain\.jpg/ })
+    const photoButton = screen.getByRole('button', { name: /^plain\.jpg/ })
     expect(photoButton.querySelector('img')).toHaveAttribute('src', '/api/inbox/i1/content')
-    expect(screen.getByRole('button', { name: /chart\.pdf/ }).querySelector('img')).toBeNull()
+    expect(screen.getByRole('button', { name: /^chart\.pdf/ }).querySelector('img')).toBeNull()
   })
 
   it('flags duplicates and soft frames as suggestions and marks them only on request', () => {
@@ -346,5 +346,59 @@ describe('InboxView', () => {
     view(false)
     expect(screen.queryByRole('toolbar')).toBeNull()
     expect(screen.getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') !== null)[0]).toBeDisabled()
+  })
+
+  it('opens a PDF to read without marking it', () => {
+    env.items = [item({ mime: 'application/pdf', filename: 'invoice.pdf', thumb_url: undefined, size_bytes: 2048 })]
+    view()
+    fireEvent.click(screen.getByRole('button', { name: 'Open invoice.pdf' }))
+    const sheet = screen.getByRole('dialog', { name: 'invoice.pdf' })
+    expect(within(sheet).getByTitle('invoice.pdf', { exact: true })).toHaveAttribute('src', '/api/inbox/i1/content#navpanes=0')
+    expect(within(sheet).getByText(/PDF · 2/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^invoice\.pdf/, hidden: true })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('opens a photo as the full picture, not the small preview', () => {
+    env.items = [item({})]
+    view()
+    fireEvent.click(screen.getByRole('button', { name: 'Open IMG_1.jpg' }))
+    expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'IMG_1.jpg' })).toHaveAttribute('src', '/api/inbox/i1/content')
+  })
+
+  it('says so when the picture cannot be shown', () => {
+    env.items = [item({})]
+    view()
+    fireEvent.click(screen.getByRole('button', { name: 'Open IMG_1.jpg' }))
+    const sheet = screen.getByRole('dialog')
+    fireEvent.error(within(sheet).getByRole('img', { name: 'IMG_1.jpg' }))
+    expect(within(sheet).getByRole('alert')).toHaveTextContent("This picture couldn't be shown.")
+    expect(within(sheet).queryByRole('img', { name: 'IMG_1.jpg' })).toBeNull()
+  })
+
+  it('offers the file in a new tab', () => {
+    env.items = [item({ mime: 'application/pdf', filename: 'invoice.pdf' })]
+    view()
+    fireEvent.click(screen.getByRole('button', { name: 'Open invoice.pdf' }))
+    const link = screen.getByRole('link', { name: 'Open in new tab' })
+    expect(link).toHaveAttribute('href', '/api/inbox/i1/content')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('lets a sign-in that can only read open an item', () => {
+    env.items = [item({})]
+    view(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Open IMG_1.jpg' }))
+    expect(screen.getByRole('dialog', { name: 'IMG_1.jpg' })).toBeInTheDocument()
+  })
+
+  it('closes the open item when it leaves the Inbox', () => {
+    env.items = [item({})]
+    const { rerender } = view()
+    fireEvent.click(screen.getByRole('button', { name: 'Open IMG_1.jpg' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    env.items = []
+    rerender(<InboxView canWrite passages={[passage]} onOpenUpload={vi.fn()} />)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

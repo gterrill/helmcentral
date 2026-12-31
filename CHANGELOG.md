@@ -11,6 +11,12 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Added
+
+- **You can open a photo or PDF in the Inbox to see what it is.** Tap **Open**
+  under it to see the photo at full size or read the PDF before you decide where
+  it goes, without marking it.
+
 ## [0.75.0] - 2026-12-30
 
 ### Added

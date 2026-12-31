@@ -1,10 +1,11 @@
-import { AlertTriangle, Compass, Copy, FileText, FolderInput, ImagePlus, ListChecks, Receipt, Route, Trash2, Wrench } from 'lucide-react'
+import { AlertTriangle, Compass, Copy, Eye, FileText, FolderInput, ImagePlus, ListChecks, Receipt, Route, Trash2, Wrench } from 'lucide-react'
 import { useMemo, useState, type ComponentProps } from 'react'
 import { toast } from 'sonner'
 
 import { FolderPickerDialog } from '@/components/documents/folder-picker-dialog'
 import { MaintenanceLogEntryDialog } from '@/components/inventory/maintenance-log-dialogs'
 import { InboxAssignDialog } from '@/components/passages/inbox-assign-dialog'
+import { InboxItemSheet } from '@/components/passages/inbox-item-sheet'
 import { InboxTargetDialog } from '@/components/passages/inbox-target-dialog'
 import { ConfirmDelete, EmptyState, Page } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
@@ -97,7 +98,8 @@ const MISMATCH_TEXT =
   "The phone's own position was more than a nautical mile from the boat's track when this was taken. The phone's clock or time zone may be wrong, so the time may not match the track."
 
 // The Inbox: what was shared from a phone and is waiting to be sorted. A
-// contact sheet per group; tapping a picture marks it, and whatever is marked
+// contact sheet per group; Open shows one item at full size, tapping a picture
+// marks it, and whatever is marked
 // can be added to a passage, an equipment item or a job, sent to Documents or
 // deleted. The duplicate and
 // soft-focus flags are suggestions: nothing is marked or removed unless the
@@ -108,6 +110,8 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   const [dialog, setDialog] = useState<'passage' | 'documents' | 'equipment' | 'job' | 'bin' | 'log-pick' | null>(null)
   const [busy, setBusy] = useState(false)
+  // The item open for a look, by id, so the sheet goes when the item does.
+  const [openId, setOpenId] = useState<string | null>(null)
   // The item a service is being logged on (the Add log entry form is open while
   // this is set) and the files still to go on its entry.
   // entry is set when the form reopens on an entry an earlier Save made.
@@ -139,6 +143,8 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
   const groups = useMemo(() => groupInbox(inbox.items, passages, inbox.mateSorting), [inbox.items, passages, inbox.mateSorting])
   const duplicates = useMemo(() => findDuplicates(inbox.items), [inbox.items])
   const blurry = useMemo(() => findBlurry(inbox.items), [inbox.items])
+
+  const openItem = inbox.items.find((i) => i.id === openId)
 
   // Marks only count for items still here: a filed or deleted one has gone.
   const selected = useMemo(() => inbox.items.filter((i) => marked.has(i.id)), [inbox.items, marked])
@@ -484,6 +490,10 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
                         </span>
                       )}
                     </button>
+                    <Button type="button" size="sm" variant="ghost" className="mt-1 w-full" aria-label={`Open ${item.filename}`} onClick={() => setOpenId(item.id)}>
+                      <Eye className="h-4 w-4" data-icon="inline-start" aria-hidden="true" />
+                      Open
+                    </Button>
                     {note && (
                       <p className="mt-1 line-clamp-3 break-words text-xs text-muted-foreground">{note}</p>
                     )}
@@ -496,6 +506,7 @@ export function InboxView({ canWrite, passages, onOpenUpload }: InboxViewProps) 
         ))}
       </div>
 
+      {openItem && <InboxItemSheet key={openItem.id} item={openItem} onClose={() => setOpenId(null)} />}
       {dialog === 'passage' && <InboxAssignDialog items={selected} passages={passages} mateTitles={inbox.mateSorting} onClose={() => setDialog(null)} />}
       <FolderPickerDialog
         open={dialog === 'documents' && !foldersLoading}
