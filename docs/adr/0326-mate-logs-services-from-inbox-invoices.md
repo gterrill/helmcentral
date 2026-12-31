@@ -82,6 +82,8 @@ The server refuses a proposal, at propose time, when:
 - on an item whose entry takes a file, a job tick or a second log entry gives a
   meter reading that no such entry carries, so a disputed figure can't arrive by
   another door;
+- on such an item, a second log entry repeats the invoice's cost, which would then
+  count twice;
 - on such an item, a job tick gives a reading without the entry's own date, since
   the meter fitted that day decides what the reading means;
 - on such an item, a job tick touches a job with a fixed due date, or leaves a

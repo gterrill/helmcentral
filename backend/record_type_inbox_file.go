@@ -89,10 +89,11 @@ func checkInboxFilesOnce(ops []changeOp) error {
 // checkBesideInvoices holds the rest of a changeset to the invoice entries in
 // it. On an item whose entry takes an Inbox file, another reading (a job's
 // last_done_meter_reading, or a second entry's meter_reading) must be one of
-// those entries', and a job's last done date can't be moved where only
-// completing the job does the whole of it. It reads the dry run, where each
-// operation's item is known however it was named and in whichever order. A job
-// with no equipment is left out: such jobs have nothing in common.
+// those entries', a second entry can't repeat the invoice's cost, and a job's
+// last done date can't be moved where only completing the job does the whole of
+// it. It reads the dry run, where each operation's item is known however it was
+// named and in whichever order. A job with no equipment is left out: such jobs
+// have nothing in common.
 func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 	item := func(i int) string { return stringOf(runs[i].after.Fields["equipment_id"]) }
 	takesFile := func(op changeOp) bool {
@@ -104,9 +105,13 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 		hours     float64
 	}
 	readOn := map[reading]bool{}
+	costs := map[string][]float64{}
 	for i, op := range ops {
 		if !takesFile(op) || item(i) == "" {
 			continue
+		}
+		if cost := floatPtrOf(op.Fields["cost"]); cost != nil {
+			costs[item(i)] = append(costs[item(i)], *cost)
 		}
 		readings := invoiced[item(i)]
 		if meter := floatPtrOf(op.Fields["meter_reading"]); meter != nil {
@@ -131,6 +136,9 @@ func checkBesideInvoices(ops []changeOp, runs []opRun) error {
 		}
 		refuse := func(field, reason string) error {
 			return &changeOpError{Index: i, Type: op.Type, Action: op.Action, Err: fieldErr(field, "%s", reason)}
+		}
+		if cost := floatPtrOf(op.Fields["cost"]); op.Type == recordTypeMaintenanceLog && cost != nil && slices.Contains(costs[item(i)], *cost) {
+			return refuse("cost", "leave cost out: the entry with this item's invoice carries it, and it would count twice. A job the invoice covers is ticked with a maintenance_rule update of last_done_at, not another entry")
 		}
 		meter := floatPtrOf(op.Fields[field])
 		_, hasAt := op.Fields["last_done_at"]

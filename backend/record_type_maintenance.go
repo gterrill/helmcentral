@@ -561,7 +561,9 @@ func describeMaintenanceRule(d describeInput) string {
 		out += ", last done " + lastDone
 	}
 	if hasAck && (groupGiven || hasLast) {
-		if r := stringOf(reason); r == "" {
+		if r := stringOf(reason); r == "" && d.Before.Fields["acknowledged_reason"] == nil {
+			// There was none to clear.
+		} else if r == "" {
 			out += "; acknowledgement cleared"
 		} else {
 			out += "; acknowledged: " + r

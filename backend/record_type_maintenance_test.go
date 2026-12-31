@@ -611,6 +611,7 @@ func TestProposeLogEntry_AJobTickCannotCarryHoursTheEntryLacks(t *testing.T) {
 	byRule.Fields["rule_id"] = oil
 	noFile := entry(0)
 	delete(noFile.Fields, "inbox_file_ids")
+	noFile.Fields["cost"] = float64(40) // its own, not the invoice's
 	tick := func(id string, hours float64) changeOp {
 		fields := map[string]any{"last_done_at": "2026-10-05"}
 		if hours != 0 {
@@ -696,6 +697,39 @@ func TestProposeLogEntry_AJobWithNoEquipmentTakesAnInvoiceWithASerial(t *testing
 	}}))
 	if want := "The serial number on the invoice belongs to Port engine."; !slices.Contains(p.Ops[0].Notes, want) {
 		t.Errorf("notes %q, want %q", p.Ops[0].Notes, want)
+	}
+}
+
+// A live trial logged each job an invoice covered as its own entry with the whole
+// invoice's cost, so the cost would have counted once for each.
+func TestProposeLogEntry_AnInvoicesCostGoesOnOneEntry(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	id := e.upload(t, "stbd.pdf", "INVSTBD", starboardSerial)
+	e.readInbox(t, id)
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.starboard.ID, Description: "Fuel filters", IntervalMonths: iptr(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoice := entryOp(e.starboard.ID, id, "2026-10-05", 1002.25)
+	job := changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{"rule_id": rule.ID, "performed_at": "2026-10-05", "cost": 1002.25}}
+	for name, ops := range map[string][]changeOp{"after": {invoice, job}, "before": {job, invoice}} {
+		if msg := proposeError(t, e.deps, opsArgs(ops...)); !strings.Contains(msg, "cost: ") || !strings.Contains(msg, "maintenance_rule update") {
+			t.Errorf("%s: %s", name, msg)
+		}
+	}
+	delete(job.Fields, "cost")
+	runPropose(t, e.deps, opsArgs(invoice, job))
+}
+
+func TestProposeRuleUpdate_SaysAnAcknowledgementIsClearedOnlyWhenThereWasOne(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.port.ID, Description: "Oil", IntervalMonths: iptr(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := changeOp{Type: "maintenance_rule", Action: "update", ID: rule.ID, Fields: map[string]any{"last_done_at": "2026-10-05", "acknowledged_reason": nil}}
+	if p := runPropose(t, e.deps, opsArgs(tick)); strings.Contains(p.Ops[0].Description, "acknowledgement") {
+		t.Errorf("%s", p.Ops[0].Description)
 	}
 }
 
