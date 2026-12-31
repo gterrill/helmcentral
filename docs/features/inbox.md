@@ -62,8 +62,8 @@ Here is what happens to each photo before it leaves the phone:
   in it. These are what let the Inbox spot a burst of near-identical shots and a
   blurred one.
 
-PDFs are sent as they are, with no preview. In the Inbox they show a file icon
-and their name.
+PDFs are sent as they are, with no preview. In the contact sheet they show a
+file icon and their name, and you tap **Open** to read one.
 
 Android phones often hide a photo's location when you pick it in a browser. The
 photo then says nothing about where it was taken or which way the phone faced,
@@ -164,6 +164,11 @@ a few small marks:
   marked **Best of** and the others **Duplicate**.
 - **Soft**: A photo much blurrier than the rest of the batch. A plain stretch of
   sea and sky can score low honestly, so look before you delete.
+
+To see what something is before you send it anywhere, tap **Open** under it. It
+shows the photo at full size or the PDF's pages, and it doesn't mark or file
+anything. There's an **Open in new tab** button there too, because some phones
+only show a PDF's first page.
 
 **Mark suggested deletions** marks every duplicate that isn't the best of its
 set and every soft photo. It only marks them. Nothing is deleted until you

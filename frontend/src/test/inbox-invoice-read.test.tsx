@@ -48,7 +48,8 @@ function item(over: Partial<InboxItem> = {}): InboxItem {
   }
 }
 const pdf = (): InboxItem => item({ mime: 'application/pdf', filename: `invoice_${n + 1}.pdf`, thumb_url: undefined })
-const mark = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+// Anchored so the Open button under each picture does not match.
+const mark = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name.source}`) }))
 const view = () => render(<InboxView canWrite passages={[]} onOpenUpload={vi.fn()} />)
 
 function entry(over: Partial<MaintenanceLogEntry> = {}): MaintenanceLogEntry {

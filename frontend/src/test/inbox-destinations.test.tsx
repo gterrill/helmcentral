@@ -36,7 +36,9 @@ function item(over: Partial<InboxItem> = {}): InboxItem {
   }
 }
 const pdf = (): InboxItem => item({ mime: 'application/pdf', filename: `scan_${n + 1}.pdf`, thumb_url: undefined })
-const mark = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+// The picture that marks an item is named after its file; anchored so the Open button under it does not match.
+const picture = (name: RegExp) => screen.getByRole('button', { name: new RegExp(`^${name.source}`) })
+const mark = (name: RegExp) => fireEvent.click(picture(name))
 const view = () => render(<InboxView canWrite passages={[]} onOpenUpload={vi.fn()} />)
 
 beforeEach(() => {
@@ -155,8 +157,8 @@ describe('InboxView equipment and job destinations', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Bilge pump/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Add here' }))
     const reason = await screen.findByText('that equipment item no longer exists')
-    expect(reason.closest('li')).toContainElement(screen.getByRole('button', { name: /IMG_2\.jpg/ }))
-    expect(screen.getByText('Only JPEG or PNG photos can go on equipment').closest('li')).toContainElement(screen.getByRole('button', { name: /scan_3\.pdf/ }))
+    expect(reason.closest('li')).toContainElement(picture(/IMG_2\.jpg/))
+    expect(screen.getByText('Only JPEG or PNG photos can go on equipment').closest('li')).toContainElement(picture(/scan_3\.pdf/))
     // The next filing replaces them.
     api.fileToEquipment.mockResolvedValue([{ id: 'i2', ok: true }])
     fireEvent.click(screen.getByRole('button', { name: /Add to equipment/ }))
