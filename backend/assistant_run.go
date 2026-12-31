@@ -22,11 +22,14 @@ import (
 // A run's budget is progress, not a round count (ADR 0240). A round of tool
 // calls is progress when it makes at least one call that is new this run (the
 // same tool with the same arguments has not been called before) and that
-// succeeds. A model that keeps finding new things to look up may keep going,
-// because a passage with several legs legitimately needs many lookups; a model
-// that only repeats itself, or only fails, is stuck, and more rounds will not
-// change that. Three limits follow, and all of them end in the same way: the
-// tools are withdrawn and the model is asked for its answer.
+// succeeds. A new propose_changes call refused for a reason not yet seen this
+// run is progress too: the model has learnt what to fix, and
+// assistantMaxToolFailures still caps the tries. A model that keeps finding new
+// things to look up may keep going, because a passage with several legs
+// legitimately needs many lookups; a model that only repeats itself, or only
+// fails, is stuck, and more rounds will not change that. Three limits follow,
+// and all of them end in the same way: the tools are withdrawn and the model is
+// asked for its answer.
 
 // assistantMaxStalledRounds is how many rounds in a row may make no progress
 // before the loop withdraws tools and forces the final answer. One round with
@@ -365,6 +368,10 @@ func assistantExcessToolCallResult(name string) (string, error) {
 // system message is also simply where the tool log above already has to
 // live, for the same reason.
 const assistantForcedFinalInstruction = "There is no more time to check anything further before you reply. Give your best answer now, in plain prose, using only what you have already found. If there is something you were not able to check, say so plainly in the answer."
+
+// assistantForcedFinalNoCardText is added to that when every propose_changes
+// call was refused (ADR 0326).
+const assistantForcedFinalNoCardText = "Every propose_changes call was refused, so there is no card: don't mention Apply, say what was not logged and why."
 
 // assistantForcedFinalToolLogEntry records one tool call this run already
 // made and the result it got back, kept so the forced final round (see run)
@@ -1139,6 +1146,7 @@ func (r *assistantRunner) run(ctx context.Context, systemStable, systemLive stri
 	// seen holds every call made so far, by assistantCallKey, and stalled
 	// counts the rounds in a row that made no progress: the budget (ADR 0240).
 	seen := make(map[string]struct{})
+	refusals := make(map[string]struct{})
 	stalled := 0
 
 	// budgetReason says why the tools must be withdrawn when lookupRounds rounds
@@ -1246,6 +1254,9 @@ forcedLoop:
 			// is never modified - only this request's own Messages field is
 			// rebuilt from history, not from messages[1:].
 			forcedLive := systemLive + "\n\n" + assistantForcedFinalInstruction
+			if record.noCard() {
+				forcedLive += " " + assistantForcedFinalNoCardText
+			}
 			if tool := r.options.SubmitTool; tool != "" {
 				forcedLive += " File your result now by calling " + tool + " with what you have."
 			}
@@ -1594,8 +1605,8 @@ forcedLoop:
 		}
 
 		// A round is progress when one of its calls is new to this run and
-		// succeeded. A call that failed still counts as seen, so retrying it
-		// unchanged is not new.
+		// succeeded, or is a new proposal refused for a new reason. A call that
+		// failed still counts as seen, so retrying it unchanged is not new.
 		progress := false
 		for i, call := range choice.ToolCalls {
 			if i < len(calls) && calls[i].Error == assistantRoundFullError {
@@ -1607,6 +1618,14 @@ forcedLoop:
 			seen[key] = struct{}{}
 			if !repeat && i < len(calls) && calls[i].Error == "" {
 				progress = true
+			}
+			if call.Function.Name == assistantProposalToolTag && i < len(calls) &&
+				assistantCallOutcome(calls[i].Error) == assistantOutcomeFailed {
+				_, heard := refusals[calls[i].Error]
+				refusals[calls[i].Error] = struct{}{}
+				if !repeat && !heard {
+					progress = true
+				}
 			}
 		}
 		if progress {

@@ -262,7 +262,11 @@ func logEntryInboxFiles(q sqlQueryer, fields fieldSet) ([]inboxFileRef, error) {
 	for _, id := range ids {
 		ref, err := inboxFileRefByID(q, id)
 		if errors.Is(err, errInboxItemNotFound) {
-			return nil, fieldErr(inboxFileIDs, "no file with id %q in the Inbox (list them with read_inbox)", id)
+			waiting, err := waitingInboxFiles(q)
+			if err != nil {
+				return nil, err
+			}
+			return nil, fieldErr(inboxFileIDs, "%q: %s", id, noSuchInboxFile(waiting))
 		}
 		if err != nil {
 			return nil, err

@@ -9,7 +9,6 @@ import (
 	"math"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -131,7 +130,7 @@ func (d assistantToolDeps) executeReadInbox(ctx context.Context, raw json.RawMes
 	if id := strings.TrimSpace(args.ID); id == "" {
 		out, err = listInboxForMate(store)
 	} else {
-		out, err = d.readInboxInvoice(ctx, store, id)
+		out, err = d.readInboxByGivenID(ctx, store, id)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", readInboxTool, err)
@@ -145,7 +144,8 @@ func listInboxForMate(store *inboxStore) (readInboxList, error) {
 	if err != nil {
 		return readInboxList{}, err
 	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].CreatedMs > items[j].CreatedMs })
+	newestInboxFirst(items)
+	short := shortInboxIDs(inboxIDs(items))
 	out := readInboxList{Items: []readInboxListItem{}, Total: len(items)}
 	if len(items) > readInboxListCap {
 		out.More = fmt.Sprintf("%d older items are not listed", len(items)-readInboxListCap)
@@ -153,9 +153,26 @@ func listInboxForMate(store *inboxStore) (readInboxList, error) {
 	}
 	boat := boatTimeAt(0, 0, false)
 	for _, it := range items {
-		out.Items = append(out.Items, readInboxListItem{ID: it.ID, Filename: it.Filename, Type: it.MIME, Arrived: boat.DayClock(time.UnixMilli(it.CreatedMs))})
+		out.Items = append(out.Items, readInboxListItem{ID: short[it.ID], Filename: it.Filename, Type: it.MIME, Arrived: boat.DayClock(time.UnixMilli(it.CreatedMs))})
 	}
 	return out, nil
+}
+
+// readInboxByGivenID reads the file Mate named, and answers with its short id.
+func (d assistantToolDeps) readInboxByGivenID(ctx context.Context, store *inboxStore, given string) (inboxInvoiceFacts, error) {
+	items, err := store.List()
+	if err != nil {
+		return inboxInvoiceFacts{}, err
+	}
+	newestInboxFirst(items)
+	ids := inboxIDs(items)
+	id, ok := resolveInboxID(ids, given)
+	if !ok {
+		return inboxInvoiceFacts{ID: given, NotRead: noSuchInboxFile(items)}, nil
+	}
+	facts, err := d.readInboxInvoice(ctx, store, id)
+	facts.ID = shortInboxIDs(ids)[id]
+	return facts, err
 }
 
 // readInboxInvoice reads one file. Whatever stops the read is a reason in the
@@ -164,7 +181,8 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	facts := inboxInvoiceFacts{ID: id}
 	it, err := store.Get(id)
 	if errors.Is(err, errInboxItemNotFound) {
-		facts.NotRead = "that file is no longer in the Inbox"
+		// Binned or filed since it was resolved.
+		facts.NotRead = "that file has just left the Inbox"
 		return facts, nil
 	}
 	if err != nil {

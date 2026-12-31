@@ -720,6 +720,10 @@ func watchMaintenanceLogRule(q sqlQueryer, fields fieldSet) ([]recordWatch, erro
 // (rule_id) or logging work with no rule on an item (equipment_id), with the
 // Inbox files it takes.
 func createMaintenanceLogRecord(env changeEnv, fields fieldSet) (createdRecord, error) {
+	fields, err := dropRulesOwnItem(env.tx, fields)
+	if err != nil {
+		return createdRecord{}, err
+	}
 	ruleID, equipmentID := stringOf(fields["rule_id"]), stringOf(fields["equipment_id"])
 	if err := checkLogEntrySubject(fields); err != nil {
 		return createdRecord{}, err
@@ -780,6 +784,29 @@ func createMaintenanceLogRecord(env changeEnv, fields fieldSet) (createdRecord, 
 	}
 	extra["notes"], extra["files"], extra["file_names"] = notes, filed, strings.Join(names, ", ")
 	return createdRecord{ID: entry.ID, Extra: extra}, nil
+}
+
+// dropRulesOwnItem leaves equipment_id out of an entry that names a rule and
+// that rule's own item: it says nothing the rule doesn't (ADR 0326). Any other
+// pair is left for checkLogEntrySubject to refuse.
+func dropRulesOwnItem(q sqlQueryer, fields fieldSet) (fieldSet, error) {
+	ruleID, equipmentID := stringOf(fields["rule_id"]), stringOf(fields["equipment_id"])
+	if ruleID == "" || equipmentID == "" {
+		return fields, nil
+	}
+	rule, err := effectiveRuleByID(q, currentMaintenanceProfiles(), ruleID)
+	if errors.Is(err, errMaintenanceRuleNotFound) {
+		return fields, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if rule.EquipmentID == nil || *rule.EquipmentID != equipmentID {
+		return fields, nil
+	}
+	out := maps.Clone(fields)
+	delete(out, "equipment_id")
+	return out, nil
 }
 
 // checkLogEntrySubject holds a new entry to exactly one of a rule to complete
@@ -884,9 +911,13 @@ func describeMaintenanceLog(d describeInput) string {
 // takes. A file is watched by the hash of its bytes, so one filed or binned
 // before Apply makes the proposal stale.
 func watchMaintenanceLog(q sqlQueryer, fields fieldSet) ([]recordWatch, error) {
-	// Watches are worked out before Create, so naming both is refused here,
-	// before the rule is looked up. A "$n" reference is absent from these
-	// fields, so only Create can tell that neither was named.
+	// Watches are worked out before Create, so a rule and another item are
+	// refused here. A "$n" reference is absent from these fields, so only
+	// Create can tell that neither was named.
+	fields, err := dropRulesOwnItem(q, fields)
+	if err != nil {
+		return nil, err
+	}
 	if stringOf(fields["rule_id"]) != "" && stringOf(fields["equipment_id"]) != "" {
 		return nil, checkLogEntrySubject(fields)
 	}

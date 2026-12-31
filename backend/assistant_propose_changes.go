@@ -58,6 +58,9 @@ func (d assistantToolDeps) executeProposeChanges(ctx context.Context, raw json.R
 		if err := checkInboxStore(inbox, store); err != nil {
 			return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
 		}
+		if err := resolveInboxFileIDs(inbox, args.Operations); err != nil {
+			return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
+		}
 	}
 	ops, err := defaultRecordRegistry.prepare(store, d.today, args.Operations)
 	if err != nil {

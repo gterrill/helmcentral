@@ -175,6 +175,9 @@ func judgesAnchorageShelter(sentences []string) bool {
 //     coastline reader; whether the coastline is switched on is not read per
 //     draft), whether or not assess_passage_window ran.
 //
+// A last one, "proposal card claim", is about the card under the reply: see
+// checkCardDraft.
+//
 // A draft that hits more than one trigger gets one message carrying each
 // correction, since the run loop sends a draft back only once.
 func (d assistantToolDeps) checkDraftTriggers(draft string, run mateRunRecord) (found []string, instruction string) {
@@ -193,6 +196,9 @@ func (d assistantToolDeps) checkDraftTriggers(draft string, run mateRunRecord) (
 		triggers, instructions = append(triggers, t), append(instructions, i)
 	}
 	if t, i := d.checkComfortDraft(sentences, run); t != "" {
+		triggers, instructions = append(triggers, t), append(instructions, i)
+	}
+	if t, i := checkCardDraft(draft, run); t != "" {
 		triggers, instructions = append(triggers, t), append(instructions, i)
 	}
 	if len(triggers) == 0 {

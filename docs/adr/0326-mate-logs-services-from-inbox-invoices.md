@@ -28,6 +28,12 @@ that one file through the reader the Inbox's button uses, so the same text is
 blanked and the same checks run. No outside assistant can call it: the read spends
 the operator's OpenRouter key, and the files are whatever a phone shared.
 
+Mate names a file by the first 8 characters of its id, or more where two waiting
+files start alike, because a model that copies a whole id sometimes adds or drops
+a letter. An id whose first 8 characters match one waiting file names that file,
+and the stored proposal keeps the full id. An id that matches none is answered
+with the waiting ids and filenames.
+
 Mate gets checked values: date and its basis, who, cost, currency, description,
 the item whose serial the invoice prints, and every engine hours figure. It never
 gets the invoice's text, a serial or an account number. A recorded serial or long
@@ -57,7 +63,8 @@ Reading again costs nothing, because the model's answer is kept.
 
 ### What Mate may propose
 
-A `maintenance_log` create takes exactly one of `rule_id` or `equipment_id`. An
+A `maintenance_log` create takes exactly one of `rule_id` or `equipment_id`,
+except that a job's own item may be named beside its `rule_id` and is ignored. An
 entry with `equipment_id` goes through the same transaction command as
 `POST /api/inventory/maintenance/log`, so validation and the meter-to-engine-hours
 conversion cannot drift apart. It can name one Inbox file.

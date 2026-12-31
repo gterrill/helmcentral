@@ -806,7 +806,7 @@ func TestReadInboxListsAndReadsCheckedFieldsOnly(t *testing.T) {
 	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
 	listRaw, list := e.readInbox(t, "")
 	items, _ := list["items"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["id"] != port || items[0].(map[string]any)["filename"] != "port.pdf" || items[0].(map[string]any)["arrived"] == "" {
+	if len(items) != 1 || items[0].(map[string]any)["id"] != port[:8] || items[0].(map[string]any)["filename"] != "port.pdf" || items[0].(map[string]any)["arrived"] == "" {
 		t.Fatalf("list: %s", listRaw)
 	}
 
@@ -878,7 +878,7 @@ func TestReadInboxGivesAPlainReasonForWhatItCannotRead(t *testing.T) {
 	if err := os.Remove(inboxFilePath(it.SHA256)); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]string{photo: "is a photo", scan: "scanned PDF", gone: "no longer in the Inbox's files", "nope": "no longer in the Inbox"} {
+	for id, want := range map[string]string{photo: "is a photo", scan: "scanned PDF", gone: "no longer in the Inbox's files", "nope": "no waiting file has that id"} {
 		raw, got := e.readInbox(t, id)
 		if !strings.Contains(fmt.Sprint(got["not_read"]), want) {
 			t.Errorf("want %q: %s", want, raw)

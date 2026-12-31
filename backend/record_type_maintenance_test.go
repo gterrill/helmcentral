@@ -556,7 +556,7 @@ func TestProposeLogEntry_OneFileGoesOnOneEntry(t *testing.T) {
 	if msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, gif, "2026-10-05", 1))); !strings.Contains(msg, "only JPEG or PNG photos or a PDF can go on a log entry; this one is a GIF") {
 		t.Errorf("%s", msg)
 	}
-	if msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, "nope", "2026-10-05", 1))); !strings.Contains(msg, "read_inbox") {
+	if msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, "nope", "2026-10-05", 1))); !strings.Contains(msg, "no waiting file has that id") {
 		t.Errorf("%s", msg)
 	}
 }
