@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -136,13 +137,14 @@ func maintenanceRuleRecordType() *recordType {
 			{Name: "last_done_meter_reading", Kind: kindNumber, Writable: true, Description: "write-only: the meter reading when it was last done (needs an item); a read does not return it"},
 			{Name: "acknowledged_reason", Kind: kindString, Writable: true, Nullable: true, Description: "acknowledges the rule with this reason; null or blank clears the acknowledgement"},
 		},
-		Renames:  map[string]string{"last_done_hours": "last_done_meter_reading"},
-		Get:      getMaintenanceRule,
-		List:     listMaintenanceRules,
-		Create:   createMaintenanceRuleRecord,
-		Update:   updateMaintenanceRuleRecord,
-		Describe: describeMaintenanceRule,
-		Href:     func(recordSnapshot) string { return "/inventory/maintenance" },
+		Renames:       map[string]string{"last_done_hours": "last_done_meter_reading"},
+		Get:           getMaintenanceRule,
+		List:          listMaintenanceRules,
+		Create:        createMaintenanceRuleRecord,
+		Update:        updateMaintenanceRuleRecord,
+		UpdateEffects: replacedLastDone,
+		Describe:      describeMaintenanceRule,
+		Href:          func(recordSnapshot) string { return "/inventory/maintenance" },
 	}
 }
 
@@ -399,6 +401,44 @@ func jobOverridesFromFields(given fieldSet) (maintenanceOverridesInput, error) {
 	return in, nil
 }
 
+// replacedLastDone is what an update writes over: the old last-done date and
+// meter reading, "26 Jan 2026 at 700 h", for each one given a different value.
+func replacedLastDone(q sqlQueryer, before recordSnapshot, given fieldSet) ([]string, error) {
+	_, hasAt := given["last_done_at"]
+	meter := floatPtrOf(given["last_done_meter_reading"])
+	if !hasAt && meter == nil {
+		return nil, nil
+	}
+	eff, err := effectiveRuleByID(q, currentMaintenanceProfiles(), before.ID)
+	if err != nil {
+		return nil, err
+	}
+	rule := eff.maintenanceRule
+	var words []string
+	if hasAt && rule.LastDoneAt != "" && stringOf(given["last_done_at"]) != rule.LastDoneAt {
+		words = append(words, formatProposalDate(rule.LastDoneAt))
+	}
+	if meter != nil && rule.LastDoneHours != nil && rule.EquipmentID != nil {
+		at := time.Now()
+		if rule.LastDoneAt != "" {
+			if at, err = time.Parse("2006-01-02", rule.LastDoneAt); err != nil {
+				return nil, fmt.Errorf("parse last_done_at: %w", err)
+			}
+		}
+		resets, err := hourMeterResetsFor(q, *rule.EquipmentID)
+		if err != nil {
+			return nil, err
+		}
+		if old := *rule.LastDoneHours - offsetInForceAt(resets, at); old != *meter {
+			words = append(words, "at "+formatProposalNumber(old)+" h")
+		}
+	}
+	if len(words) == 0 {
+		return nil, nil
+	}
+	return []string{strings.Join(words, " ")}, nil
+}
+
 // ── summaries ───────────────────────────────────────────────────────────
 
 func sameFloat(a, b *float64) bool {
@@ -484,6 +524,9 @@ func describeMaintenanceRule(d describeInput) string {
 	meter := floatPtrOf(fields["last_done_meter_reading"])
 	hasLast := hasAt || meter != nil
 	lastDone := proposalDonePhrase(stringOf(fields["last_done_at"]), meter)
+	if len(d.Effects) > 0 {
+		lastDone += " (was " + d.Effects[0] + ")"
+	}
 	reason, hasAck := fields["acknowledged_reason"]
 
 	if d.Op.Action == changeCreate {
@@ -570,7 +613,7 @@ func maintenanceLogRecordType() *recordType {
 	return &recordType{
 		Name:  recordTypeMaintenanceLog,
 		Label: "maintenance log entry",
-		Summary: "An entry in the maintenance log. Creating one completes a rule: it records the job as done and resets the rule's baseline. " +
+		Summary: "An entry in the maintenance log. Creating one takes exactly one of rule_id or equipment_id: rule_id completes that rule (records the job as done and resets its baseline), equipment_id logs work on an item with no rule. " +
 			"Existing entries cannot be changed or deleted from here.",
 		Actions: []string{changeCreate},
 		Filters: map[string]string{"equipment_id": "only this item's entries"},
@@ -582,14 +625,19 @@ func maintenanceLogRecordType() *recordType {
 			{Name: "who", Kind: kindString, Writable: true, Description: "who did it"},
 			{Name: "cost", Kind: kindNumber, Writable: true, Description: "what it cost"},
 			{Name: "new_due_date", Kind: kindDate, Writable: true, Description: "the next fixed due date, only for a fixed-date rule with no monthly interval"},
-			{Name: "equipment_id", Kind: kindID, Ref: "equipment", Description: "the item the entry belongs to"},
+			{Name: "equipment_id", Kind: kindID, Writable: true, Ref: recordTypeEquipment, Description: "the item the entry belongs to; give it instead of rule_id to log work that completes no rule"},
+			{Name: "kind", Kind: kindString, Writable: true, Enum: []string{"maintenance", "repair", "improvement"}, Description: "with equipment_id only; maintenance when left out"},
+			{Name: "currency", Kind: kindString, Writable: true, Description: "the currency of cost, e.g. \"AUD\""},
+			{Name: inboxFileIDs, Kind: kindStringList, Writable: true, Description: "a file waiting in the Inbox (an id from read_inbox) to move onto the new entry; at most one"},
+			{Name: "hours_confirmed", Kind: kindBoolean, Writable: true, Description: "write-only: true only when the operator told you which figure is right, for an invoice that prints more than one hours figure"},
 			{Name: "engine_hours", Kind: kindNumber, Description: "cumulative engine hours when it was done, which equals the meter only if no meter replacement is recorded"},
 		},
 		Renames:  map[string]string{"hours": "meter_reading"},
 		Get:      getMaintenanceLogEntry,
 		List:     listMaintenanceLogEntries,
 		Create:   createMaintenanceLogRecord,
-		Watch:    watchMaintenanceLogRule,
+		Watch:    watchMaintenanceLog,
+		Display:  hideLogWriteOnlyFields,
 		Describe: describeMaintenanceLog,
 		Href:     func(recordSnapshot) string { return "/inventory/maintenance" },
 	}
@@ -623,6 +671,7 @@ func logSnapshot(q sqlQueryer, e maintenanceLogEntry) (recordSnapshot, error) {
 		Fields: map[string]any{
 			"rule_id": ruleID, "equipment_id": equipmentID, "performed_at": e.PerformedAt, "engine_hours": nilFloat(e.Hours),
 			"description": e.Description, "who": e.Who, "cost": nilFloat(e.Cost),
+			"currency": e.Currency, "kind": e.Kind,
 		},
 	}, nil
 }
@@ -675,21 +724,17 @@ func watchMaintenanceLogRule(q sqlQueryer, fields fieldSet) ([]recordWatch, erro
 	return []recordWatch{{Type: recordTypeMaintenanceRule, ID: id, Version: snap.Version, Label: snap.Label}}, nil
 }
 
+// createMaintenanceLogRecord writes an entry either way: completing a rule
+// (rule_id) or logging work with no rule on an item (equipment_id), with the
+// Inbox files it takes.
 func createMaintenanceLogRecord(env changeEnv, fields fieldSet) (createdRecord, error) {
-	ruleID := stringOf(fields["rule_id"])
-	if ruleID == "" {
-		return createdRecord{}, fieldErr("rule_id", "is required (an id from list_maintenance)")
-	}
-	beforeEff, err := effectiveRuleByID(env.tx, currentMaintenanceProfiles(), ruleID)
-	if errors.Is(err, errMaintenanceRuleNotFound) {
-		return createdRecord{}, fieldErr("rule_id", "no maintenance rule with id %q (find it with list_maintenance)", ruleID)
-	}
-	if err != nil {
+	ruleID, equipmentID := stringOf(fields["rule_id"]), stringOf(fields["equipment_id"])
+	if err := checkLogEntrySubject(fields); err != nil {
 		return createdRecord{}, err
 	}
-	before := beforeEff.maintenanceRule
-	if fields["meter_reading"] != nil && before.EquipmentID == nil {
-		return createdRecord{}, fieldErr("meter_reading", "a rule with no equipment has no hour meter to take a reading from")
+	files, err := logEntryInboxFiles(env.tx, fields)
+	if err != nil {
+		return createdRecord{}, err
 	}
 	req := maintenanceLogEntryRequest{
 		PerformedAt: stringOf(fields["performed_at"]),
@@ -697,34 +742,140 @@ func createMaintenanceLogRecord(env changeEnv, fields fieldSet) (createdRecord, 
 		Description: stringOf(fields["description"]),
 		Who:         stringOf(fields["who"]),
 		Cost:        floatPtrOf(fields["cost"]),
+		Currency:    stringOf(fields["currency"]),
 		NewDueDate:  stringOf(fields["new_due_date"]),
+	}
+	var (
+		entry maintenanceLogEntry
+		extra map[string]any
+		notes []string
+	)
+	if ruleID == "" {
+		if req.NewDueDate != "" {
+			return createdRecord{}, fieldErr("new_due_date", "only completing a rule has a next due date")
+		}
+		itemName, err := equipmentNameOf(env.tx, equipmentID)
+		if errors.Is(err, errEquipmentNotFound) {
+			return createdRecord{}, fieldErr("equipment_id", "no equipment with id %q (find it with find_equipment)", equipmentID)
+		}
+		if err != nil {
+			return createdRecord{}, err
+		}
+		if notes, err = checkLogEntryInvoices(env.tx, files, equipmentID, fields); err != nil {
+			return createdRecord{}, err
+		}
+		req.EquipmentID, req.Kind = &equipmentID, stringOf(fields["kind"])
+		if req.Kind == "" {
+			req.Kind = "maintenance"
+		}
+		if entry, err = cmdCreateMaintenanceLogEntry(env.tx, env.now, req); err != nil {
+			return createdRecord{}, err
+		}
+		extra = map[string]any{"item_name": itemName, "kind": req.Kind}
+	} else {
+		if _, ok := fields["kind"]; ok {
+			return createdRecord{}, fieldErr("kind", "leave it out with rule_id: completing a rule is maintenance")
+		}
+		if entry, extra, notes, err = completeRuleRecord(env, ruleID, req, files, fields); err != nil {
+			return createdRecord{}, err
+		}
+	}
+	var filed []changeFileResult
+	var names []string
+	for _, f := range files {
+		names = append(names, f.item.Filename)
+		filed = append(filed, changeFileResult{InboxID: f.item.ID, Filename: f.item.Filename, SHA256: f.item.SHA256, Status: proposalFileWaiting})
+	}
+	extra["notes"], extra["files"], extra["file_names"] = notes, filed, strings.Join(names, ", ")
+	return createdRecord{ID: entry.ID, Extra: extra}, nil
+}
+
+// checkLogEntrySubject holds a new entry to exactly one of a rule to complete
+// and an item to log work on.
+func checkLogEntrySubject(fields fieldSet) error {
+	ruleID, equipmentID := stringOf(fields["rule_id"]), stringOf(fields["equipment_id"])
+	switch {
+	case ruleID == "" && equipmentID == "":
+		return fieldErr("rule_id", "is required: give exactly one of rule_id or equipment_id, rule_id (from list_maintenance) to complete a scheduled job, equipment_id (from find_equipment) to log work on an item with no rule")
+	case ruleID != "" && equipmentID != "":
+		return fieldErr("rule_id", "give exactly one of rule_id or equipment_id: rule_id to complete a scheduled job, equipment_id to log work on an item with no rule")
+	}
+	return nil
+}
+
+// completeRuleRecord is the rule half of creating a log entry.
+func completeRuleRecord(env changeEnv, ruleID string, req maintenanceLogEntryRequest, files []inboxFileRef, fields fieldSet) (maintenanceLogEntry, map[string]any, []string, error) {
+	var none maintenanceLogEntry
+	beforeEff, err := effectiveRuleByID(env.tx, currentMaintenanceProfiles(), ruleID)
+	if errors.Is(err, errMaintenanceRuleNotFound) {
+		return none, nil, nil, fieldErr("rule_id", "no maintenance rule with id %q (find it with list_maintenance)", ruleID)
+	}
+	if err != nil {
+		return none, nil, nil, err
+	}
+	before := beforeEff.maintenanceRule
+	if fields["meter_reading"] != nil && before.EquipmentID == nil {
+		return none, nil, nil, fieldErr("meter_reading", "a rule with no equipment has no hour meter to take a reading from")
+	}
+	itemID := ""
+	if before.EquipmentID != nil {
+		itemID = *before.EquipmentID
+	}
+	notes, err := checkLogEntryInvoices(env.tx, files, itemID, fields)
+	if err != nil {
+		return none, nil, nil, err
 	}
 	after, entry, err := cmdCompleteMaintenanceRule(env.tx, env.now, ruleID, req)
 	if err != nil {
-		return createdRecord{}, err
+		return none, nil, nil, err
 	}
 	itemName := ""
-	if before.EquipmentID != nil {
-		if itemName, err = equipmentNameOf(env.tx, *before.EquipmentID); err != nil {
-			return createdRecord{}, err
+	if itemID != "" {
+		if itemName, err = equipmentNameOf(env.tx, itemID); err != nil {
+			return none, nil, nil, err
 		}
 	}
 	extra := map[string]any{"rule_label": proposalRuleLabel(itemName, before.Description)}
 	if after.FixedDueDate != "" && after.FixedDueDate != before.FixedDueDate {
 		extra["new_fixed_due_date"] = after.FixedDueDate
 	}
-	return createdRecord{ID: entry.ID, Extra: extra}, nil
+	return entry, extra, notes, nil
 }
+
+// logKindWords is what a standalone entry is called on the card.
+var logKindWords = map[string]string{"maintenance": "a service", "repair": "a repair", "improvement": "an improvement"}
 
 func describeMaintenanceLog(d describeInput) string {
 	f := d.Op.Fields
+	cost, currency := floatPtrOf(f["cost"]), stringOf(f["currency"])
+	meter := floatPtrOf(f["meter_reading"])
+	attached := ""
+	if names, _ := d.Extra["file_names"].(string); names != "" {
+		attached = ", with " + names + " attached"
+	}
+
+	if item, ok := d.Extra["item_name"].(string); ok {
+		kind, _ := d.Extra["kind"].(string)
+		summary := "Log " + logKindWords[kind] + " on " + item + ": " + formatProposalDate(stringOf(f["performed_at"]))
+		if meter != nil {
+			summary += ", at " + formatProposalNumber(*meter) + " h (meter)"
+		}
+		if who := stringOf(f["who"]); who != "" {
+			summary += ", by " + who
+		}
+		if cost != nil {
+			summary += ", " + formatProposalCost(cost, currency)
+		}
+		return summary + attached
+	}
+
 	label, _ := d.Extra["rule_label"].(string)
-	summary := "Log " + label + " as done " + proposalDonePhrase(stringOf(f["performed_at"]), floatPtrOf(f["meter_reading"]))
+	summary := "Log " + label + " as done " + proposalDonePhrase(stringOf(f["performed_at"]), meter)
 	if who := stringOf(f["who"]); who != "" {
 		summary += ", by " + who
 	}
-	if cost := floatPtrOf(f["cost"]); cost != nil {
-		summary += ", cost " + formatProposalNumber(*cost)
+	if cost != nil {
+		summary += ", cost " + formatProposalCost(cost, currency)
 	}
 	if desc := stringOf(f["description"]); desc != "" {
 		summary += fmt.Sprintf(" (%s)", desc)
@@ -734,5 +885,38 @@ func describeMaintenanceLog(d describeInput) string {
 	if next, _ := d.Extra["new_fixed_due_date"].(string); next != "" {
 		summary += ", next due " + formatProposalDate(next)
 	}
-	return summary
+	return summary + attached
+}
+
+// watchMaintenanceLog is the rule the entry completes and the Inbox files it
+// takes. A file is watched by the hash of its bytes, so one filed or binned
+// before Apply makes the proposal stale.
+func watchMaintenanceLog(q sqlQueryer, fields fieldSet) ([]recordWatch, error) {
+	// Watches are worked out before Create, so naming both is refused here,
+	// before the rule is looked up. A "$n" reference is absent from these
+	// fields, so only Create can tell that neither was named.
+	if stringOf(fields["rule_id"]) != "" && stringOf(fields["equipment_id"]) != "" {
+		return nil, checkLogEntrySubject(fields)
+	}
+	watches, err := watchMaintenanceLogRule(q, fields)
+	if err != nil {
+		return nil, err
+	}
+	files, err := logEntryInboxFiles(q, fields)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		watches = append(watches, recordWatch{Type: watchInboxFile, ID: f.item.ID, Version: f.item.SHA256, Label: f.item.Filename})
+	}
+	return watches, nil
+}
+
+// hideLogWriteOnlyFields keeps a file's id and the operator's confirmation off
+// the card's field list; the description names the file.
+func hideLogWriteOnlyFields(op changeOp, _, _ *recordSnapshot) (map[string]any, map[string]any, error) {
+	after := maps.Clone(op.After)
+	delete(after, inboxFileIDs)
+	delete(after, "hours_confirmed")
+	return op.Before, after, nil
 }

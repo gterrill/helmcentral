@@ -50,6 +50,15 @@ func (d assistantToolDeps) executeProposeChanges(ctx context.Context, raw json.R
 	if err := dec.Decode(&args); err != nil {
 		return "", fmt.Errorf("parse %s arguments: %w", assistantProposalToolTag, err)
 	}
+	if usesInboxFiles(args.Operations) {
+		inbox, err := d.inboxStoreFor(assistantProposalToolTag)
+		if err != nil {
+			return "", err
+		}
+		if err := checkInboxStore(inbox, store); err != nil {
+			return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
+		}
+	}
 	ops, err := defaultRecordRegistry.prepare(store, d.today, args.Operations)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", assistantProposalToolTag, err)
@@ -95,8 +104,10 @@ var mateToolProposeChanges = mateTool{
 			"list_records or get_record for real ids and versions (pass the version you read as base_version). " +
 			"A later operation can refer to a record an earlier create makes by its position, as $1, $2: " +
 			"\"create the deck and move these locations onto it\" is one proposal. A call that fails names the " +
-			"operation and the field to correct. Anything else, such as deleting rules or log entries, photos, " +
-			"parts, meter replacements and procedure notes, cannot be proposed.",
+			"operation and the field to correct. A new maintenance_log entry is for a rule or, with no rule, for an " +
+			"item, and can take a file waiting in the Inbox (inbox_file_ids, ids from read_inbox). Anything else, " +
+			"such as deleting rules or log entries, other photos and attachments, parts, meter replacements and " +
+			"procedure notes, cannot be proposed.",
 		Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {

@@ -1,0 +1,261 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// An Inbox file going onto a new log entry (ADR 0326). The Inbox is not a
+// record type: a changeset only depends on one of its files, watched by the
+// hash of its bytes, and the file is moved after the changeset has committed
+// (assistant_proposal_filing.go). The rows are read through the record store's
+// transaction, which needs both stores on one database file.
+
+const (
+	watchInboxFile = "inbox_file"
+	inboxFileIDs   = "inbox_file_ids"
+	// logEntryInboxFilesMax is the most files one entry takes from a changeset.
+	logEntryInboxFilesMax = 1
+)
+
+// inboxBeingFiledError is Apply meeting a file another request is filing. The
+// proposal is not stale: it can be applied a moment later.
+type inboxBeingFiledError struct{ filename string }
+
+func (e *inboxBeingFiledError) Error() string {
+	return e.filename + " is being filed right now. Try again in a moment."
+}
+
+// checkInboxStore fails fast unless the Inbox and the record store are on one
+// database file, as checkProposalStores does for the proposals.
+func checkInboxStore(inbox *inboxStore, records *documentStore) error {
+	if inbox == nil {
+		return errors.New("the Inbox is not running")
+	}
+	if inbox.path != records.path {
+		return fmt.Errorf("the Inbox store (%s) and the record store (%s) are on different database files; a log entry can't take an Inbox file", inbox.path, records.path)
+	}
+	return nil
+}
+
+// usesInboxFiles says any operation attaches an Inbox file.
+func usesInboxFiles(ops []changeOp) bool {
+	return slices.ContainsFunc(ops, func(op changeOp) bool {
+		_, ok := op.Fields[inboxFileIDs]
+		return ok
+	})
+}
+
+// opInboxIDs is the file ids an operation's fields name, as propose shaped
+// them or as they come back from a stored proposal.
+func opInboxIDs(v any) []string {
+	switch list := v.(type) {
+	case []string:
+		return list
+	case []any:
+		var out []string
+		for _, e := range list {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+// checkInboxFilesOnce refuses a changeset that puts one file on two entries.
+func checkInboxFilesOnce(ops []changeOp) error {
+	seen := map[string]int{}
+	for i, op := range ops {
+		for _, id := range opInboxIDs(op.Fields[inboxFileIDs]) {
+			if first, ok := seen[id]; ok {
+				return fmt.Errorf("operations[%d] (%s %s): %s: file %q is already attached by operations[%d]; one file goes on one entry", i, op.Type, op.Action, inboxFileIDs, id, first)
+			}
+			seen[id] = i
+		}
+	}
+	return nil
+}
+
+// inboxFileRef is what a changeset reads of one Inbox row.
+type inboxFileRef struct {
+	item     inboxItem
+	filingMs sql.NullInt64
+	// facts is what read_inbox last made of the file, nil when it wasn't read.
+	facts *inboxInvoiceFacts
+}
+
+func inboxFileRefByID(q sqlQueryer, id string) (inboxFileRef, error) {
+	var (
+		ref  inboxFileRef
+		read string
+	)
+	err := q.QueryRow(`SELECT id, sha256, filename, mime, filing_ms, invoice_read FROM inbox_items WHERE id = ?`, id).
+		Scan(&ref.item.ID, &ref.item.SHA256, &ref.item.Filename, &ref.item.MIME, &ref.filingMs, &read)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ref, errInboxItemNotFound
+	}
+	if err != nil {
+		return ref, fmt.Errorf("read inbox file: %w", err)
+	}
+	stored, ok, err := decodeInboxRead(read)
+	if err != nil {
+		return ref, err
+	}
+	if ok {
+		ref.facts = &stored.Facts
+	}
+	return ref, nil
+}
+
+// checkInboxFileFresh is a file watch at Apply: filed or binned since is stale;
+// claimed by another filing is not.
+func checkInboxFileFresh(q sqlQueryer, id, version, filename string) error {
+	ref, err := inboxFileRefByID(q, id)
+	if errors.Is(err, errInboxItemNotFound) || err == nil && ref.item.SHA256 != version {
+		return &staleProposalError{reason: filename + " is no longer in the Inbox, so nothing was applied"}
+	}
+	if err != nil {
+		return err
+	}
+	if ref.filingMs.Valid && ref.filingMs.Int64 >= time.Now().Add(-inboxClaimStale).UnixMilli() {
+		return &inboxBeingFiledError{filename}
+	}
+	return nil
+}
+
+// logEntryInboxFiles reads the files a new log entry names, refusing what an
+// entry can't take.
+func logEntryInboxFiles(q sqlQueryer, fields fieldSet) ([]inboxFileRef, error) {
+	ids := opInboxIDs(fields[inboxFileIDs])
+	if len(ids) > logEntryInboxFilesMax {
+		return nil, fieldErr(inboxFileIDs, "at most %d file on an entry", logEntryInboxFilesMax)
+	}
+	var out []inboxFileRef
+	for _, id := range ids {
+		ref, err := inboxFileRefByID(q, id)
+		if errors.Is(err, errInboxItemNotFound) {
+			return nil, fieldErr(inboxFileIDs, "no file with id %q in the Inbox (list them with read_inbox)", id)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := inboxFileRefusal(ref.item, isLogAttachmentMIME, logAttachmentsAccepted, "a log entry"); err != nil {
+			return nil, fieldErr(inboxFileIDs, "%s", err)
+		}
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
+// hoursList is "935 h and 965 h".
+func hoursList(hours []float64) string {
+	words := make([]string, len(hours))
+	for i, h := range hours {
+		words[i] = formatProposalNumber(h) + " h"
+	}
+	last := len(words) - 1
+	if last < 1 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:last], ", ") + " and " + words[last]
+}
+
+// formatProposalCost is "AUD 863.70", "AUD 620" or, with no currency, "620".
+func formatProposalCost(cost *float64, currency string) string {
+	var words []string
+	if currency != "" {
+		words = append(words, currency)
+	}
+	if cost != nil {
+		if *cost == float64(int64(*cost)) {
+			words = append(words, formatProposalNumber(*cost))
+		} else {
+			words = append(words, fmt.Sprintf("%.2f", *cost))
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// checkLogEntryInvoices holds an entry against what was read from its files:
+// it refuses an item the serial contradicts and hours the invoice disagrees
+// about, and writes the card's notes. Every note comes from the stored read.
+func checkLogEntryInvoices(q sqlQueryer, files []inboxFileRef, equipmentID string, fields fieldSet) ([]string, error) {
+	var notes []string
+	performedAt, currency := stringOf(fields["performed_at"]), stringOf(fields["currency"])
+	cost, meter := floatPtrOf(fields["cost"]), floatPtrOf(fields["meter_reading"])
+	for _, f := range files {
+		facts := f.facts
+		if facts == nil {
+			notes = append(notes, "The invoice wasn't read, so nothing here was checked against it.")
+			continue
+		}
+		switch match := facts.EquipmentMatch; {
+		case match == nil:
+			notes = append(notes, "No serial match. Check this is the right item.")
+		case match.ID == equipmentID:
+			notes = append(notes, "Matched by the serial number on the invoice.")
+		default:
+			return nil, fieldErr("equipment_id", "the serial number on %s belongs to %s (equipment id %q), not this item", f.item.Filename, match.Name, match.ID)
+		}
+
+		printed := facts.HoursPrinted
+		confirmed, _ := fields["hours_confirmed"].(bool)
+		switch {
+		// A figure that wasn't a number leaves the others in doubt.
+		case facts.HoursUnclear && meter == nil:
+			notes = append(notes, "The hours on the invoice couldn't be read clearly, so they are blank. Add them to the entry afterwards.")
+		case facts.HoursUnclear:
+			if !confirmed {
+				return nil, fieldErr("meter_reading", "the hours on %s couldn't be read clearly, so leave meter_reading out; give it only when the operator told you the figure, with hours_confirmed true", f.item.Filename)
+			}
+			notes = append(notes, "The hours on the invoice couldn't be read clearly. "+hoursList([]float64{*meter})+" is the figure you confirmed.")
+		case len(printed) == 0 && meter != nil:
+			notes = append(notes, "No engine hours were read from the invoice. Check this one.")
+		case len(printed) > 1 && meter == nil:
+			notes = append(notes, "The invoice prints "+hoursList(printed)+", so the hours are blank. Add the right one to the entry afterwards.")
+		case len(printed) > 1:
+			if !confirmed || !slices.Contains(printed, *meter) {
+				return nil, fieldErr("meter_reading", "%s prints %s, so leave meter_reading out; give it only when the operator told you which of those figures is right, with hours_confirmed true", f.item.Filename, hoursList(printed))
+			}
+			notes = append(notes, "The invoice prints "+hoursList(printed)+". "+hoursList([]float64{*meter})+" is the one you confirmed.")
+		case len(printed) == 1 && meter != nil && *meter != printed[0]:
+			notes = append(notes, "The invoice says "+hoursList(printed)+".")
+		}
+
+		switch {
+		case facts.PerformedAt == "":
+			notes = append(notes, "No work date was read from the invoice. Check this one.")
+		case facts.PerformedAt != performedAt:
+			notes = append(notes, "The invoice says "+formatProposalDate(facts.PerformedAt)+".")
+		case facts.DateBasis == "invoice":
+			notes = append(notes, "This is the invoice date. The day the work was done couldn't be read.")
+		case facts.WorkDateFromHeader:
+			note := "Work date from the invoice's header."
+			if facts.InvoiceDateReplaced != "" {
+				note += " The invoice is dated " + formatProposalDate(facts.InvoiceDateReplaced) + "."
+			}
+			notes = append(notes, note)
+		case facts.DateBasis == "":
+			notes = append(notes, "The invoice doesn't say whether this is the day the work was done.")
+		}
+
+		costDiffers := facts.Cost != nil && (cost == nil || *cost != *facts.Cost)
+		currencyDiffers := facts.Currency != "" && !strings.EqualFold(currency, facts.Currency)
+		if costDiffers || currencyDiffers {
+			notes = append(notes, "The invoice says "+formatProposalCost(facts.Cost, facts.Currency)+".")
+		}
+		if facts.Cost == nil && cost != nil {
+			notes = append(notes, "No total was read from the invoice. Check this one.")
+		}
+		if facts.Currency == "" && currency != "" {
+			notes = append(notes, "No currency was read from the invoice. Check "+currency+" is right.")
+		}
+	}
+	return notes, nil
+}

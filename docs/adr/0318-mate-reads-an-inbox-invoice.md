@@ -11,6 +11,8 @@ line that Mate does not choose an equipment item.
 Amended 2026-12-31: see [The boat reads the work date and the
 serial](#amendment-2026-12-31-the-boat-reads-the-work-date-and-the-serial).
 
+Amended 2026-12-31: Mate reads an invoice in chat too and lists its hours figures, see [ADR 0326](0326-mate-logs-services-from-inbox-invoices.md).
+
 ## Context
 
 An invoice already holds the date, the yard's name, the total and a line on what was

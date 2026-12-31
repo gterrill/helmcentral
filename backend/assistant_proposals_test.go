@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1091,5 +1092,267 @@ func TestApplyProposal_PanicReleasesTheRecordStoreLock(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunTx did not get the record store lock after a panicking apply")
+	}
+}
+
+// ── invoices from the Inbox (ADR 0326) ───────────────────────────────────
+
+// threeInvoices reads three invoices and proposes an entry for each, with a
+// job ticked off on the port engine.
+func threeInvoices(t *testing.T, e *mateInvoiceEnv) (assistantProposal, []string, maintenanceRule) {
+	t.Helper()
+	ids := []string{
+		e.upload(t, "port.pdf", "INVPORT", portSerial),
+		e.upload(t, "stbd.pdf", "INVSTBD", starboardSerial),
+		e.upload(t, "gen.pdf", "INVGEN", "GN7712345"),
+	}
+	for _, id := range ids {
+		e.readInbox(t, id)
+	}
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.port.ID, Description: "Oil and filter", IntervalMonths: iptr(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "2026-01-26"
+	if _, err := e.docs.SetMaintenanceRuleLastDoneCmd(e.deps.today, rule.ID, maintenanceLastDoneRequest{LastDoneAt: &at, LastDoneHours: fptr(700)}); err != nil {
+		t.Fatal(err)
+	}
+	e.advance()
+	stbd := entryOp(e.starboard.ID, ids[1], "2026-10-05", 1002.25)
+	stbd.Fields["meter_reading"] = float64(949)
+	p := e.propose(t, opsArgs(
+		entryOp(e.port.ID, ids[0], "2026-10-05", 1001.5),
+		stbd,
+		entryOp(e.gen.ID, ids[2], "2026-10-05", 503),
+		changeOp{Type: "maintenance_rule", Action: "update", ID: rule.ID, Fields: map[string]any{"last_done_at": "2026-10-05", "last_done_meter_reading": float64(949)}},
+	))
+	return p, ids, rule
+}
+
+func TestApplyProposal_ThreeInvoicesMakeThreeEntriesWithTheirPDFs(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, _, rule := threeInvoices(t, e)
+	if want := "Port engine · Oil and filter: last done 5 Oct 2026 at 949 h (meter) (was 26 Jan 2026 at 700 h)"; p.Ops[3].Description != want {
+		t.Errorf("job line %q", p.Ops[3].Description)
+	}
+	applied, err := e.apply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := e.docs.ListMaintenanceLogEntries(maintenanceLogFilter{})
+	if len(entries) != 3 {
+		t.Fatalf("entries %d", len(entries))
+	}
+	for _, entry := range entries {
+		if len(entry.PDFs) != 1 {
+			t.Errorf("entry on %v has %d PDFs", *entry.EquipmentID, len(entry.PDFs))
+		}
+	}
+	if n, _ := e.inbox.Count(); n != 0 {
+		t.Errorf("Inbox holds %d", n)
+	}
+	got, err := e.docs.ResolveMaintenanceRule(rule.ID)
+	if err != nil || got.LastDoneAt != "2026-10-05" {
+		t.Errorf("job not ticked: %v %q", err, got.LastDoneAt)
+	}
+	files := appliedFiles(t, applied)
+	if len(files) != 3 {
+		t.Fatalf("files %v", files)
+	}
+	for _, f := range files {
+		if f["status"] != "attached" || f["document_id"] == "" || f["filename"] == "" || f["sha256"] == "" {
+			t.Errorf("file %v", f)
+		}
+	}
+	t.Logf("applied result: %s", applied.Result)
+	msgs, _ := e.asst.ListMessages(e.conv.ID)
+	block := assistantProposalHistoryBlock(msgs[0].Proposals[0])
+	for _, want := range []string{"port.pdf: attached", "No serial match. Check this is the right item."} {
+		if !strings.Contains(block, want) {
+			t.Errorf("history lacks %q:\n%s", want, block)
+		}
+	}
+}
+
+func TestApplyProposal_ABinnedInboxFileMakesItStale(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, ids, _ := threeInvoices(t, e)
+	if _, err := e.inbox.DeleteUnclaimed(ids[1:2]); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.apply(p.ID)
+	if !errors.Is(err, errAssistantProposalStale) || !strings.Contains(err.Error(), "stbd.pdf") {
+		t.Fatalf("%v", err)
+	}
+	if c := e.counts(t); c.entries != 0 {
+		t.Errorf("entries %d", c.entries)
+	}
+}
+
+func TestApplyProposal_AFileBeingFiledKeepsTheProposalPending(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, ids, _ := threeInvoices(t, e)
+	token, err := e.inbox.Claim(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	withBoatDay(t, "2026-12-12")
+	code, body := send(t, applyAssistantProposalHandler, http.MethodPost, "", "id", p.ID)
+	if code != http.StatusLocked || body["error"] != "port.pdf is being filed right now. Try again in a moment." || body["proposal_status"] != nil {
+		t.Fatalf("%d %v", code, body)
+	}
+	if got, _ := e.asst.GetProposal(p.ID); got.Status != assistantProposalPending || e.counts(t).entries != 0 {
+		t.Errorf("status %q", got.Status)
+	}
+	if err := e.inbox.Release(ids[0], token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.apply(p.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplyProposal_AFailedAttachKeepsTheEntryAndRetriesOnlyThat(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, ids, _ := threeInvoices(t, e)
+	it, err := e.inbox.Get(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := inboxFilePath(it.SHA256) + ".away"
+	if err := os.Rename(inboxFilePath(it.SHA256), moved); err != nil {
+		t.Fatal(err)
+	}
+	first, err := e.apply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := appliedFiles(t, first)
+	if files[0]["status"] != "not_attached" || files[0]["reason"] == "" || files[1]["status"] != "attached" || e.counts(t).entries != 3 {
+		t.Fatalf("%v", files)
+	}
+	t.Logf("one not attached: %s", first.Result)
+	if !strings.Contains(assistantProposalHistoryBlock(first), "port.pdf: NOT attached") {
+		t.Errorf("history:\n%s", assistantProposalHistoryBlock(first))
+	}
+	if err := os.Rename(moved, inboxFilePath(it.SHA256)); err != nil {
+		t.Fatal(err)
+	}
+	var filed []string
+	prev := inboxRemoveItem
+	inboxRemoveItem = func(s *inboxStore, item inboxItem) error { filed = append(filed, item.Filename); return prev(s, item) }
+	t.Cleanup(func() { inboxRemoveItem = prev })
+	again, err := e.apply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := appliedFiles(t, again)[0]; f["status"] != "attached" || f["reason"] != nil {
+		t.Errorf("%v", f)
+	}
+	if strings.Join(filed, ",") != "port.pdf" || e.counts(t).entries != 3 {
+		t.Errorf("filed %v", filed)
+	}
+}
+
+func TestApplyProposal_RetryWithTheItemOrEntryGone(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, ids, _ := threeInvoices(t, e)
+	var saved []inboxItem
+	for _, id := range ids[:2] {
+		it, err := e.inbox.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved = append(saved, it)
+		if err := os.Rename(inboxFilePath(it.SHA256), inboxFilePath(it.SHA256)+".away"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := e.apply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res changeResult
+	if err := json.Unmarshal(first.Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.inbox.DeleteUnclaimed(ids[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.docs.DeleteMaintenanceLogEntry(res.Ops[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.apply(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := appliedFiles(t, again)
+	for i, want := range []string{"no longer in the Inbox", "that log entry no longer exists"} {
+		if files[i]["status"] != "not_attached" || files[i]["reason"] != want || files[i]["retry"] != false {
+			t.Errorf("file %d: %v", i, files[i])
+		}
+	}
+}
+
+func TestApplyProposal_FilingRunsAfterTheRecordLockIsReleased(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, _, _ := threeInvoices(t, e)
+	calls := 0
+	prev := inboxRemoveItem
+	inboxRemoveItem = func(s *inboxStore, item inboxItem) error {
+		calls++
+		if !e.docs.mu.TryLock() {
+			t.Error("the record store's lock is held while filing")
+		} else {
+			e.docs.mu.Unlock()
+		}
+		return prev(s, item)
+	}
+	t.Cleanup(func() { inboxRemoveItem = prev })
+	if _, err := e.apply(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Errorf("filed %d", calls)
+	}
+}
+
+func TestApplyProposal_TwoAtOnceMakeOneSetOfEntries(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p, _, _ := threeInvoices(t, e)
+	done := make(chan struct{}, 2)
+	for range 2 {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			got, err := e.apply(p.ID)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for _, f := range appliedFiles(t, got) {
+				if f["status"] != "attached" {
+					t.Errorf("file %v", f)
+				}
+			}
+		}()
+	}
+	awaitApply(t, done)
+	awaitApply(t, done)
+	if c := e.counts(t); c.entries != 3 {
+		t.Errorf("entries %d", c.entries)
+	}
+	var docs int
+	if err := e.docs.db.QueryRow(`SELECT COUNT(*) FROM documents`).Scan(&docs); err != nil || docs != 3 {
+		t.Errorf("documents %d %v", docs, err)
+	}
+}
+
+func TestProposeLogEntry_NeedsTheInboxOnTheRecordStoresFile(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	other := withInboxStore(t)
+	e.deps.inbox = func() *inboxStore { return other }
+	msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, "x", "2026-10-05", 1)))
+	if !strings.Contains(msg, "different database files") {
+		t.Errorf("%s", msg)
 	}
 }

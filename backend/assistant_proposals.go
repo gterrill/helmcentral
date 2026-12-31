@@ -409,9 +409,13 @@ func undoProposalTx(tx *sql.Tx, id string) (assistantProposal, error) {
 // second transaction. The card and Mate's next turn both see that; Apply can
 // never be offered again for something that can only fail the same way.
 //
-// An already-applied proposal returns its stored result and writes nothing, so
-// a double tap or a retried request is safe; a dismissed one is refused, and a
-// stale one answers with its stored reason.
+// An already-applied proposal returns its stored result and writes no record,
+// so a double tap or a retried request is safe; a dismissed one is refused, and
+// a stale one answers with its stored reason.
+//
+// Inbox files an operation takes are filed after the commit and the lock
+// (assistant_proposal_filing.go); a repeated Apply tries the unfiled ones
+// again.
 //
 // Both transactions run on the record store's connection with records.mu held
 // once across the pair, so nothing else that resolves a proposal can land
@@ -422,16 +426,24 @@ func applyAssistantProposal(assistant *assistantStore, records *documentStore, i
 	if err := checkProposalStores(assistant, records); err != nil {
 		return assistantProposal{}, err
 	}
+	inbox := globalInboxStore
+	stored, err := assistant.GetProposal(id)
+	if err != nil {
+		return assistantProposal{}, err
+	}
+	if usesInboxFiles(stored.Ops) {
+		if err := checkInboxStore(inbox, records); err != nil {
+			return assistantProposal{}, err
+		}
+	}
 	p, results, err := applyAssistantProposalUnderLock(records, id, today)
 	if err != nil {
 		return assistantProposal{}, err
 	}
-	// The change is committed whatever a hook says, so the proposal comes
-	// back with the error and the handler can report both.
-	if err := defaultRecordRegistry.afterCommit(results); err != nil {
-		return p, err
-	}
-	return p, nil
+	// The change is committed whatever a hook or a filing says, so the
+	// proposal comes back with a hook's error and the handler can report both.
+	hookErr := defaultRecordRegistry.afterCommit(results)
+	return fileProposalFiles(inbox, records, p), hookErr
 }
 
 // applyAssistantProposalUnderLock holds records.mu across
@@ -617,7 +629,12 @@ func proposalGoesStale(err error) bool {
 // assistantProposalErrorStatus maps the proposal sentinels to the status Apply
 // and Dismiss answer with.
 func assistantProposalErrorStatus(err error) (int, bool) {
+	// A file claimed by another filing leaves the proposal pending: not 409,
+	// which the card reads as stale.
+	var filing *inboxBeingFiledError
 	switch {
+	case errors.As(err, &filing):
+		return http.StatusLocked, true
 	case errors.Is(err, errAssistantProposalNotFound):
 		return http.StatusNotFound, true
 	case errors.Is(err, errAssistantProposalStale),

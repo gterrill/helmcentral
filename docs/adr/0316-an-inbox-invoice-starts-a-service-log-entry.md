@@ -9,6 +9,8 @@ photos onto equipment and jobs, and on
 log entry its photo strip. The second step, where Mate reads the invoice and
 prefills the form, is [ADR 0318](0318-mate-reads-an-inbox-invoice.md).
 
+Amended 2026-12-31: Mate can also propose the entry and file the invoice itself, see [ADR 0326](0326-mate-logs-services-from-inbox-invoices.md).
+
 ## Context
 
 A yard or a mechanic hands over an invoice, and the operator photographs it or

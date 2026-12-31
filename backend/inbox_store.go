@@ -95,6 +95,9 @@ func (it inboxItem) parked() bool { return it.ClassifyError != "" && it.NextTryM
 
 type inboxStore struct {
 	db *sql.DB
+	// path is the database file, for the changesets that read inbox_items
+	// through the record store's transaction (ADR 0326).
+	path string
 }
 
 func newInboxStore(dbPath string) (*inboxStore, error) {
@@ -106,7 +109,7 @@ func newInboxStore(dbPath string) (*inboxStore, error) {
 		db.Close()
 		return nil, err
 	}
-	return &inboxStore{db: db}, nil
+	return &inboxStore{db: db, path: dbPath}, nil
 }
 
 func (s *inboxStore) Close() error { return s.db.Close() }
@@ -135,7 +138,8 @@ func createInboxSchema(db *sql.DB) error {
 		classify_error TEXT NOT NULL DEFAULT '',
 		classify_attempts INTEGER NOT NULL DEFAULT 0,
 		next_try_ms INTEGER NOT NULL DEFAULT 0,
-		suggested_title TEXT NOT NULL DEFAULT ''
+		suggested_title TEXT NOT NULL DEFAULT '',
+		invoice_read TEXT NOT NULL DEFAULT ''
 	)`); err != nil {
 		return fmt.Errorf("create inbox schema: %w", err)
 	}
@@ -232,6 +236,7 @@ func addInboxMateColumns(db *sql.DB) error {
 		{"classify_attempts", `classify_attempts INTEGER NOT NULL DEFAULT 0`},
 		{"next_try_ms", `next_try_ms INTEGER NOT NULL DEFAULT 0`},
 		{"suggested_title", `suggested_title TEXT NOT NULL DEFAULT ''`},
+		{"invoice_read", `invoice_read TEXT NOT NULL DEFAULT ''`},
 	} {
 		if have[col.name] {
 			continue
@@ -613,6 +618,28 @@ func (s *inboxStore) Unpark(id string) (bool, error) {
 func (s *inboxStore) SetSuggestedTitle(id, title string) error {
 	if _, err := s.db.Exec(`UPDATE inbox_items SET suggested_title = ? WHERE id = ?`, title, id); err != nil {
 		return fmt.Errorf("record suggested title: %w", err)
+	}
+	return nil
+}
+
+// InvoiceRead is what Mate read from an item's invoice, as stored JSON, or ""
+// when it has not been read. It goes with the row when the item does.
+func (s *inboxStore) InvoiceRead(id string) (string, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT invoice_read FROM inbox_items WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errInboxItemNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("get invoice read: %w", err)
+	}
+	return raw, nil
+}
+
+// SetInvoiceRead keeps what Mate read from an item's invoice.
+func (s *inboxStore) SetInvoiceRead(id, raw string) error {
+	if _, err := s.db.Exec(`UPDATE inbox_items SET invoice_read = ? WHERE id = ?`, raw, id); err != nil {
+		return fmt.Errorf("record invoice read: %w", err)
 	}
 	return nil
 }

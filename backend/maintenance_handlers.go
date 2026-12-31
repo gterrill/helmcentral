@@ -1188,46 +1188,9 @@ func createMaintenanceLogEntryHandler(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid body"})
 	}
-	kind := strings.TrimSpace(req.Kind)
-	in, verr := validateMaintenanceLogEntryCore(req, kind)
-	if verr != nil {
-		return writeInventoryValidationError(c, verr)
-	}
-
-	equipmentID := trimStringPtr(req.EquipmentID)
-	if equipmentID == nil {
-		return writeInventoryValidationError(c, &inventoryValidationError{Field: "equipment_id", Message: "equipment_id is required"})
-	}
-	in.EquipmentID = equipmentID
-	in.Kind = kind
-
-	// The operator always types a GAUGE (raw meter) reading (2026-09-27
-	// amendment) - same rule as completing a rule, converted here with the
-	// offset in force on this entry's own performed_at.
-	if in.Hours != nil {
-		performedAt, parseErr := time.Parse("2006-01-02", in.PerformedAt)
-		if parseErr != nil {
-			// Already passed installDatePattern in
-			// validateMaintenanceLogEntryCore.
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("parse performed_at: %v", parseErr)})
-		}
-		trueHours, err := convertGaugeHoursToTrue(*equipmentID, *in.Hours, performedAt)
-		if err != nil {
-			return writeDocumentError(c, err)
-		}
-		in.Hours = &trueHours
-	}
-
-	if err := checkMaintenancePartsExist(in.Parts); err != nil {
-		if errors.Is(err, errEquipmentNotFound) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
-		}
-		return writeDocumentError(c, err)
-	}
-
-	entry, err := globalDocumentStore.CreateMaintenanceLogEntry(in)
+	entry, err := globalDocumentStore.CreateMaintenanceLogEntryCmd(req)
 	if err != nil {
-		return writeDocumentError(c, err)
+		return writeMaintenanceCommandError(c, err)
 	}
 	return c.JSON(http.StatusCreated, map[string]any{"entry": entry})
 }

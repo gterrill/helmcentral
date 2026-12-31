@@ -318,6 +318,8 @@ var (
 	lockAssistantApplyProposal   = newLockOp("assistant.ApplyProposal").said("apply proposal")
 	lockAssistantDismissProposal = newLockOp("assistant.DismissProposal").said("dismiss proposal")
 	lockAssistantUndoProposal    = newLockOp("assistant.UndoProposal").said("undo proposal")
+	lockAssistantReadFiling      = newLockOp("assistant.ReadFiling").said("read filing")
+	lockAssistantRecordFiling    = newLockOp("assistant.RecordFiling").said("record filing")
 )
 
 // Profile store transactions and the engine profile handlers that run them.

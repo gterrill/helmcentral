@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -423,5 +424,202 @@ func TestProposeChanges_NotApplicableIsRefusedOnACreate(t *testing.T) {
 	msg := proposeError(t, deps, fmt.Sprintf(`{"operations":[{"type":"maintenance_rule","action":"create","fields":{"equipment_id":%q,"description":"Belts","interval_months":12,"not_applicable":true}}]}`, gen.ID))
 	if !strings.Contains(msg, "not_applicable: only a profile job") {
 		t.Fatalf("got %q", msg)
+	}
+}
+
+// ── a log entry on an item, with an Inbox file (ADR 0326) ────────────────
+
+func TestProposeLogEntry_ExactlyOneOfRuleAndEquipment(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	for name, fields := range map[string]map[string]any{
+		"neither": {"performed_at": "2026-10-05"},
+		"both":    {"performed_at": "2026-10-05", "rule_id": "job:x", "equipment_id": e.port.ID},
+	} {
+		msg := proposeError(t, e.deps, opsArgs(changeOp{Type: "maintenance_log", Action: "create", Fields: fields}))
+		if !strings.Contains(msg, "exactly one of rule_id or equipment_id") {
+			t.Errorf("%s: %s", name, msg)
+		}
+	}
+	rule, err := e.docs.CreateMaintenanceRuleCmd(maintenanceRuleRequest{EquipmentID: &e.port.ID, Description: "Oil", IntervalMonths: iptr(12)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := proposeError(t, e.deps, opsArgs(changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{"rule_id": rule.ID, "kind": "repair", "performed_at": "2026-10-05"}}))
+	if !strings.Contains(msg, "kind") {
+		t.Errorf("kind with rule_id: %s", msg)
+	}
+}
+
+func TestProposeLogEntry_ForAnItemOrRuleTheSameProposalCreates(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	for name, ops := range map[string][]changeOp{
+		"rule": {
+			{Type: "maintenance_rule", Action: "create", Fields: map[string]any{"equipment_id": e.port.ID, "description": "Oil", "interval_months": 12}},
+			{Type: "maintenance_log", Action: "create", Fields: map[string]any{"rule_id": "$1", "performed_at": "2026-10-05"}},
+		},
+		"item": {
+			{Type: "equipment", Action: "create", Fields: map[string]any{"name": "Watermaker", "system": "water"}},
+			{Type: "maintenance_log", Action: "create", Fields: map[string]any{"equipment_id": "$1", "performed_at": "2026-10-05"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) { runPropose(t, e.deps, opsArgs(ops...)) })
+	}
+}
+
+func TestProposeLogEntry_SaysWhenNothingCheckedTheFileOrTheHours(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	unread := runPropose(t, e.deps, opsArgs(entryOp(e.port.ID, port, "2026-10-05", 1001.5)))
+	if got := notesOf(t, unread.Ops[0]); got != "The invoice wasn't read, so nothing here was checked against it." {
+		t.Errorf("unread %q", got)
+	}
+
+	// One figure the model listed isn't a number, so the other can't be trusted.
+	e.doer.reply = func(int, string) (string, error) {
+		return mateInvoiceReply("INVPORT", `[935,"965"]`, "1001.5"), nil
+	}
+	e.readInbox(t, port)
+	op := entryOp(e.port.ID, port, "2026-10-05", 1001.5)
+	if got := notesOf(t, runPropose(t, e.deps, opsArgs(op)).Ops[0]); !strings.Contains(got, "couldn't be read clearly, so they are blank") {
+		t.Errorf("unclear, blank %q", got)
+	}
+	op.Fields["meter_reading"] = float64(935)
+	if msg := proposeError(t, e.deps, opsArgs(op)); !strings.Contains(msg, "leave meter_reading out") {
+		t.Errorf("unclear, given %s", msg)
+	}
+	op.Fields["hours_confirmed"] = true
+	runPropose(t, e.deps, opsArgs(op))
+
+	e.doer.reply = func(int, string) (string, error) {
+		return mateInvoiceReply("INVGEN", `[]`, "503"), nil
+	}
+	gen := e.upload(t, "gen.pdf", "INVGEN", "GN7712345")
+	e.readInbox(t, gen)
+	given := entryOp(e.gen.ID, gen, "2026-10-05", 503)
+	given.Fields["meter_reading"] = float64(673)
+	if got := notesOf(t, runPropose(t, e.deps, opsArgs(given)).Ops[0]); !strings.Contains(got, "No engine hours were read from the invoice. Check this one.") {
+		t.Errorf("no hours %q", got)
+	}
+}
+
+func TestLogEntryForAnItemWritesWhatTheHandlerWrites(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	if _, err := e.docs.RecordHourMeterReset(e.gen.ID, 500, 0, "2026-01-01"); err != nil {
+		t.Fatal(err)
+	}
+	code, body := send(t, createMaintenanceLogEntryHandler, http.MethodPost,
+		`{"equipment_id":"`+e.gen.ID+`","kind":"repair","performed_at":"2026-10-05","hours":100,"who":"Example","description":"Pump","cost":12.5,"currency":"AUD"}`)
+	if code != http.StatusCreated {
+		t.Fatal(code, body)
+	}
+	p := e.propose(t, opsArgs(changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{
+		"equipment_id": e.gen.ID, "kind": "repair", "performed_at": "2026-10-05", "meter_reading": float64(100),
+		"who": "Example", "description": "Pump", "cost": 12.5, "currency": "AUD",
+	}}))
+	if _, err := e.apply(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := e.docs.ListMaintenanceLogEntries(maintenanceLogFilter{EquipmentID: e.gen.ID})
+	if err != nil || len(entries) != 2 {
+		t.Fatal(err, len(entries))
+	}
+	a, b := entries[0], entries[1]
+	a.ID, b.ID, a.CreatedAt, b.CreatedAt, a.UpdatedAt, b.UpdatedAt = "", "", time.Time{}, time.Time{}, time.Time{}, time.Time{}
+	if !reflect.DeepEqual(a, b) || a.Hours == nil || *a.Hours != 600 {
+		t.Errorf("handler and proposal differ, or hours unconverted:\n%+v\n%+v", a, b)
+	}
+}
+
+func TestProposeLogEntry_RefusesAnItemTheSerialContradicts(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, port)
+	msg := proposeError(t, e.deps, opsArgs(entryOp(e.starboard.ID, port, "2026-10-05", 1001.5)))
+	if !strings.Contains(msg, "Port engine") || !strings.Contains(msg, e.port.ID) || strings.Contains(msg, portSerial) {
+		t.Errorf("%s", msg)
+	}
+}
+
+func TestProposeLogEntry_OneFileGoesOnOneEntry(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, port, "2026-10-05", 1), entryOp(e.gen.ID, port, "2026-10-05", 1)))
+	if !strings.Contains(msg, "one file goes on one entry") {
+		t.Errorf("%s", msg)
+	}
+	two := entryOp(e.port.ID, port, "2026-10-05", 1)
+	two.Fields["inbox_file_ids"] = []any{port, "other"}
+	if msg := proposeError(t, e.deps, opsArgs(two)); !strings.Contains(msg, "at most 1") {
+		t.Errorf("%s", msg)
+	}
+	gif := uploadInboxGIF(t)
+	if msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, gif, "2026-10-05", 1))); !strings.Contains(msg, "only JPEG or PNG photos or a PDF can go on a log entry; this one is a GIF") {
+		t.Errorf("%s", msg)
+	}
+	if msg := proposeError(t, e.deps, opsArgs(entryOp(e.port.ID, "nope", "2026-10-05", 1))); !strings.Contains(msg, "read_inbox") {
+		t.Errorf("%s", msg)
+	}
+}
+
+func TestProposeLogEntry_HoursStayBlankWhileTheInvoiceDisagrees(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	e.readInbox(t, port)
+	op := func(reading float64, confirmed bool) changeOp {
+		o := entryOp(e.port.ID, port, "2026-10-05", 1001.5)
+		o.Fields["meter_reading"] = reading
+		if confirmed {
+			o.Fields["hours_confirmed"] = true
+		}
+		return o
+	}
+	for name, o := range map[string]changeOp{"unconfirmed": op(965, false), "another figure": op(900, true)} {
+		if msg := proposeError(t, e.deps, opsArgs(o)); !strings.Contains(msg, "935 h and 965 h") {
+			t.Errorf("%s: %s", name, msg)
+		}
+	}
+	p := runPropose(t, e.deps, opsArgs(op(965, true)))
+	if !strings.Contains(notesOf(t, p.Ops[0]), "965 h is the one you confirmed") {
+		t.Errorf("%q", notesOf(t, p.Ops[0]))
+	}
+}
+
+func TestProposeLogEntry_CardLinesComeFromTheStoredRead(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
+	gen := e.upload(t, "gen.pdf", "INVGEN", "GN7712345")
+	e.readInbox(t, port)
+	e.readInbox(t, gen)
+
+	p := runPropose(t, e.deps, opsArgs(entryOp(e.port.ID, port, "2026-10-05", 1001.5), entryOp(e.gen.ID, gen, "2026-10-05", 503)))
+	want := "Log a service on Port engine: 5 Oct 2026, by Example Diesel, AUD 1001.50, with port.pdf attached"
+	if p.Ops[0].Description != want {
+		t.Errorf("description %q", p.Ops[0].Description)
+	}
+	wantNotes := "Matched by the serial number on the invoice.\n" +
+		"The invoice prints 935 h and 965 h, so the hours are blank. Add the right one to the entry afterwards.\n" +
+		"Work date from the invoice's header. The invoice is dated 20 Oct 2026."
+	if got := notesOf(t, p.Ops[0]); got != wantNotes {
+		t.Errorf("notes %q", got)
+	}
+	if got := notesOf(t, p.Ops[1]); !strings.HasPrefix(got, "No serial match. Check this is the right item.") {
+		t.Errorf("notes %q", got)
+	}
+	raw, _ := json.Marshal(p)
+	for _, leak := range []string{portSerial, "GN7712345", "555111222", invoiceAccount} {
+		if strings.Contains(string(raw), leak) {
+			t.Errorf("the proposal holds %q: %s", leak, raw)
+		}
+	}
+
+	differs := entryOp(e.port.ID, port, "2026-10-20", 900)
+	got := notesOf(t, runPropose(t, e.deps, opsArgs(differs)).Ops[0])
+	for _, note := range []string{"The invoice says 5 Oct 2026.", "The invoice says AUD 1001.50."} {
+		if !strings.Contains(got, note) {
+			t.Errorf("missing %q in %q", note, got)
+		}
+	}
+	if strings.Contains(got, "Work date from") {
+		t.Errorf("a basis note about a date Mate did not use: %q", got)
 	}
 }

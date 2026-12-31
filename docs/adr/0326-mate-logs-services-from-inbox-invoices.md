@@ -1,0 +1,117 @@
+# ADR 0326: Mate logs services from Inbox invoices
+
+## Status
+
+Accepted (2026-12-31). Builds on
+[ADR 0316](0316-an-inbox-invoice-starts-a-service-log-entry.md), which files an
+Inbox file onto a log entry, [ADR 0318](0318-mate-reads-an-inbox-invoice.md),
+which reads an invoice, and [ADR 0158](0158-mate-changes-records-through-changesets.md),
+which lets Mate propose changes.
+
+## Context
+
+"There are three invoices in the Inbox, for the port engine, the starboard engine
+and the generator. Create the service records and attach each document." Mate
+could do none of it. It could not see the Inbox, a proposed log entry had to
+complete a scheduled job, and no proposal could carry a file. The operator read
+each invoice with the Inbox's button and saved three forms.
+
+## Decision
+
+**Mate reads each invoice, proposes one card, and one Apply saves the entries and
+files the PDFs.**
+
+### What Mate reads
+
+`read_inbox` lists the waiting files, newest first, 30 at most. With an id it reads
+that one file through the reader the Inbox's button uses, so the same text is
+blanked and the same checks run. No outside assistant can call it: the read spends
+the operator's OpenRouter key, and the files are whatever a phone shared.
+
+Mate gets checked values: date and its basis, who, cost, currency, description,
+the item whose serial the invoice prints, and every engine hours figure. It never
+gets the invoice's text, a serial or an account number. A recorded serial or long
+number inside a description is removed on the boat before Mate sees it.
+
+The document model now lists every hours figure it finds. `hours` is set only when
+they agree. The Inbox's own button still fills no hours into the form.
+
+The boat keeps the model's answer on the Inbox row and pays for it once. It works
+out the serial match and the date from the header again on each read, because the
+operator may have recorded a serial since. The read is deleted with the row.
+
+### What Mate may propose
+
+A `maintenance_log` create takes exactly one of `rule_id` or `equipment_id`. An
+entry with `equipment_id` goes through the same transaction command as
+`POST /api/inventory/maintenance/log`, so validation and the meter-to-engine-hours
+conversion cannot drift apart. It can name one Inbox file.
+
+The server refuses a proposal, at propose time, when:
+
+- the invoice's serial belongs to another item;
+- two entries name the same file;
+- the invoice prints conflicting hours and Mate gives a reading, unless the
+  reading is one of the printed figures and `hours_confirmed` records that the
+  operator chose it;
+- the file is not a JPEG, PNG or PDF, or is not in the Inbox.
+
+A scheduled job the invoice shows as done is ticked with a `maintenance_rule`
+update in the same proposal. No second log entry is written, so the cost counts
+once. The card says what the tick replaces: "(was 26 Jan 2026 at 700 h)".
+
+### What the card says
+
+The server writes each entry's line and notes from the stored read, never from
+Mate's words:
+
+> Log a service on Port engine: 5 Oct 2026, by Harbour Diesel, AUD 1234.50, with
+> port.pdf attached
+
+Notes say whether the serial matched, that conflicting hours were left blank, that
+the date is the invoice date, and that the invoice says something other than what
+Mate proposed. A file Mate attaches without reading gets one note: nothing was
+checked against it. A listed hours figure that isn't a number counts as a
+conflict, and a reading Mate gives when the invoice printed none is flagged.
+
+### Why filing comes after the commit
+
+Filing cannot run inside the transaction that writes the entries. That transaction
+holds the record store's mutex, filing takes the content lock and then the same
+mutex, and the Inbox store is a second connection to the database. So Apply writes
+each file into the proposal's result as `waiting`, commits, releases the lock, and
+files. Each file ends as `attached` or `not_attached` with a reason. Apply answers
+200 either way, because the entries are saved. One request files at a time, and
+`attached` is never changed back.
+
+## When it goes wrong
+
+| What happens | What the operator gets |
+|---|---|
+| A file is binned or filed before Apply | The proposal is stale, naming the file. Nothing is written. |
+| Another request is filing the file | 423, "port.pdf is being filed right now. Try again in a moment." The proposal stays pending. |
+| Filing fails after the save | The entry stays. The file says why. Apply again retries only unfiled files. |
+| The helm restarts between save and filing | The file stays `waiting`. Apply again files it. |
+| The file has left the Inbox | Not attached, and not retried, unless its bytes are already on the entry. |
+| The log entry has been deleted | Not attached, and not retried. |
+| A photo, a scan, or Mate is off | `read_inbox` says why. No values are read. |
+
+423 rather than 409 because the card treats a 409 as a stale proposal and takes
+Apply away.
+
+## Rejected
+
+- **A record type for Inbox files.** The changeset only depends on a file. A type
+  would show the Inbox to `list_records` and need its own card refresh.
+- **Filing inside the transaction.** It deadlocks on the store's mutex.
+- **Creating maintenance rules from an invoice.** An item with no rules gets no
+  job ticks.
+
+## Consequences
+
+- The Inbox and the records must share one database file. A proposal that attaches
+  a file fails with an error if they do not.
+- An entry takes one file from a proposal.
+- Mate's prompt carries the judgement the server cannot check: that "inspected" is
+  not "replaced", and which item an invoice with no serial means. The operator
+  checks both on the card.

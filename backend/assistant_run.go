@@ -2089,8 +2089,30 @@ func assistantProposalHistoryBlock(p assistantProposal) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n\n[Proposal %s (%s)]", p.Status, status)
-	for _, op := range p.Ops {
+	var res changeResult
+	if len(p.Result) > 0 {
+		if err := json.Unmarshal(p.Result, &res); err != nil {
+			log.Printf("assistant: read proposal %s result for history: %v", p.ID, err)
+		}
+	}
+	for i, op := range p.Ops {
 		b.WriteString("\n- " + op.Description)
+		if len(op.Notes) > 0 {
+			b.WriteString("\n  " + strings.Join(op.Notes, " "))
+		}
+		if i >= len(res.Ops) {
+			continue
+		}
+		for _, f := range res.Ops[i].Files {
+			switch f.Status {
+			case proposalFileAttached:
+				fmt.Fprintf(&b, "\n  %s: attached", f.Filename)
+			case proposalFileNotAttached:
+				fmt.Fprintf(&b, "\n  %s: NOT attached: %s", f.Filename, f.Reason)
+			default:
+				fmt.Fprintf(&b, "\n  %s: not attached yet, still waiting", f.Filename)
+			}
+		}
 	}
 	return b.String()
 }

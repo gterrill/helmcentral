@@ -165,6 +165,7 @@ var mcpToolPolicies = []mcpToolPolicy{
 	{Name: "search_web", Plain: "", Status: mcpNever, Reason: "Calls OpenRouter and spends the operator's key."},
 	{Name: "search_documents", Plain: "", Status: mcpNever, Reason: "Semantic search embeds the query through OpenRouter and spends the key, and what documents may leave the boat is undecided."},
 	{Name: "read_document", Plain: "", Status: mcpNever, Reason: "What documents may leave the boat is undecided."},
+	{Name: "read_inbox", Plain: "", Status: mcpNever, Reason: "Reads invoices waiting in the Inbox through Mate, which spends the key; what files hold is not an outside assistant's."},
 	{Name: "list_records", Plain: "", Status: mcpNever, Reason: "Reaches every record type, the vessel record among them, and so the owner's contact details."},
 	{Name: "get_record", Plain: "", Status: mcpNever, Reason: "Reaches every record type, the vessel record among them, and so the owner's contact details."},
 	{Name: "describe_record_type", Plain: "", Status: mcpNever, Reason: "Exists to prepare proposals, which are never offered."},

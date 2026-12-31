@@ -129,6 +129,9 @@ type assistantToolDeps struct {
 	// is, so both tools report a plain error rather than panicking when
 	// it's unset.
 	documents func() *documentStore
+	// inbox is the Inbox (ADR 0279) read_inbox lists and reads. nil, or a nil
+	// store, makes the tool fail plainly.
+	inbox func() *inboxStore
 	// documentSearchReadiness is search_documents' seam into
 	// hybridDocumentSearch's semantic side (E1d, documents_hybrid.go) -
 	// checkAssistantReadiness's own signature, mirroring documentIndexer's
@@ -382,6 +385,7 @@ func assistantProductionToolDeps(settingsPath string) assistantToolDeps {
 		legPace:           learnedPaceModel,
 		help:              func() []helpPage { return globalHelp },
 		documents:         func() *documentStore { return globalDocumentStore },
+		inbox:             func() *inboxStore { return globalInboxStore },
 		documentSearchReadiness: func() (assistantReadiness, string, error) {
 			return checkAssistantReadiness(settingsPath)
 		},
@@ -622,6 +626,7 @@ var mateTools = []mateTool{
 	mateToolReadHelp,
 	mateToolSearchDocuments,
 	mateToolReadDocument,
+	mateToolReadInbox,
 	mateToolSearchConversations,
 	mateToolReadConversation,
 	mateToolGetNearbyVessels,
