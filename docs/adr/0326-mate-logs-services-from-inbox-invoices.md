@@ -88,7 +88,9 @@ job is ticked. A job two invoices cover takes the later date, once. The card
 leaves a job alone, and says so, when:
 
 - it was last done later than the invoice's date;
-- it was done on that date and the invoice adds no hours;
+- it was done on that date, unless it has no hours recorded and the invoice
+  gives a reading;
+- it has hours and no last done date, and the invoice's reading is lower;
 - it is marked not applicable;
 - it has a fixed due date and the invoice can't complete it, for want of an
   hours reading or a new due date.

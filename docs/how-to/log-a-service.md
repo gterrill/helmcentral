@@ -128,9 +128,11 @@ You need Mate set up, and write access to apply the card.
       being logged. It stays in the Inbox.
     - Jobs: "Not ticked: Port engine · Fuel filters, already done 3 Nov 2026."
       A job is left alone when it was already done later than the invoice's
-      date, or on that date with no new hours to add. It's also left alone when
-      it's marked not applicable, or when it has a fixed due date that the invoice
-      can't move on.
+      date. It's left alone on that same date too, unless it has no hours yet and
+      the invoice gives them. A job with hours but no date is left alone when
+      the invoice's hours are lower. A job is also left alone when it's marked
+      not applicable, or when it has a fixed due date that the invoice can't move
+      on.
 
 6. Tap **Apply**. The entries are saved first, then each file moves from the
    Inbox onto its entry. The card says for each file whether it's attached.

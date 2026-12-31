@@ -236,8 +236,20 @@ func (d assistantToolDeps) readInvoiceToLog(ctx context.Context, c *invoiceCall,
 	if err != nil {
 		return err
 	}
+	cantLog := func(why string) {
+		c.refuse("%s.file: %s can't be logged here (%s): put it in left_out and tell the operator, or use propose_changes with the date the operator gave", v.at, name, strings.TrimSuffix(why, "."))
+	}
 	if !have {
-		c.refuse("%s.file: %s hasn't been read; read it with read_inbox first", v.at, name)
+		// A photo or a scan is never stored, however often it is read.
+		_, why, err := inboxTextOrWhy(ctx, it)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			cantLog(why)
+		} else {
+			c.refuse("%s.file: %s hasn't been read; read it with read_inbox first, and if that gives not_read, put it in left_out", v.at, name)
+		}
 		return nil
 	}
 	// Worked out again, so a serial recorded since the read is used.
@@ -250,7 +262,7 @@ func (d assistantToolDeps) readInvoiceToLog(ctx context.Context, c *invoiceCall,
 		why = "no date was read from it"
 	}
 	if why != "" {
-		c.refuse("%s.file: %s can't be logged here (%s): put it in left_out and tell the operator, or use propose_changes with the date the operator gave", v.at, name, strings.TrimSuffix(why, "."))
+		cantLog(why)
 		return nil
 	}
 	v.facts = facts
@@ -348,10 +360,15 @@ func jobNotTicked(records *documentStore, rule effectiveMaintenanceRule, v *invo
 		return "marked not applicable", nil
 	case rule.LastDoneAt > day:
 		return "already done " + formatProposalDate(rule.LastDoneAt), nil
-	case rule.LastDoneAt == day:
-		adds, err := addsHours(records, rule, v)
-		if err != nil || !adds {
-			return "already done " + formatProposalDate(rule.LastDoneAt), err
+	// The same day is taken for the same job, unless only the invoice says
+	// what the hours were.
+	case rule.LastDoneAt == day && (rule.LastDoneHours != nil || v.hours == nil):
+		return "already done " + formatProposalDate(rule.LastDoneAt), nil
+	case rule.LastDoneAt == "" && rule.LastDoneHours != nil && v.hours != nil:
+		// With no date to compare, the hours say which came later.
+		lower, err := readsLower(records, *rule.LastDoneHours, v)
+		if err != nil || lower {
+			return "it already has a higher reading", err
 		}
 	}
 	if rule.FixedDueDate == "" {
@@ -369,14 +386,8 @@ func jobNotTicked(records *documentStore, rule effectiveMaintenanceRule, v *invo
 	return "", err
 }
 
-// addsHours says the invoice has a reading the job's last done doesn't hold.
-func addsHours(records *documentStore, rule effectiveMaintenanceRule, v *invoiceToLog) (bool, error) {
-	if v.hours == nil {
-		return false, nil
-	}
-	if rule.LastDoneHours == nil {
-		return true, nil
-	}
+// readsLower says the invoice's reading, as true hours, is under had.
+func readsLower(records *documentStore, had float64, v *invoiceToLog) (bool, error) {
 	day, err := time.Parse("2006-01-02", v.facts.PerformedAt)
 	if err != nil {
 		return false, fmt.Errorf("parse performed_at: %w", err)
@@ -387,11 +398,11 @@ func addsHours(records *documentStore, rule effectiveMaintenanceRule, v *invoice
 		hours, err = convertGaugeHoursToTrueTx(q, v.item.ID, *v.hours, day)
 		return err
 	})
-	return hours != *rule.LastDoneHours, err
+	return hours < had, err
 }
 
-// checkLeftOff refuses a call that says nothing of a waiting file that was read
-// and can be logged.
+// checkLeftOff refuses a call that says nothing of a waiting file that was
+// read, whether or not it can be logged.
 func (c *invoiceCall) checkLeftOff(inbox *inboxStore, waiting []inboxItem, invoices []*invoiceToLog, leftOut []inboxItem) error {
 	short := shortInboxIDs(inboxIDs(waiting))
 	var missing []string
@@ -408,9 +419,14 @@ func (c *invoiceCall) checkLeftOff(inbox *inboxStore, waiting []inboxItem, invoi
 		if err != nil {
 			return err
 		}
-		if have && stored.Facts.PerformedAt != "" {
-			missing = append(missing, short[it.ID]+" ("+it.Filename+")")
+		if !have {
+			continue
 		}
+		why := ""
+		if stored.Facts.PerformedAt == "" {
+			why = ", no date was read from it: list it in left_out"
+		}
+		missing = append(missing, short[it.ID]+" ("+it.Filename+why+")")
 	}
 	if len(missing) > 0 {
 		c.refuse("not on the card: %s; add each to invoices, or list it in left_out if the operator did not ask for it", strings.Join(missing, ", "))

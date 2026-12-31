@@ -228,7 +228,11 @@ func TestAssistantBudget_TheForcedFinalIsToldThereIsNoCard(t *testing.T) {
 
 func TestDraftCheck_NoCardNoClaim(t *testing.T) {
 	call := func(err string) mateRunCall {
-		return mateRunCall{call: openRouterToolCall{Function: openRouterToolCallFunction{Name: "propose_changes"}}, err: err}
+		c := mateRunCall{call: openRouterToolCall{Function: openRouterToolCallFunction{Name: "propose_changes"}}, err: err}
+		if err == "" {
+			c.result = `{"proposal":{"id":"p","status":"pending","ops":[{"type":"maintenance_rule","action":"create"}]}}`
+		}
+		return c
 	}
 	refused := mateRunRecord{call("bad date"), call("bad item")}
 	claims := []string{

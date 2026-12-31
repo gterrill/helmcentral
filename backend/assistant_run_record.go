@@ -1,6 +1,9 @@
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // mateRunCall is one tool call a run made and what came of it. err is why the
 // call failed or never ran, "" when it ran; result is what it returned. A call
@@ -92,19 +95,36 @@ func (r mateRunRecord) succeeded(name string) []mateRunCall {
 	return out
 }
 
-// noCard reports whether a proposal tool was called this run and none
-// succeeded, so the reply has no card under it.
+// noCard reports whether a proposal tool was refused this run and no call of
+// any tool left a card to tap Apply on.
 func (r mateRunRecord) noCard() bool {
-	tried := false
+	refused := false
 	for _, c := range r {
-		if isProposalTool(c.call.Function.Name) {
-			if c.ok() {
-				return false
-			}
-			tried = true
+		switch {
+		case !c.ok():
+			refused = refused || isProposalTool(c.call.Function.Name)
+		case c.waitsForApply():
+			return false
 		}
 	}
-	return tried
+	return refused
+}
+
+// waitsForApply reports whether what the call returned puts a pending card
+// under the reply. A fact kept at once has a card too, with nothing to apply.
+func (c mateRunCall) waitsForApply() bool {
+	tool := lookupMateTool(c.call.Function.Name)
+	if tool == nil || tool.collect == nil {
+		return false
+	}
+	var reply assistantReply
+	// An unreadable result has already failed the run where it was collected.
+	if err := tool.collect(c.result, &reply); err != nil {
+		return false
+	}
+	return slices.ContainsFunc(reply.Proposals, func(p assistantProposal) bool {
+		return p.Status == assistantProposalPending
+	})
 }
 
 // producedSince reports whether any call from index n on ran without error.

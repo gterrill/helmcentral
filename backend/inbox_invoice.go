@@ -474,6 +474,17 @@ func inboxInvoiceText(ctx context.Context, it inboxItem) (text, notSent string, 
 	return doc.Markdown, "", nil
 }
 
+// inboxTextOrWhy is inboxInvoiceText for Mate's chat tools, where everything
+// that stops a file being read is a reason in words.
+func inboxTextOrWhy(ctx context.Context, it inboxItem) (text, why string, err error) {
+	text, why, err = inboxInvoiceText(ctx, it)
+	var refused inboxHTTPError
+	if errors.As(err, &refused) {
+		return "", refused.msg, nil
+	}
+	return text, why, err
+}
+
 // askInvoice redacts the files' text and asks Mate about it. cut is the index
 // of each file read only in part, filled in whether or not the ask worked.
 func askInvoice(ctx context.Context, sess inboxMateSession, files []invoiceFile) (reply inboxInvoiceReply, cut []int, err error) {

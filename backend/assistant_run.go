@@ -371,7 +371,7 @@ const assistantForcedFinalInstruction = "There is no more time to check anything
 
 // assistantForcedFinalNoCardText is added to that when every attempt at a
 // proposal was refused (ADR 0326).
-const assistantForcedFinalNoCardText = "Every attempt to make a proposal was refused, so there is no card: don't mention Apply, say what was not logged and why."
+const assistantForcedFinalNoCardText = "Every attempt to make a proposal was refused, so there is no card with an Apply button: don't mention Apply, say what was not logged and why."
 
 // assistantForcedFinalToolLogEntry records one tool call this run already
 // made and the result it got back, kept so the forced final round (see run)
@@ -2133,6 +2133,9 @@ func assistantProposalHistoryBlock(p assistantProposal) string {
 				fmt.Fprintf(&b, "\n  %s: not attached yet, still waiting", f.Filename)
 			}
 		}
+	}
+	if len(p.Notes) > 0 {
+		b.WriteString("\n" + strings.Join(p.Notes, " "))
 	}
 	return b.String()
 }

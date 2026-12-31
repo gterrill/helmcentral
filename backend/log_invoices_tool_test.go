@@ -468,17 +468,28 @@ func TestLogInvoicesIsNotForOutsideAssistants(t *testing.T) {
 
 func TestDraftCheck_EitherProposalToolMakesACard(t *testing.T) {
 	call := func(tool, err string) mateRunCall {
-		return mateRunCall{call: openRouterToolCall{Function: openRouterToolCallFunction{Name: tool}}, err: err}
+		c := mateRunCall{call: openRouterToolCall{Function: openRouterToolCallFunction{Name: tool}}, err: err}
+		if err == "" {
+			c.result = `{"proposal":{"id":"p","status":"pending","ops":[{"type":"maintenance_rule","action":"create"}]}}`
+		}
+		return c
 	}
 	refused := call("log_invoices", "left off")
+	// A fact the skipper asked for is kept at once: its card has no Apply.
+	kept := call("remember_fact", "")
+	kept.result = `{"saved":true,"proposal":{"id":"k","status":"applied","ops":[{"type":"memory","action":"create"}]}}`
 	for name, c := range map[string]struct {
 		run  mateRunRecord
 		want bool
 	}{
-		"only log_invoices refused": {mateRunRecord{refused}, true},
-		"then propose_changes":      {mateRunRecord{refused, call("propose_changes", "")}, false},
-		"then log_invoices":         {mateRunRecord{refused, call("log_invoices", "")}, false},
-		"propose refused, log ok":   {mateRunRecord{call("propose_changes", "no"), call("log_invoices", "")}, false},
+		"only log_invoices refused":   {mateRunRecord{refused}, true},
+		"then propose_changes":        {mateRunRecord{refused, call("propose_changes", "")}, false},
+		"then log_invoices":           {mateRunRecord{refused, call("log_invoices", "")}, false},
+		"propose refused, log ok":     {mateRunRecord{call("propose_changes", "no"), call("log_invoices", "")}, false},
+		"then save_place":             {mateRunRecord{refused, call("save_place", "")}, false},
+		"then a fact's card":          {mateRunRecord{refused, call("remember_fact", "")}, false},
+		"then a kept fact":            {mateRunRecord{refused, kept}, true},
+		"a fact's card, none refused": {mateRunRecord{call("remember_fact", "")}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := c.run.noCard(); got != c.want {

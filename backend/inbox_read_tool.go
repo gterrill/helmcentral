@@ -191,12 +191,8 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	facts.Filename = it.Filename
 	ctx, cancel := context.WithTimeout(ctx, inboxInvoiceDeadline)
 	defer cancel()
-	text, notSent, err := inboxInvoiceText(ctx, it)
-	var refused inboxHTTPError
+	text, notSent, err := inboxTextOrWhy(ctx, it)
 	switch {
-	case errors.As(err, &refused):
-		facts.NotRead = refused.msg
-		return facts, nil
 	case err != nil:
 		return facts, err
 	case notSent != "":
