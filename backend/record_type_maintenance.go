@@ -629,7 +629,7 @@ func maintenanceLogRecordType() *recordType {
 		List:     listMaintenanceLogEntries,
 		Create:   createMaintenanceLogRecord,
 		Watch:    watchMaintenanceLog,
-		Display:  hideLogWriteOnlyFields,
+		Display:  hideFieldsInLogLine,
 		Describe: describeMaintenanceLog,
 		Href:     func(recordSnapshot) string { return "/inventory/maintenance" },
 	}
@@ -935,13 +935,17 @@ func watchMaintenanceLog(q sqlQueryer, fields fieldSet) ([]recordWatch, error) {
 	return watches, nil
 }
 
-// hideLogWriteOnlyFields keeps ids and the operator's confirmation off the
-// card's field list; the description names the file, the item and the job.
-func hideLogWriteOnlyFields(op changeOp, _, _ *recordSnapshot) (map[string]any, map[string]any, error) {
+// logFieldsNotListed are off the card's field list: ids and the operator's
+// confirmation, and what describeMaintenanceLog's line already says.
+var logFieldsNotListed = []string{
+	inboxFileIDs, "hours_confirmed", "rule_id", "equipment_id",
+	"kind", "performed_at", "meter_reading", "who", "cost", "currency",
+}
+
+func hideFieldsInLogLine(op changeOp, _, _ *recordSnapshot) (map[string]any, map[string]any, error) {
 	after := maps.Clone(op.After)
-	delete(after, inboxFileIDs)
-	delete(after, "hours_confirmed")
-	delete(after, "rule_id")
-	delete(after, "equipment_id")
+	for _, name := range logFieldsNotListed {
+		delete(after, name)
+	}
 	return op.Before, after, nil
 }

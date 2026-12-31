@@ -672,6 +672,23 @@ func TestProposeLogEntry_CardListsNoIds(t *testing.T) {
 	}
 }
 
+// The line already gives the date, hours, supplier and cost, so a card of three
+// invoices lists only what the line leaves out.
+func TestProposeLogEntry_CardDoesNotRepeatTheLine(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	p := runPropose(t, e.deps, opsArgs(changeOp{Type: "maintenance_log", Action: "create", Fields: map[string]any{
+		"equipment_id": e.gen.ID, "performed_at": "2026-10-05", "meter_reading": 673, "who": "Example Diesel",
+		"cost": 863.7, "currency": "AUD", "kind": "repair", "description": "Replaced the impeller",
+	}}))
+	if got := p.Ops[0].After; len(got) != 1 || got["description"] != "Replaced the impeller" {
+		t.Errorf("card lists %v, want only the description", got)
+	}
+	want := "Log a repair on " + e.gen.Name + ": 5 Oct 2026, at 673 h (meter), by Example Diesel, AUD 863.70"
+	if p.Ops[0].Description != want {
+		t.Errorf("line %q, want %q", p.Ops[0].Description, want)
+	}
+}
+
 func TestProposeLogEntry_CardLinesComeFromTheStoredRead(t *testing.T) {
 	e := newMateInvoiceEnv(t)
 	port := e.upload(t, "port.pdf", "INVPORT", portSerial)
