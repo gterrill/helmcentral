@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-09-23).
+Accepted (2026-09-23). Sections 5 and 7 are superseded for Current Conditions by
+[ADR 0327](0327-one-rain-answer-from-radar-and-forecast.md): the backend writes the
+rain line, and the strip is drawn only for a real nowcast.
 
 ## Context
 

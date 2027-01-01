@@ -24,7 +24,7 @@ describe('useNavigationGuard', () => {
     renderHook(() => {
       const r = useAppRouter()
       useNavigationGuard(guard())
-      useLayoutEffect(() => { moved = r.navigate({ panel: 'radar' }) }, [r])
+      useLayoutEffect(() => { moved = r.navigate({ panel: 'anchor-watch' }) }, [r])
     }, { wrapper })
     expect(moved).toBe(false)
     expect(router.getSnapshot().pending).not.toBeNull()
@@ -64,7 +64,7 @@ describe('useNavigationGuard', () => {
     })
     rerender({ blocks: second })
 
-    expect(router.navigate({ panel: 'radar' })).toBe(true)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(true)
     expect(first).not.toHaveBeenCalled()
     expect(second).toHaveBeenCalled()
   })

@@ -17,7 +17,6 @@ import {
   Eye,
   Sparkles,
   MonitorPlay,
-  Wind,
   Wrench,
 } from 'lucide-react'
 import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -27,7 +26,7 @@ import { useInboxCount } from '@/hooks/use-inbox'
 import { useJobsCount } from '@/hooks/use-jobs-count'
 import { LiveAlarmBanner } from '@/components/live-alarm-banner'
 import { LiveDisplayShell } from '@/components/display-shell'
-import { isForecastPageLoaded, LiveAlarmsDrawer, LiveAnchorWatchDrawer, LiveForecastPage, LiveRadarDrawer, prefetchForecastPage } from '@/components/live-drawers'
+import { isForecastPageLoaded, LiveAlarmsDrawer, LiveAnchorWatchDrawer, LiveForecastPage, prefetchForecastPage } from '@/components/live-drawers'
 import { LiveSignalKDiscoveryPrompt } from '@/components/signalk-discovery-prompt'
 import { WidgetHost, type WidgetHostActions } from '@/components/widget-host'
 import { VesselStatusBar } from '@/components/vessel-status-bar'
@@ -221,7 +220,7 @@ const JobsNavBadge = memo(function JobsNavBadge() {
 /**
  * Ordered the way the boat is actually run, not the order the panels were
  * built in: what you want at a glance underway first (Alarms, Anchor Watch,
- * Forecast, Windy), then the reference material you go and look
+ * Forecast), then the reference material you go and look
  * something up in (Documents, Inventory, Mate), then the rows you touch once
  * and leave alone (Wall displays, Settings). ADR 0123 put Inventory right
  * after Documents rather than after Passages - the equipment registry links
@@ -243,8 +242,6 @@ const PANEL_NAV_ITEMS: Array<{ id: Exclude<PanelId, 'display'>; label: string; i
   { id: 'alarms', label: 'Alarms', icon: BellRing },
   { id: 'anchor-watch', label: 'Anchor Watch', icon: Anchor },
   { id: 'forecast', label: 'Forecast', icon: CloudSun },
-  // The id stays 'radar', and so does the /radar address, so saved links work.
-  { id: 'radar', label: 'Windy', icon: Wind },
   { id: 'inbox', label: 'Inbox', icon: Inbox },
   { id: 'passages', label: 'Passages', icon: Ship },
   { id: 'watches', label: 'Watches', icon: Eye },
@@ -1573,7 +1570,6 @@ function AppShell() {
     switch (panel) {
       case 'forecast': return 'forecast'
       case 'alarms': return 'alarms'
-      case 'radar': return 'Windy'
       case 'assistant': return 'Mate'
       case 'settings': return 'settings'
       case 'anchor-watch': return 'anchor watch'
@@ -1600,8 +1596,6 @@ function AppShell() {
             onOpenMateReview={(conversationId) => navigate({ panel: 'assistant', conversationId })}
           />
         )
-      case 'radar':
-        return <LiveRadarDrawer />
       case 'assistant':
         return (
           <AssistantDrawer

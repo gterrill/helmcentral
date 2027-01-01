@@ -190,6 +190,45 @@ func (l *coastlineLoader) inBox(south, west, north, east float64) ([]shorelineLi
 	return out, nil
 }
 
+// boxCoastline sorts the squares a box touches into what can be drawn and what
+// cannot. Unlike inBox it does not fail when some are missing: a drawing may
+// have holes, as long as it names them.
+type boxCoastline struct {
+	// Held are the ready squares, Inland the never downloaded ones that hold no
+	// coastline because they are all land, Missing the rest. Each is in the
+	// store's order.
+	Held, Inland, Missing []coverageSquare
+	// Stamp changes when a held square is downloaded again or a square arrives.
+	Stamp string
+}
+
+// squaresInBoxHeld reads which squares of a box are held, without their lines.
+func (l *coastlineLoader) squaresInBoxHeld(south, west, north, east float64) (boxCoastline, error) {
+	if err := l.ready(); err != nil {
+		return boxCoastline{}, err
+	}
+	needed, err := squaresInBox(south, west, north, east)
+	if err != nil {
+		return boxCoastline{}, err
+	}
+	var out boxCoastline
+	var held []coastlineSquareRecord
+	for _, sq := range sortedSquares(needed) {
+		rec, ok := l.byKey[sq]
+		switch {
+		case ok && rec.Status == coastlineStatusReady:
+			out.Held = append(out.Held, sq)
+			held = append(held, rec)
+		case squareInland(sq):
+			out.Inland = append(out.Inland, sq)
+		default:
+			out.Missing = append(out.Missing, sq)
+		}
+	}
+	out.Stamp = stampOfRecords(held)
+	return out, nil
+}
+
 // RouteOverWater is the shortest path over water between two positions,
 // from the coastline held on board. It never returns the straight line in
 // place of a route: when the coastline it needs is missing, an end point is

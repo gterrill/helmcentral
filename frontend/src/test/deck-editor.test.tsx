@@ -227,11 +227,11 @@ describe('DeckEditor', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Stub: outline Lazarette' }))
     await waitFor(() => expect(router.hasGuards()).toBe(true))
     expect(router.navigate({ panel: 'inventory', route: { view: 'deck', id: 'd1' } })).toBe(true)
-    expect(router.navigate({ panel: 'radar' })).toBe(false)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(false)
     expect(router.getSnapshot().pending).toMatchObject({ kind: 'dirty' })
     await act(async () => { await router.saveAndContinue() })
     expect(calls('PUT', '/api/inventory/decks/d1/layout')).toHaveLength(1)
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
   })
 
   it('shows the plain viewer, not the drawing surface, when read-only', async () => {

@@ -258,28 +258,6 @@ export const WEATHER_FORECAST = {
       "is_daylight": false
     }
   ],
-  "next_hour": {
-    "start": "2026-10-27T06:45:00Z",
-    "step_minutes": 15,
-    "source": "hourly",
-    "points": [
-      {
-        "time": "2026-10-27T06:45:00Z",
-        "chance_pct": 1,
-        "mm_per_h": 0
-      },
-      {
-        "time": "2026-10-27T07:00:00Z",
-        "chance_pct": 1,
-        "mm_per_h": 0
-      },
-      {
-        "time": "2026-10-27T07:15:00Z",
-        "chance_pct": 1,
-        "mm_per_h": 0
-      }
-    ]
-  },
   "summary": "Clear conditions will continue all day. Winds around 6 kts with gusts up to 22 kts.",
   "provider": "open-meteo",
   "cached": true,

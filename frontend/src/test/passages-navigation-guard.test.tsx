@@ -53,7 +53,7 @@ describe('passage details navigation guard', () => {
     const { wrapper, router } = testRouter('/passages/p1')
     render(passagePanel, { wrapper })
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Delivery' } })
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     const pending = router.getSnapshot().pending
     expect(pending?.save).not.toBeNull()
     await act(async () => { await pending!.save!() })

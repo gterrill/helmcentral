@@ -26,6 +26,12 @@ const compressionMinLength = 1024
 // route rename shows up as a test failure instead of a silently stale skip
 // list.
 var noCompressRoutePatterns = map[string]bool{
+	// Rain radar's PNGs (rain_handlers.go): already compressed. Its shoreline
+	// JSON is not, and stays off this list.
+	"/api/rain-radar/:set/frame/:id/:mode": true,
+	"/api/rain-radar/:set/cover":           true,
+	"/api/rain-map/:base/land":             true,
+
 	// /api/stream and /api/logs/stream used to sit here too, on the theory
 	// that gzip's own MinLength buffering (1KB, below) might withhold a
 	// small SSE frame until enough of them piled up to cross that

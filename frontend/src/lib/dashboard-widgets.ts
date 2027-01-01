@@ -21,6 +21,7 @@ export const DASHBOARD_WIDGET_IDS = [
   'current-conditions',
   'forecast-conditions',
   'water-current',
+  'rain-radar',
 ] as const
 
 /** A widget baked into the app, with a fixed id and at most one instance per page. */
@@ -85,6 +86,7 @@ export const DASHBOARD_WIDGET_LABELS: Record<BuiltinWidgetId, string> = {
   'current-conditions': 'Current Conditions',
   'forecast-conditions': 'Forecast Conditions',
   'water-current': 'Current',
+  'rain-radar': 'Rain Radar',
 }
 
 export type WidgetCategory =
@@ -136,6 +138,7 @@ export const DASHBOARD_WIDGET_CATEGORY: Record<BuiltinWidgetId, WidgetCategory> 
   'wind': 'weather',
   'current-conditions': 'weather',
   'forecast-conditions': 'weather',
+  'rain-radar': 'weather',
   'anchor-watch': 'situational',
   'nearby-vessels': 'situational',
   'battery-power': 'power',
@@ -221,6 +224,7 @@ export const DASHBOARD_WIDGET_DEFAULT_SIZE: Record<BuiltinWidgetId, { w: number;
   // is the tightest fit, not the comfortable one.
   'forecast-conditions': { w: 6, h: 7 },
   'water-current': { w: 2, h: 5 },
+  'rain-radar': { w: 4, h: 8 },
 }
 
 export interface EmbedWidgetConfig {

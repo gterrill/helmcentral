@@ -64,7 +64,7 @@ above the grid on every dashboard page, inside whatever skin that page uses. The
 strip belongs to the vessel, not the page. It has the same lamps in the same
 order wherever you look, so a glance always means the same thing.
 
-It stays off the Forecast, Windy, Anchor Watch and Settings panels, which rely
+It stays off the Forecast, Anchor Watch and Settings panels, which rely
 on the alarm banner instead. It also stays off wall displays, where it would
 spend a third of a 360px-tall strip on the least page-specific information on
 screen.
@@ -223,7 +223,6 @@ The address bar follows the panel you are on, so you can link straight to it.
 | `/` | The dashboard. On first load, this browser's remembered page if it still exists, otherwise the first page. |
 | `/dashboard/<page id>` | The dashboard, that page. |
 | `/forecast` | The forecast drawer. |
-| `/radar` | The Windy weather map. |
 | `/anchor-watch` | Anchor watch. |
 | `/alarms` | The alarms panel. |
 | `/settings` | Settings, General section. |
@@ -235,7 +234,7 @@ so a different one comes first, the address follows, without switching the page
 you're looking at.
 
 Back and Forward move between panels the way they move between pages on any
-other site. If you open Forecast, then Windy, Back returns you to Forecast
+other site. If you open Forecast, then Anchor Watch, Back returns you to Forecast
 rather than closing the app. Tapping an alarm notification on your phone opens
 the Alarms panel, not the dashboard.
 
@@ -568,22 +567,6 @@ won't respond, and Helmcentral won't quietly fall back to them.
   pilot isn't currently advertising.
 - **Changing who is steering:** Anything that changes who is steering takes a
   press and hold.
-
-### Windy
-
-The **Windy** panel in the sidebar shows a Windy weather map centred on the
-boat. The map comes from Windy, so it needs an internet connection and waits for
-a GPS position before opening.
-
-Here is what you can change on it:
-
-- **Layer and units:** Pick the **Layer** (radar, wind, temp or pressure), the
-  **Wind Unit** and the **Temp Unit**, and turn **Menu** and **Marker** on or
-  off. Tap **Apply**.
-- **Following the boat:** The map doesn't move as the boat does, because
-  reloading it on every position update would interrupt you. Tap **Recenter** to
-  bring it back to the boat.
-- **A bigger view:** **Open in Windy** opens the same map on its own.
 
 ### Max wind gust
 

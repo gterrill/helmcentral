@@ -78,12 +78,12 @@ describe('a note being edited', () => {
     render(<NoteDraftScreen onSave={vi.fn()} />, { wrapper })
     await screen.findByText('Todo')
     await typeInSource('half a thought')
-    expect(router.navigate({ panel: 'radar' })).toBe(false)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(false)
     expect(router.getSnapshot().pending?.kind).toBe('dirty')
     expect(router.getSnapshot().pending?.label).toBe('Documents')
 
     act(() => { router.confirmPending() })
-    expect(router.getSnapshot().location.panel).toBe('radar')
+    expect(router.getSnapshot().location.panel).toBe('anchor-watch')
   })
 
   it('Save and continue saves the draft, then makes the move', async () => {
@@ -92,12 +92,12 @@ describe('a note being edited', () => {
     render(<NoteDraftScreen onSave={onSave} />, { wrapper })
     await screen.findByText('Todo')
     await typeInSource('half a thought')
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
 
     await act(async () => { await router.saveAndContinue() })
 
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(router.getSnapshot().location.panel).toBe('radar')
+    expect(router.getSnapshot().location.panel).toBe('anchor-watch')
   })
 
   it('keeps the move held when the save fails', async () => {
@@ -105,7 +105,7 @@ describe('a note being edited', () => {
     render(<NoteDraftScreen onSave={vi.fn().mockRejectedValue(new Error('disk full'))} />, { wrapper })
     await screen.findByText('Todo')
     await typeInSource('half a thought')
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
 
     await act(async () => { await router.saveAndContinue().catch(() => {}) })
 
@@ -117,7 +117,7 @@ describe('a note being edited', () => {
     const { wrapper, router } = testRouter('/documents')
     render(<NoteDraftScreen onSave={vi.fn()} />, { wrapper })
     await screen.findByText('Todo')
-    expect(router.navigate({ panel: 'radar' })).toBe(true)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(true)
   })
 })
 

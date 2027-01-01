@@ -196,9 +196,11 @@ These are the things that leave it:
 - **The boat's position, for forecasts and tides:** The weather, wave, tide
   and warning providers are told where the boat is, so that they can answer for
   it.
-- **The boat's exact position, for the Windy map:** Opening the Windy weather
-  map sends the boat's position to Windy, which shows it. Windy isn't a
-  provider plugin, so the plugin fence doesn't apply to it.
+- **The boat's rough position, for rain radar:** While a screen is showing Rain
+  Radar or Current Conditions, Helmcentral asks RainViewer for the radar
+  pictures around the boat. That tells RainViewer where you are to about a
+  kilometre.
+  RainViewer isn't a provider plugin, so the plugin fence doesn't apply to it.
 - **The area around the boat, for maps and place names:** Maps, sea marks,
   satellite photographs and place names are fetched for the area you're in or
   looking at. So is the offline coastline. A server that answers those

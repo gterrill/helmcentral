@@ -1533,15 +1533,6 @@ func TestAssistantScreenSentence_NamesTheAlarmBeingAskedAbout(t *testing.T) {
 	}
 }
 
-// The panel id stays "radar" so saved links keep working, but Mate must call
-// it what the sidebar calls it, or it reads the Windy map as the boat's radar.
-func TestAssistantScreenSentence_NamesTheRadarPanelWindy(t *testing.T) {
-	got := assistantScreenSentence(assistantScreenContext{Panel: "radar"})
-	if got != "The operator is looking at the Windy panel.\n\n" {
-		t.Fatalf("expected the Windy label, got %q", got)
-	}
-}
-
 // ADR 0293: the Jobs page is its own panel, named the way the sidebar names it.
 func TestAssistantScreenSentence_NamesTheJobsPanel(t *testing.T) {
 	got := assistantScreenSentence(assistantScreenContext{Panel: "jobs"})

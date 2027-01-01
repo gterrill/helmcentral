@@ -5,8 +5,6 @@ import { sameShallow } from '@/lib/same-value'
 import { windChangeLabelReadable } from '@/lib/forecast-wind-changes'
 import { forecastQuery, type ForecastQueryOptions } from '@/lib/forecast-place';
 
-import type { NowcastPoint } from '@/lib/nowcast';
-
 export interface WeatherHourlyWindPoint {
   label: string;
   hourOfDay: number;
@@ -210,19 +208,6 @@ interface WeatherForecastDayApi {
   wind_changes?: WindChangeApi[];
 }
 
-interface WeatherNextHourPointApi {
-  time?: string;
-  chance_pct?: number;
-  mm_per_h?: number;
-}
-
-interface WeatherNextHourApi {
-  start?: string;
-  step_minutes?: number;
-  source?: string;
-  points?: WeatherNextHourPointApi[];
-}
-
 interface WeatherForecastEnvelopeApi {
   provider?: string;
   days?: WeatherForecastDayApi[];
@@ -237,7 +222,6 @@ interface WeatherForecastEnvelopeApi {
     kind?: string;
     is_daylight?: boolean;
   }>;
-  next_hour?: WeatherNextHourApi;
   summary?: string;
   /** Why wind changes were not judged against the operator's limits; empty when they were. */
   wind_changes_problem?: string;
@@ -252,86 +236,9 @@ interface WeatherForecastEnvelopeApi {
   ttl_seconds?: number;
 }
 
-/** The nowcast lib/nowcast.ts consumes - see that file and backend/weather_providers.go's top doc comment for the next_hour contract. */
-export interface WeatherNextHour {
-  stepMinutes: number;
-  points: NowcastPoint[];
-  /**
-   * "nowcast" (genuine short-range data) or "hourly" (interpolated from the
-   * hourly model, e.g. Open-Meteo's minutely_15 outside its native-
-   * resolution regions - ADR 0126 addendum). The backend already validates
-   * this (mapWasmFetchForecastOutput hard-errors on anything else, so
-   * next_hour is never sent with a missing/unrecognized source) - a wire
-   * value other than these two exact strings reaching here means something
-   * broke that contract, not a shape to quietly repair, so mapNextHour
-   * below discards the whole next_hour rather than guessing "hourly".
-   */
-  source: 'nowcast' | 'hourly';
-}
-
-/**
- * Maps the wire next_hour envelope to typed NowcastPoint[]. The backend
- * already validates this contract end-to-end (weather_providers.go:
- * next_hour_source is a hard error if missing/unrecognized whenever points
- * are present, and buildWeatherNextHourResponse never emits an unusable
- * step - it omits next_hour entirely instead), so a malformed payload
- * reaching here means something upstream broke the contract, not a shape
- * the frontend should quietly repair. Any structural problem - a bad or
- * missing timestamp, a missing mm_per_h, a non-positive/missing
- * step_minutes, or an unrecognized source - discards the *whole* next_hour
- * (never a partially-patched one) and console.errors what was wrong, so a
- * broken nowcast shows as "no nowcast" (the existing, well-tested
- * hourly/daily fallback) rather than a silently-repaired strip, and the
- * break is diagnosable instead of silent (AGENTS.md fallback policy).
- */
-function mapNextHour(raw: WeatherNextHourApi | undefined): WeatherNextHour | null {
-  if (!raw) return null;
-  if (!Array.isArray(raw.points) || raw.points.length === 0) {
-    return null;
-  }
-
-  if (typeof raw.step_minutes !== 'number' || raw.step_minutes <= 0) {
-    console.error('next_hour: malformed step_minutes, dropping the nowcast', raw.step_minutes);
-    return null;
-  }
-  if (raw.source !== 'nowcast' && raw.source !== 'hourly') {
-    console.error('next_hour: missing/unrecognized source, dropping the nowcast', raw.source);
-    return null;
-  }
-
-  const points: NowcastPoint[] = [];
-  for (const p of raw.points) {
-    if (typeof p.time !== 'string') {
-      console.error('next_hour: point missing a time, dropping the nowcast', p);
-      return null;
-    }
-    const time = new Date(p.time);
-    if (Number.isNaN(time.getTime())) {
-      console.error('next_hour: point has an unparseable time, dropping the nowcast', p.time);
-      return null;
-    }
-    if (typeof p.mm_per_h !== 'number') {
-      console.error('next_hour: point missing mm_per_h, dropping the nowcast', p);
-      return null;
-    }
-    points.push({
-      time,
-      chancePct: sentinelValueOrNull(p.chance_pct),
-      mmPerH: p.mm_per_h,
-    });
-  }
-
-  return {
-    stepMinutes: raw.step_minutes,
-    points,
-    source: raw.source,
-  };
-}
-
 interface MappedForecast {
   forecast: WeatherForecastDay[];
   hourlyToday: WeatherHourlyEntry[];
-  nextHour: WeatherNextHour | null;
   summary: string | null;
   windChangesProblem: string | null;
   /** The boat-clock time of the last hour read for wind changes ("Thu 19 3 AM"), set with its reason when the hourly forecast stops before the forecast does. */
@@ -435,7 +342,6 @@ function mapForecastPayload(payload: WeatherForecastDayApi[] | WeatherForecastEn
     return {
       forecast: mappedForecast,
       hourlyToday: [],
-      nextHour: null,
       summary: null,
       windChangesProblem: null,
       windChangesCheckedTo: null,
@@ -462,7 +368,6 @@ function mapForecastPayload(payload: WeatherForecastDayApi[] | WeatherForecastEn
           isDaylight: Boolean(entry.is_daylight),
         }))
       : [],
-    nextHour: mapNextHour(payload.next_hour),
     summary: typeof payload.summary === 'string' ? payload.summary : null,
     windChangesProblem: typeof payload.wind_changes_problem === 'string' && payload.wind_changes_problem !== '' ? payload.wind_changes_problem : null,
     windChangesCheckedTo: typeof payload.wind_changes_checked_to === 'string' && payload.wind_changes_checked_to !== '' ? payload.wind_changes_checked_to : null,
@@ -478,7 +383,6 @@ function mapForecastPayload(payload: WeatherForecastDayApi[] | WeatherForecastEn
 const EMPTY_FORECAST: MappedForecast = {
   forecast: [],
   hourlyToday: [],
-  nextHour: null,
   summary: null,
   windChangesProblem: null,
   windChangesCheckedTo: null,
@@ -520,11 +424,10 @@ export function useWeatherForecast(refreshIntervalSeconds = 3600, options: Forec
   const loading = query.isLoading;
   const refetch = query.refetch;
   return useMemo(() => {
-    const { forecast, hourlyToday, nextHour, summary, windChangesProblem, windChangesCheckedTo, windChangesCheckedReason, windChangesUnreadable, provider, isCached, updatedAt, ttlSeconds } = mapped.value;
+    const { forecast, hourlyToday, summary, windChangesProblem, windChangesCheckedTo, windChangesCheckedReason, windChangesUnreadable, provider, isCached, updatedAt, ttlSeconds } = mapped.value;
     return {
       forecast,
       hourlyToday,
-      nextHour,
       summary,
       windChangesProblem,
       windChangesCheckedTo,

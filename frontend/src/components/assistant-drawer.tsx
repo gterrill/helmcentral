@@ -28,9 +28,8 @@ interface AssistantDrawerProps {
 
 /**
  * The onboard assistant panel (ADR 0093), user-facing as "Mate". Owns its
- * own data - status and its own Mate session (ADR 0183) - the same
- * way RadarDrawer owns its map state: nothing else in the app needs any of
- * it. The list/thread split mirrors the Mate sheet (mate-sheet.tsx): this
+ * own data - status and its own Mate session (ADR 0183): nothing else in
+ * the app needs any of it. The list/thread split mirrors the Mate sheet (mate-sheet.tsx): this
  * component owns the conversation-list column and the problem/loading
  * states, and hands the thread column to the same AssistantThread the
  * sheet uses, so the long-session panel and the quick voice channel render

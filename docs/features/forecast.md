@@ -617,14 +617,9 @@ versions of the same data as ordinary tiles:
 
 - **Current Conditions:** It shows true wind speed, with an arrow for its
   direction, and outside temperature against today's forecast range. It also
-  shows whether rain is likely in the next hour, when it starts and how heavy.
-  Apple WeatherKit gives that minute by minute, and Open-Meteo gives it in
-  coarser fifteen-minute steps over North America and central Europe.
-  Elsewhere, Open-Meteo's near-term strip is built from the hourly outlook
-  rather than a true short-range reading. It's labelled "hourly forecast" so
-  that it doesn't promise accuracy it can't back up. Where neither provider has
-  any near-term coverage at all, the strip is dropped in favour of the plain
-  hourly outlook.
+  shows whether rain is coming, when it starts and how heavy.
+- **Rain Radar:** It shows the same rain answer over a radar picture with the
+  boat in the middle. See [Rain radar](rain-radar.md).
 - **Forecast Conditions:** It lists the next five days with condition, high and
   low. Under them it draws the same wind, gust and wave-height series this page
   does, steepness-coloured the same way, each day lined up under its own card.

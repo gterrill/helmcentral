@@ -445,7 +445,7 @@ describe('StocktakeSection', () => {
     expect(screen.getByText('The scans from this pass will be cleared.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save and Continue' })).not.toBeInTheDocument()
     act(() => { harness.router.cancelPending() })
-    expect(harness.router.navigate({ panel: 'radar' })).toBe(false)
+    expect(harness.router.navigate({ panel: 'anchor-watch' })).toBe(false)
     expect(harness.router.getSnapshot().pending).toMatchObject({ kind: 'stocktake-work' })
   })
 

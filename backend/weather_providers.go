@@ -58,14 +58,14 @@
 // one). The host does not require or infer any particular cadence: it
 // infers the step (e.g. 1 minute for WeatherKit, 15 minutes for Open-Meteo)
 // from the smallest positive gap between any two consecutive points, and
-// omits next_hour entirely (logging why) when no positive gap can be found
-// at all - a single point, or every point sharing (or going backward from)
-// its predecessor's timestamp. See buildWeatherNextHourResponse below.
+// reads no nowcast at all when no positive gap can be found - a single
+// point, or every point sharing (or going backward from) its predecessor's
+// timestamp. See inferNextHourStepMinutes below.
 //
 // Each next_hour point's "time" marks the START of the interval it
 // describes: a point covers [time, time+step) counting FORWARD from its own
-// timestamp, matching how the host and frontend (lib/nowcast.ts's
-// buildNowcastBars) both read it. This is not every upstream API's own
+// timestamp, matching how the host reads it (rain_answer.go's
+// rainNowcastAt). This is not every upstream API's own
 // convention - Open-Meteo documents minutely_15.precipitation as a
 // "preceding 15 minutes sum" (the value at timestamp T covers
 // [T-step, T), backward from T) - so a plugin whose source data is a
@@ -91,10 +91,9 @@
 //
 // A provider with no next_hour coverage at all omits next_hour_source too
 // (or sends anything - the host does not look at it when next_hour is
-// empty). See buildWeatherNextHourResponse's Source field, which carries
-// this straight through to GET /api/weather-forecast's next_hour.source so
-// the frontend can caption a "hourly" strip honestly rather than presenting
-// it as a true nowcast (AGENTS.md fallback policy).
+// empty). Only a "nowcast" is read for rain timing or bars
+// (rain_answer.go): interpolated hours never pass for one (AGENTS.md
+// fallback policy).
 //
 // wind_direction_deg is nullable on the wire in current, days and hourly
 // (*float64 in wasmWeatherCurrentOutput/DayOutput/HourOutput). null or absent
@@ -229,8 +228,8 @@ type weatherNextHourPoint struct {
 	// those fields, the host does NOT run it through sentinelPrecipitationPct
 	// here: that function clamps into [0,100] and would turn a negative
 	// "not supplied" reading into a false 0%. next_hour keeps the plugin's
-	// raw value so buildWeatherNextHourResponse can pass the sentinel
-	// straight through to the wire.
+	// raw value so the rain bars can pass the sentinel straight through to
+	// the wire.
 	PrecipitationChancePct float64
 	PrecipitationMMPerH    float64
 }
@@ -838,47 +837,16 @@ type weatherForecastDayResponse struct {
 	WindChanges []windChangeResponse `json:"wind_changes"`
 }
 
-// weatherNextHourPointResponse mirrors weatherNextHourPoint for JSON output.
-// ChancePct keeps the plugin's raw negative-is-absent value unchanged (see
-// weatherNextHourPoint's doc comment) rather than running it through
-// sentinelPrecipitationPct.
-type weatherNextHourPointResponse struct {
-	Time      string  `json:"time"`
-	ChancePct float64 `json:"chance_pct"`
-	MMPerH    float64 `json:"mm_per_h"`
-}
-
-// weatherNextHourResponse is the wire shape of GET /api/weather-forecast's
-// top-level "next_hour" nowcast field - nil (and therefore omitted by
-// weatherForecastResponse's `omitempty`) when the provider supplied none.
-// Start is the first point's own timestamp, not the time the bundle was
-// fetched/cached: a nowcast goes stale far faster than the hourly/daily
-// data around it (a cached bundle can be many minutes old), so the frontend
-// must slide its display window against each point's own Time compared to
-// the viewer's current clock, never against when the response left the
-// server - see lib/nowcast.ts.
-type weatherNextHourResponse struct {
-	Start       string `json:"start"`
-	StepMinutes int    `json:"step_minutes"`
-	// Source is "nowcast" or "hourly" - see this file's top doc comment's
-	// next_hour_source section. Always populated when Points is non-empty
-	// (buildWeatherNextHourResponse only returns non-nil in that case, and
-	// mapWasmFetchForecastOutput already validated the bundle's
-	// NextHourSource by the time it gets here).
-	Source string                         `json:"source"`
-	Points []weatherNextHourPointResponse `json:"points"`
-}
-
 // inferNextHourStepMinutes derives the nowcast's per-point interval width
 // from the smallest positive gap between any two chronologically-adjacent
 // points (points arrive in time order - see this file's top doc comment).
 // Using only the gap between the first two points broke down whenever the
 // provider's very first two timestamps happened to be equal (or
-// out-of-order): a non-positive first gap produced step 0, which - since
-// buildNowcastBars (lib/nowcast.ts) applies one shared step to every point -
-// silently zero-widthed and dropped every bar in the strip, not just the
-// first. Taking the smallest positive gap across the whole slice recovers
-// the provider's real cadence even when one pair is anomalous. Returns
+// out-of-order): a non-positive first gap produced step 0, which - since one
+// shared step applies to every point - silently zero-widthed and dropped every
+// bar in the strip, not just the first. Taking the smallest positive gap across
+// the whole slice recovers the provider's real cadence even when one pair is
+// anomalous. Returns
 // (0, false) when no positive gap exists anywhere - a single point, or every
 // timestamp identical/non-increasing - so the caller can refuse to guess
 // rather than emit an unusable step (AGENTS.md fallback policy: surfaced,
@@ -899,51 +867,9 @@ func inferNextHourStepMinutes(points []weatherNextHourPoint) (int, bool) {
 	return best, found
 }
 
-// buildWeatherNextHourResponse maps a bundle's NextHour points (and their
-// shared NextHourSource) onto the wire shape, inferring StepMinutes via
-// inferNextHourStepMinutes (the guest contract deliberately carries no
-// explicit step field - see this file's top doc comment). Returns nil for a
-// nil or empty points slice, so a provider with no nowcast coverage produces
-// no "next_hour" key at all, distinguishable from "nowcast checked, all dry"
-// (a non-nil response whose points all read 0% chance) - and also returns
-// nil, after logging why, when the points present carry no inferrable
-// step: better to show "no nowcast" than a strip whose every bar silently
-// vanishes on the frontend.
-func buildWeatherNextHourResponse(points []weatherNextHourPoint, source string) *weatherNextHourResponse {
-	if len(points) == 0 {
-		return nil
-	}
-
-	stepMinutes, ok := inferNextHourStepMinutes(points)
-	if !ok {
-		log.Printf("weather next_hour: could not infer a positive step from %d point(s) (all gaps <= 0); omitting next_hour rather than guessing", len(points))
-		return nil
-	}
-
-	mapped := make([]weatherNextHourPointResponse, 0, len(points))
-	for _, p := range points {
-		mapped = append(mapped, weatherNextHourPointResponse{
-			Time:      p.Time.UTC().Format(time.RFC3339),
-			ChancePct: p.PrecipitationChancePct,
-			MMPerH:    p.PrecipitationMMPerH,
-		})
-	}
-
-	return &weatherNextHourResponse{
-		Start:       points[0].Time.UTC().Format(time.RFC3339),
-		StepMinutes: stepMinutes,
-		Source:      source,
-		Points:      mapped,
-	}
-}
-
 type weatherForecastResponse struct {
 	Days        []weatherForecastDayResponse `json:"days"`
 	HourlyToday []weatherHourlyEntryResponse `json:"hourly_today"`
-	// NextHour is the nowcast (see buildWeatherNextHourResponse) - nil, and
-	// therefore omitted, when the configured provider has no next-hour
-	// coverage for this position.
-	NextHour *weatherNextHourResponse `json:"next_hour,omitempty"`
 	// WindChangesProblem says why the changes could not be judged against the
 	// operator's passage limits, and is empty when they were. The changes are
 	// still listed per day, with none marked prominent.
@@ -1218,7 +1144,6 @@ func weatherForecast(c echo.Context) error {
 	response := weatherForecastResponse{
 		Days:                 dayResponses,
 		HourlyToday:          mapWeatherHourlyEntryResponse(hourlyToday),
-		NextHour:             buildWeatherNextHourResponse(bundle.NextHour, bundle.NextHourSource),
 		WindChangesProblem:   windScan.Problem,
 		WindChangesCheckedTo: windScan.CheckedTo,
 

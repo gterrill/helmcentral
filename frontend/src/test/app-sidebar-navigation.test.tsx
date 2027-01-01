@@ -468,7 +468,6 @@ describe('App sidebar navigation', () => {
       'Alarms',
       'Anchor Watch',
       'Forecast',
-      'Windy',
       'Inbox',
       'Passages',
       'Watches',
