@@ -1102,7 +1102,7 @@ describe('EquipmentEditor', () => {
       await pickProfile('Onan 13.5kW')
       await screen.findByText('Drive belt')
 
-      act(() => { harness.router.navigate({ panel: 'radar' }) })
+      act(() => { harness.router.navigate({ panel: 'anchor-watch' }) })
       let result: Promise<void> | undefined
       act(() => { result = harness.router.saveAndContinue() })
       const dialog = await screen.findByRole('alertdialog')
@@ -1121,7 +1121,7 @@ describe('EquipmentEditor', () => {
       await pickProfile('Onan 13.5kW')
       await screen.findByText('Drive belt')
 
-      act(() => { harness.router.navigate({ panel: 'radar' }) })
+      act(() => { harness.router.navigate({ panel: 'anchor-watch' }) })
       let result: Promise<void> | undefined
       act(() => { result = harness.router.saveAndContinue() })
       const dialog = await screen.findByRole('alertdialog')
@@ -1164,7 +1164,7 @@ describe('EquipmentEditor', () => {
       await pickProfile('Onan 13.5kW')
       await screen.findByText('Drive belt')
 
-      act(() => { harness.router.navigate({ panel: 'radar' }) })
+      act(() => { harness.router.navigate({ panel: 'anchor-watch' }) })
       let result: Promise<void> | undefined
       act(() => { result = harness.router.saveAndContinue() })
       const dialog = await screen.findByRole('alertdialog')
@@ -2167,7 +2167,7 @@ describe('EquipmentEditor', () => {
     fireEvent.change(screen.getByLabelText('Add from library'), { target: { files: [file] } })
     await screen.findByText(/didn't upload/)
 
-    act(() => { harness.router.navigate({ panel: 'radar' }) })
+    act(() => { harness.router.navigate({ panel: 'anchor-watch' }) })
     expect(harness.router.getSnapshot().pending).toMatchObject({
       kind: 'quick-add-work',
       detail: "1 photo for Generator hasn't uploaded yet.",

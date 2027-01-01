@@ -28,7 +28,6 @@ describe('helpTargetFor', () => {
   it('sends every panel without sections to its own table entry', () => {
     const plain: AppLocation[] = [
       { panel: 'forecast' },
-      { panel: 'radar' },
       { panel: 'anchor-watch' },
       { panel: 'alarms' },
       { panel: 'assistant', conversationId: null },
@@ -47,10 +46,6 @@ describe('helpTargetFor', () => {
   it('sends the Jobs page to its own feature page and the Service schedule to its own', () => {
     expect(helpTargetFor({ panel: 'jobs' })).toEqual({ page: 'features/jobs' })
     expect(INVENTORY_HELP_TARGETS.maintenance).toEqual({ page: 'features/maintenance' })
-  })
-
-  it('sends the Windy panel to its own help section, not the marine radar one', () => {
-    expect(helpTargetFor({ panel: 'radar' })).toEqual({ page: 'features/dashboard', heading: 'Windy' })
   })
 
   it('sends settings to the section table, and the Import wizard to the Import section', () => {

@@ -11,8 +11,23 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+### Breaking
+
+- **The Windy page is gone, and a Rain Radar tile takes its place.** Add the
+  **Rain Radar** tile to a page to get a radar picture back. Windy's wind,
+  temperature and pressure maps aren't replaced, so if you use those, add an
+  embed tile with a Windy link. An old `/radar` bookmark now opens the
+  dashboard.
+
 ### Added
 
+- **A Rain Radar tile tells you when rain will reach the boat.** It says it in
+  words, such as "Rain from 2.25 PM", over a radar picture with the boat in the
+  middle. Zoom from 10 to 60 nm, or play the last two hours and what's expected
+  next. It gives a time only when the rain is moving steadily, and never more
+  than 30 minutes past the newest picture. The pictures come from RainViewer,
+  which learns where the boat is to about a kilometre while this tile or Current
+  Conditions is on a screen. See [Rain radar](docs/features/rain-radar.md).
 - **Ask Mate to log the invoices waiting in the Inbox.** Mate reads each one and
   puts the service entries on one card, and **Apply** saves them and attaches the
   PDFs. The card names any invoice it leaves in the Inbox, and any job it
@@ -28,6 +43,14 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   If a PDF invoice prints the serial number you've recorded on one piece of
   equipment, that item is already picked and the list says why. You still tap
   **Choose**.
+
+### Changed
+
+- **Current Conditions says the same about rain as Rain Radar.** It now knows
+  from radar when it's raining on the boat, whatever the forecast said. The rain
+  bars show only where your weather provider has a true short-range rain
+  forecast, so on Open-Meteo outside North America and Central Europe they're
+  gone.
 
 ### Fixed
 

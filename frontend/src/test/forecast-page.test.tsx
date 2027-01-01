@@ -86,7 +86,6 @@ const STAY_DAY = { dayKey: "stay-day" };
 const weatherResult = (forecast: unknown[]) => ({
   forecast,
   hourlyToday: [],
-  nextHour: null,
   summary: null,
   provider: "p",
   loading: false,

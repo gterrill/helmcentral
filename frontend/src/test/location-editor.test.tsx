@@ -124,12 +124,12 @@ describe('LocationEditor', () => {
     fireEvent.change(await screen.findByLabelText('Location name'), { target: { value: 'Engine room' } })
     await waitFor(() => expect(router.hasGuards()).toBe(true))
     expect(router.navigate({ panel: 'inventory', route: { view: 'location', id: 'z1' } })).toBe(true)
-    expect(router.navigate({ panel: 'radar' })).toBe(false)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(false)
     expect(router.getSnapshot().pending).toMatchObject({ kind: 'dirty' })
     await act(async () => { await router.saveAndContinue() })
     expect(putCalls('/api/inventory/zones/z1')).toHaveLength(1)
     expect(JSON.parse(String((putCalls('/api/inventory/zones/z1')[0][1] as RequestInit).body))).toEqual({ name: 'Engine room' })
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
   })
 
   it('discards an unsaved rename', async () => {

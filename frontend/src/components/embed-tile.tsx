@@ -299,11 +299,10 @@ function EmbedFrame({ container, src, title, className }: EmbedFrameProps) {
  * Renders an operator-supplied page (a Grafana panel, a Node-RED dashboard, …)
  * inside the bento grid. See ADR 0031.
  *
- * Unlike the Windy embed in radar-drawer.tsx, the URL here comes from persisted
- * config rather than live GPS, so the day/night toggle is the only thing that
- * should ever change it. Changing an iframe's src remounts the frame, so `src`
- * is memoised on the config URL and isDarkTheme: without that, App's frequent
- * re-renders would rebuild the string each time and reload the embed.
+ * The URL here comes from persisted config, so the day/night toggle is the only
+ * thing that should ever change it. Changing an iframe's src remounts the frame,
+ * so `src` is memoised on the config URL and isDarkTheme: without that, App's
+ * frequent re-renders would rebuild the string each time and reload the embed.
  */
 export const EmbedTile = memo(function EmbedTile({
   config,

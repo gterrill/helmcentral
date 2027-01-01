@@ -15,7 +15,7 @@ function setup(path: string, guard: Partial<NavigationGuard>) {
   return harness
 }
 
-const hold = (router: ReturnType<typeof testRouter>['router']) => act(() => { router.navigate({ panel: 'radar' }) })
+const hold = (router: ReturnType<typeof testRouter>['router']) => act(() => { router.navigate({ panel: 'anchor-watch' }) })
 
 describe('NavigationGuardDialog for unsaved changes', () => {
   it('is not showing until a move is held', () => {
@@ -47,7 +47,7 @@ describe('NavigationGuardDialog for unsaved changes', () => {
     const { router } = setup('/settings', { save })
     hold(router)
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
-    expect(router.getSnapshot().location.panel).toBe('radar')
+    expect(router.getSnapshot().location.panel).toBe('anchor-watch')
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -56,7 +56,7 @@ describe('NavigationGuardDialog for unsaved changes', () => {
     const { router } = setup('/settings', { save })
     hold(router)
     fireEvent.click(await screen.findByRole('button', { name: 'Save and Continue' }))
-    await waitFor(() => expect(router.getSnapshot().location.panel).toBe('radar'))
+    await waitFor(() => expect(router.getSnapshot().location.panel).toBe('anchor-watch'))
     expect(save).toHaveBeenCalledTimes(1)
   })
 
@@ -69,7 +69,7 @@ describe('NavigationGuardDialog for unsaved changes', () => {
     expect(await screen.findByRole('button', { name: 'Cancel' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled()
     await act(async () => { finish() })
-    await waitFor(() => expect(router.getSnapshot().location.panel).toBe('radar'))
+    await waitFor(() => expect(router.getSnapshot().location.panel).toBe('anchor-watch'))
   })
 
   it('Save and Continue stays on the page and shows the reason when the save fails', async () => {
@@ -91,7 +91,7 @@ describe('NavigationGuardDialog for work with nothing to save', () => {
     expect(screen.getByText('The scans from this pass will be cleared.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save and Continue' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
-    expect(router.getSnapshot().location.panel).toBe('radar')
+    expect(router.getSnapshot().location.panel).toBe('anchor-watch')
   })
 
   it('uses the guard\'s own detail for a staged quick-add, and the generic line without one', async () => {

@@ -283,6 +283,9 @@ const WIDGET_CONSTRAINTS: Partial<Record<BuiltinWidgetId, { minW?: number; minH?
   // need a wider floor than either half did alone.
   'clock': { minW: 2, minH: 6 },
   'current-conditions': { minW: 3, minH: 6 },
+  // Seven rows (320px) hold the answer, a scope and the time bar; three
+  // columns hold the headline.
+  'rain-radar': { minW: 3, minH: 7 },
   'forecast-conditions': { minW: 4, minH: 6 },
   // Three stacked readings at a gauge's 2.25rem (36px) floor, two columns wide
   // like a gauge. Five rows are 5*32 + 4*16 = 224px; the card sits 8px lower in

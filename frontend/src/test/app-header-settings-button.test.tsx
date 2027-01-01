@@ -221,15 +221,6 @@ describe('App header settings-for-this-page button', () => {
     expect(screen.getByRole('button', { name: 'Mate settings' })).toBeInTheDocument()
   })
 
-  it('hides the button on the Windy panel, which has no settings section', () => {
-    window.history.replaceState({}, '', '/radar')
-    render(<App />)
-
-    expect(screen.queryByRole('button', { name: 'Alarms settings' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Anchor Watch settings' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Mate settings' })).not.toBeInTheDocument()
-  })
-
   it('hides the button on the Dashboard', () => {
     window.history.replaceState({}, '', '/')
     render(<App />)

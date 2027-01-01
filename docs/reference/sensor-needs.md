@@ -62,8 +62,9 @@ every feature needs to know where the boat is:
 - **Passages:** Speed over the ground starts and ends each leg. Going 3 knots
   for two minutes starts one, and less than 1 knot for an hour ends it. See
   [Passages](../features/passages.md).
-- **Forecast and tides:** Today & Now, Forecast Conditions, the rain strip and
-  the tide predictions are all for the boat's position. They also need an
+- **Forecast and tides:** Today & Now, Forecast Conditions, Rain Radar and
+  the tide predictions are all for the boat's position. Rain Radar also needs
+  speed and course over the ground to time rain while you're under way. They also need an
   internet connection. See [Forecast](../features/forecast.md).
 - **Place names and the Nearby map:** The bay or marina you're in, and the
   places around you. They need an Overpass server, either the public one or

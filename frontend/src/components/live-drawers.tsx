@@ -26,7 +26,7 @@ import { useNearbyVesselList } from '@/hooks/use-nearby-vessels'
 
 /*
  * The wrappers for the pages AppShell opens as lazy chunks (ADR 0215): Alarms,
- * Anchor Watch, Windy and Forecast. They cannot sit beside the page they feed,
+ * Anchor Watch and Forecast. They cannot sit beside the page they feed,
  * because the wrapper is eager and the page is not: a wrapper in the page's
  * own file would pull its chunk into the main bundle. So the pages stay behind
  * React.lazy here, as in App.tsx's own panels, and each wrapper reads its
@@ -37,7 +37,6 @@ import { useNearbyVesselList } from '@/hooks/use-nearby-vessels'
 const AlarmsDrawer = lazy(() => import('@/components/alarms-drawer').then((mod) => ({ default: mod.AlarmsDrawer })))
 const AnchorWatchDrawer = lazy(() => import('@/components/anchor-watch-drawer').then((mod) => ({ default: mod.AnchorWatchDrawer })))
 const LazyForecastPage = lazy(() => loadForecastPage().then((page) => ({ default: page })))
-const RadarDrawer = lazy(() => import('@/components/radar-drawer').then((mod) => ({ default: mod.RadarDrawer })))
 
 // The forecast page is kept once loaded: React.lazy shows its fallback on a
 // first render even when the import has resolved, and the tile's view
@@ -211,15 +210,6 @@ export const LiveAnchorWatchDrawer = memo(function LiveAnchorWatchDrawer(props: 
     />
   )
 })
-
-const RADAR_FIELDS = ['latitude', 'longitude'] as const
-
-/** The Windy page, centred on the fix. */
-export const LiveRadarDrawer = memo(function LiveRadarDrawer() {
-  const { latitude, longitude } = useVesselFields(RADAR_FIELDS)
-  return <RadarDrawer latitude={latitude} longitude={longitude} />
-})
-
 
 /**
  * The Forecast page: the boat's own forecast feeds, and the boat's time zone it

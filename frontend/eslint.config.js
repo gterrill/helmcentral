@@ -128,7 +128,6 @@ export default [
       'src/components/note-editor-impl.tsx',
       // Lone on/off toggles in a toolbar, a drawer and a per-lamp row.
       'src/components/lamp-strip-config-dialog.tsx',
-      'src/components/radar-drawer.tsx',
       'src/components/settings/sections/logs-section.tsx',
     ],
     rules: {

@@ -1,14 +1,15 @@
 import { memo, type ComponentProps } from 'react'
 
 import { useVesselStateSelector } from '@/hooks/use-vessel-state'
-import { hourOfDayIn, NO_TIME, selectTimeZone } from '@/lib/vessel-time'
+import { hourOfDayIn, selectTimeZone } from '@/lib/vessel-time'
 import { Tile } from '@/components/ui/tile'
 import { BulletGauge } from '@/components/ui/bullet-gauge'
 import { useWeatherToday, type WeatherToday } from '@/hooks/use-weather-today'
-import { useWeatherForecast, type WeatherForecastDay, type WeatherNextHour } from '@/hooks/use-weather-forecast'
+import { useWeatherForecast, type WeatherForecastDay } from '@/hooks/use-weather-forecast'
+import { useRain, type Rain, type RainBars } from '@/hooks/use-rain'
 import { FORECAST_REFRESH_SECONDS, type DistanceUnits } from '@/config/app-config'
 import { next24hWindBand, todayTempBand } from '@/lib/forecast-bands'
-import { computeNowcastStatus, nowcastIntensityLabel, type NowcastBar } from '@/lib/nowcast'
+import { buildNowcastBars, type NowcastBar } from '@/lib/nowcast'
 import { fahrenheitToCelsius } from '@/lib/units'
 import { formatDataAge, isStale } from '@/lib/staleness'
 import { compassPointFor } from '@/lib/format'
@@ -26,8 +27,10 @@ export interface CurrentConditionsTileProps {
   maxTrueWindKts1h: number | null
   weather: WeatherToday
   forecast: WeatherForecastDay[]
-  /** null/omitted means the configured provider supplied no next-hour nowcast for this position (ADR 0126) - the tile falls back to the hourly/daily rain line. */
-  nextHour?: WeatherNextHour | null
+  /** The shared rain answer, the same words the Rain Radar tile shows. Null before the first one. */
+  rain?: Rain | null
+  /** Why the rain answer could not be read; any answer held is then an old one. */
+  rainError?: string | null
   distanceUnits: DistanceUnits
 }
 
@@ -67,7 +70,7 @@ function WindDirectionArrow({ degrees }: { degrees: number }) {
  * is conveyed through the status line and a low-opacity fill, not a
  * invented bar height). */
 function nowcastBarHeightFraction(bar: NowcastBar, maxMmPerH: number): number {
-  if (maxMmPerH > 0 && bar.mmPerH > 0) {
+  if (maxMmPerH > 0 && bar.level > 0) {
     return Math.max(bar.mmPerH / maxMmPerH, 0.12)
   }
   if (bar.chancePct !== null && bar.chancePct > 0) {
@@ -76,27 +79,25 @@ function nowcastBarHeightFraction(bar: NowcastBar, maxMmPerH: number): number {
   return 0
 }
 
-/** Fill opacity by intensity band (light/moderate/heavy) - a chance-only
- * bar (0 mm/h but a positive chance) gets a faint wash rather than one of
- * the three real intensity tones. */
-function nowcastBarFillOpacity(bar: NowcastBar): number {
-  if (bar.mmPerH <= 0) return 0.25
-  const intensity = nowcastIntensityLabel(bar.mmPerH)
-  if (intensity === 'heavy') return 0.9
-  if (intensity === 'moderate') return 0.65
-  return 0.45
-}
+/** Fill opacity by the bar's level. A dry bar (drawn only for its chance) gets
+ * a faint wash rather than one of the three intensity tones. */
+const NOWCAST_BAR_OPACITY = [0.25, 0.45, 0.65, 0.9]
 
 const NOWCAST_STRIP_WIDTH = 300
 const NOWCAST_STRIP_PLOT_HEIGHT = 24
 const NOWCAST_STRIP_TICKS = [0, 20, 40, 60]
 
+/** The minute-by-minute bars of a real nowcast, placed from the time the answer was made. The server sends them only when there is rain in them. */
+function nowcastBars(bars: RainBars | null, asOf: string): NowcastBar[] {
+  if (!bars) return []
+  const points = bars.points.map((p) => ({ time: new Date(p.time), chancePct: p.chance_pct, mmPerH: p.mm_per_h, level: p.level }))
+  return buildNowcastBars(points, new Date(asOf), bars.step_minutes)
+}
+
 /**
- * The tile's bottom-half nowcast strip: one bar per next_hour point
- * (1-minute bars for WeatherKit, 15-minute bars for Open-Meteo - see
- * ADR 0126), 0/20/40/60-minute ticks, hand-rolled SVG per ADR 0012. Only
- * rendered when computeNowcastStatus says there is real rain signal in the
- * window (design point 7) - callers never draw this for a dry/absent
+ * The tile's bottom-half nowcast strip: one bar per nowcast point (ADR 0126),
+ * 0/20/40/60-minute ticks, hand-rolled SVG per ADR 0012. Only rendered when
+ * there is real rain signal in the window - never for a dry or absent
  * nowcast, which would read as a false "definitely no rain" instead of
  * "nothing to show here".
  *
@@ -110,18 +111,18 @@ const NOWCAST_STRIP_TICKS = [0, 20, 40, 60]
  * always evenly spaced, so a percentage-based left offset lands exactly
  * under each gridline at any tile width) rather than inside the SVG.
  */
-function NowcastStrip({ bars, isHourlySourced }: { bars: NowcastBar[]; isHourlySourced: boolean }) {
+function NowcastStrip({ bars }: { bars: NowcastBar[] }) {
   const maxMmPerH = Math.max(0, ...bars.map((b) => b.mmPerH))
 
   return (
-    <div className="relative">
+    <div>
       <svg
         viewBox={`0 0 ${NOWCAST_STRIP_WIDTH} ${NOWCAST_STRIP_PLOT_HEIGHT}`}
         preserveAspectRatio="none"
         className="h-6 w-full"
         data-testid="nowcast-strip"
         role="img"
-        aria-label={isHourlySourced ? 'Rain expected in the next hour, from the hourly forecast' : 'Rain expected in the next hour'}
+        aria-label="Rain expected in the next hour"
       >
       {NOWCAST_STRIP_TICKS.map((minute) => {
         const x = (minute / 60) * NOWCAST_STRIP_WIDTH
@@ -151,7 +152,7 @@ function NowcastStrip({ bars, isHourlySourced }: { bars: NowcastBar[]; isHourlyS
             y={NOWCAST_STRIP_PLOT_HEIGHT - height}
             width={Math.max(0, width - 0.5)}
             height={height}
-            fill={`hsl(var(--chart-precip) / ${nowcastBarFillOpacity(bar)})`}
+            fill={`hsl(var(--chart-precip) / ${NOWCAST_BAR_OPACITY[bar.level]})`}
           />
         )
       })}
@@ -183,18 +184,6 @@ function NowcastStrip({ bars, isHourlySourced }: { bars: NowcastBar[]; isHourlyS
           )
         })}
       </div>
-      {/* Overlaid, not stacked in flow: the caption must not grow the
-          tile's height past its h7/minH budget on the 1920x360 wall (ADR
-          0126 addendum) - absolute positioning over the strip's own box
-          costs zero extra vertical space. */}
-      {isHourlySourced && (
-        <span
-          className="pointer-events-none absolute right-0 top-0 text-xs text-muted-foreground"
-          data-testid="nowcast-hourly-caption"
-        >
-          Hourly forecast
-        </span>
-      )}
     </div>
   )
 }
@@ -210,7 +199,7 @@ function niceMax(...values: (number | null | undefined)[]): number {
 /**
  * Depth, wind and temperature at a glance for the wall display (ADR 0092):
  * three readouts, each with a bullet gauge showing today's forecast range
- * where one applies, plus a line naming the next rain the forecast expects.
+ * where one applies, plus the shared rain answer.
  * Every field is a structural dash when its source has nothing to say - a
  * missing forecast hour is never read as calm, and a feed with no
  * precipitation data at all never gets coerced into "no rain expected".
@@ -223,7 +212,8 @@ export const CurrentConditionsTile = memo(function CurrentConditionsTile({
   maxTrueWindKts1h,
   weather,
   forecast,
-  nextHour,
+  rain = null,
+  rainError = null,
   distanceUnits,
 }: CurrentConditionsTileProps) {
   const isImperial = distanceUnits === 'imperial'
@@ -234,19 +224,15 @@ export const CurrentConditionsTile = memo(function CurrentConditionsTile({
   const timeZone = useVesselStateSelector(selectTimeZone)
   const now = new Date()
   // The hour is the boat's. Until the boat has reported a zone there is no
-  // hour to read the forecast from, so the band and the rain line stay blank.
+  // hour to read the forecast from, so the band stays blank.
   const nowHour = hourOfDayIn(now, timeZone)
   const windBand = nowHour === null ? null : next24hWindBand(forecast, nowHour)
   const tempBandF = todayTempBand(forecast[0])
-  const nowcast = nowHour === null ? { showChart: false, bars: [], isHourlySourced: false, line: NO_TIME } : computeNowcastStatus({
-    now,
-    // WeatherNextHour (use-weather-forecast.ts) already has exactly the
-    // shape computeNowcastStatus's nextHour param wants - no need to repack
-    // it field by field.
-    nextHour: nextHour ?? null,
-    forecastDays: forecast,
-    nowHour,
-  })
+  const answer = rainError ? null : rain?.answer
+  const rainLine = rainError ? `Rain can't be read: ${rainError}`
+    : answer ? [answer.headline, answer.detail].filter(Boolean).join('. ')
+    : '—'
+  const bars = !rainError && rain ? nowcastBars(rain.bars, rain.as_of) : []
 
   const windMax = niceMax(windBand?.max, windBand?.gustMax, maxTrueWindKts1h, windSpeedTrueKts)
   const windMarkers = [
@@ -321,8 +307,8 @@ export const CurrentConditionsTile = memo(function CurrentConditionsTile({
       {/* mt-auto pins the nowcast to the bottom edge when the tile is taller
           than its readings; pt-3 keeps the gap when it is not. */}
       <div data-testid="nowcast" className="mt-auto min-w-0 pt-3">
-        {nowcast.showChart && <NowcastStrip bars={nowcast.bars} isHourlySourced={nowcast.isHourlySourced} />}
-        <p className={`truncate text-xs text-muted-foreground ${nowcast.showChart ? 'mt-1' : ''}`}>{nowcast.line}</p>
+        {bars.length > 0 && <NowcastStrip bars={bars} />}
+        <p className={`line-clamp-2 text-xs text-muted-foreground ${bars.length > 0 ? 'mt-1' : ''}`}>{rainLine}</p>
       </div>
     </Tile>
   )
@@ -330,17 +316,19 @@ export const CurrentConditionsTile = memo(function CurrentConditionsTile({
 
 const CONDITIONS_FIELDS = ['depth', 'depthLastUpdateAgeS', 'windSpeedTrueKts', 'windDirectionTrueDeg', 'maxGustTrueKts'] as const
 
-/** Current Conditions: depth and true wind from vessel state, the weather and the forecast from their polls. */
+/** Current Conditions: depth and true wind from vessel state; the weather, the forecast and the rain answer from their polls. */
 export const LiveCurrentConditionsTile = memo(function LiveCurrentConditionsTile(props: Pick<ComponentProps<typeof CurrentConditionsTile>, 'distanceUnits'>) {
   const { depth, depthLastUpdateAgeS, windSpeedTrueKts, windDirectionTrueDeg, maxGustTrueKts } = useVesselFields(CONDITIONS_FIELDS)
   const { weather } = useWeatherToday(FORECAST_REFRESH_SECONDS)
-  const { forecast, nextHour } = useWeatherForecast(FORECAST_REFRESH_SECONDS)
+  const { forecast } = useWeatherForecast(FORECAST_REFRESH_SECONDS)
+  const { rain, error: rainError } = useRain()
   return (
     <CurrentConditionsTile
       {...props}
       weather={weather}
       forecast={forecast}
-      nextHour={nextHour}
+      rain={rain}
+      rainError={rainError}
       depth={depth}
       depthLastUpdateAgeS={depthLastUpdateAgeS}
       windSpeedTrueKts={windSpeedTrueKts}

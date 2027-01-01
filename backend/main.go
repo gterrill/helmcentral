@@ -873,6 +873,7 @@ func buildAPIRoutes(sessions *sessionStore, tileFetchClient *http.Client, motion
 	routes = append(routes, openJobRoutes()...)
 	routes = append(routes, importRoutes()...)
 	routes = append(routes, coastlineRoutes()...)
+	routes = append(routes, rainRoutes()...)
 	return routes
 }
 

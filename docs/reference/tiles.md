@@ -48,25 +48,22 @@ strip. Nothing stops you placing them on an ordinary page too.
 - **Current Conditions**: depth, true wind speed with a small arrow for its
   direction, and outside temperature. Each is read against today's forecast
   range, and there's a look at rain in the next hour underneath.
+- **Rain Radar**: whether rain is coming, over a radar picture with the boat in
+  the middle. See [Rain radar](../features/rain-radar.md).
 - **Forecast Conditions**: the next five days' condition, high and low, above
   a wind-and-wave chart for the same five days, each day lined up under its
   own card.
 
-Current Conditions' rain strip shows the next sixty minutes as a row of
-bars, tallest where the rain is heaviest. A line says how heavy the rain will
-be and whether it starts now, in so many minutes, or later in the day. A small
-chance with no rain actually forecast reads as a chance, not as rain on the
-way.
-
-How fine that timing gets depends on your weather provider:
+Current Conditions' rain line says whether rain is coming and when, in the same
+words as the Rain Radar tile. [Rain radar](../features/rain-radar.md) explains
+where that answer comes from. Above the line, bars show the next sixty minutes,
+tallest where the rain is heaviest. They're drawn only when rain is on the way
+and your weather provider has a true short-range rain forecast where you are:
 
 - **Apple WeatherKit:** It tracks rain minute by minute where it has coverage.
 - **Open-Meteo:** The free default only has true fifteen-minute rain over
-  North America and Central Europe. Everywhere else the strip is drawn from
-  its hourly forecast, and it's labelled "hourly forecast" so you know.
-- **No data for the next hour:** If your provider has nothing to say about the
-  next hour at your position, the tile drops the strip. It falls back to the
-  hourly and daily outlook rather than guessing.
+  North America and Central Europe. Everywhere else you get the line without
+  the bars.
 
 The clock's arrival time follows whatever you're steering to:
 

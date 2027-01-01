@@ -1,7 +1,7 @@
 # ADR 0074: Deep Links
 
 ## Status
-Accepted
+Accepted. [ADR 0327](0327-one-rain-answer-from-radar-and-forecast.md) removed `/radar`.
 
 Path URLs, built and read by hand rather than through a router library.
 

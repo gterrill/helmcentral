@@ -40,6 +40,7 @@ var validDashboardWidgetIDs = map[string]bool{
 	"current-conditions":  true,
 	"forecast-conditions": true,
 	"water-current":       true,
+	"rain-radar":          true,
 }
 
 // Widget ids that existed in a previous release and have been retired. Saved

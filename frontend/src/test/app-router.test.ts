@@ -122,12 +122,12 @@ describe('navigate: push or replace', () => {
 
   it('replaces for the first write, so the first click after a clean deep link does not eat its own entry', () => {
     const { router, history } = setup('/forecast', null)
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     expect(history.entries).toEqual(['/forecast']) // not ready: location moves, the address waits
     router.setContext(READY)
-    expect(history.entries).toEqual(['/radar']) // the first write rewrites the opening entry
+    expect(history.entries).toEqual(['/anchor-watch']) // the first write rewrites the opening entry
     router.navigate(forecast)
-    expect(history.entries).toEqual(['/radar', '/forecast'])
+    expect(history.entries).toEqual(['/anchor-watch', '/forecast'])
   })
 
   it('writes nothing until the shell is visible', () => {
@@ -304,7 +304,7 @@ describe('Back and Forward', () => {
   it('ignores Back/Forward before the shell is visible', () => {
     const { router, history } = setup('/', { ...READY, shellVisible: false })
     router.navigate(forecast)
-    history.replace('/radar')
+    history.replace('/anchor-watch')
     history.go(0)
     expect(router.getSnapshot().location).toEqual(forecast)
   })
@@ -331,10 +331,10 @@ describe('guards', () => {
   it('holds a move the guard blocks, and leaves the location and the bar alone', () => {
     const { router, history } = setup('/settings')
     router.registerGuard(() => guard({ owner: 'settings', label: 'Settings' }))
-    expect(router.navigate({ panel: 'radar' })).toBe(false)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(false)
     expect(router.getSnapshot().location).toEqual(settings('general'))
     expect(history.path()).toBe('/settings')
-    expect(router.getSnapshot().pending).toMatchObject({ kind: 'dirty', label: 'Settings', target: { panel: 'radar' } })
+    expect(router.getSnapshot().pending).toMatchObject({ kind: 'dirty', label: 'Settings', target: { panel: 'anchor-watch' } })
   })
 
   it('lets through a move the guard does not block', () => {
@@ -355,14 +355,14 @@ describe('guards', () => {
   it('force skips the guards', () => {
     const { router } = setup('/settings')
     router.registerGuard(() => guard())
-    expect(router.navigate({ panel: 'radar' }, { force: true })).toBe(true)
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.navigate({ panel: 'anchor-watch' }, { force: true })).toBe(true)
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
   })
 
   it('cancel drops the held move', () => {
     const { router } = setup('/settings')
     router.registerGuard(() => guard())
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     router.cancelPending()
     expect(router.getSnapshot().pending).toBeNull()
     expect(router.getSnapshot().location).toEqual(settings('general'))
@@ -371,11 +371,11 @@ describe('guards', () => {
   it('discard makes the held move, as a new entry', () => {
     const { router, history } = setup('/settings')
     router.registerGuard(() => guard())
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     router.confirmPending()
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
     expect(router.getSnapshot().pending).toBeNull()
-    expect(history.entries).toEqual(['/settings', '/radar'])
+    expect(history.entries).toEqual(['/settings', '/anchor-watch'])
   })
 
   it('captures the wording when the move is held, not when the dialog reads it', () => {
@@ -391,10 +391,10 @@ describe('guards', () => {
     const { router } = setup('/settings')
     const save = vi.fn().mockResolvedValue(undefined)
     router.registerGuard(() => guard({ save }))
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     await router.saveAndContinue()
     expect(save).toHaveBeenCalledTimes(1)
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
     expect(router.getSnapshot().pending).toBeNull()
   })
 
@@ -403,7 +403,7 @@ describe('guards', () => {
     let finish: () => void = () => {}
     const save = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
     router.registerGuard(() => guard({ save }))
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     const saving = router.saveAndContinue()
     router.cancelPending()
     finish()
@@ -414,12 +414,12 @@ describe('guards', () => {
   it('Save and Continue still makes the move when the save itself navigated', async () => {
     const { router } = setup('/settings')
     // A New item's save lands on the created record with a forced move, which
-    // clears the held one; the operator still asked to go to Radar.
+    // clears the held one; the operator still asked to go to Anchor Watch.
     const save = vi.fn(async () => { router.navigate(forecast, { force: true }) })
     router.registerGuard(() => guard({ save }))
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     await router.saveAndContinue()
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
   })
 
   describe('Save and Continue when the operator moves elsewhere during the save', () => {
@@ -436,7 +436,7 @@ describe('guards', () => {
       router.navigate(settings('general'))
       let finish: () => void = () => {}
       router.registerGuard(() => guard({ save: () => new Promise<void>((resolve) => { finish = resolve }) }))
-      router.navigate({ panel: 'radar' })
+      router.navigate({ panel: 'anchor-watch' })
       const saving = router.saveAndContinue()
       history.back()
       finish()
@@ -448,16 +448,16 @@ describe('guards', () => {
       const { router } = setup('/settings')
       let finish: () => void = () => {}
       router.registerGuard(() => guard({
-        blocks: (_from, to) => (to.panel === 'radar' ? { kind: 'dirty' } : null),
+        blocks: (_from, to) => (to.panel === 'anchor-watch' ? { kind: 'dirty' } : null),
         save: () => new Promise<void>((resolve) => { finish = resolve }),
       }))
-      router.navigate({ panel: 'radar' })
+      router.navigate({ panel: 'anchor-watch' })
       const saving = router.saveAndContinue()
       // e.g. a panel rewriting its own address while the save runs
       router.navigate(settings('signalk'), { replace: true })
       finish()
       await saving
-      expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+      expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
     })
 
     it('runs one save for a double-click, and the move still respects a Back made meanwhile', async () => {
@@ -466,7 +466,7 @@ describe('guards', () => {
       let finish: () => void = () => {}
       const save = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
       router.registerGuard(() => guard({ save }))
-      router.navigate({ panel: 'radar' })
+      router.navigate({ panel: 'anchor-watch' })
       const first = router.saveAndContinue()
       const second = router.saveAndContinue()
       history.back()
@@ -478,7 +478,7 @@ describe('guards', () => {
 
     it('keeps a move the guard no longer holds', async () => {
       const { router, finish } = holdWithSlowSave()
-      router.navigate({ panel: 'radar' })
+      router.navigate({ panel: 'anchor-watch' })
       const saving = router.saveAndContinue()
       router.navigate(forecast)
       finish()
@@ -492,7 +492,7 @@ describe('guards', () => {
     let finish: () => void = () => {}
     const save = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
     router.registerGuard(() => guard({ save }))
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     const saving = router.saveAndContinue()
     router.navigate({ panel: 'assistant', conversationId: null })
     finish()
@@ -504,7 +504,7 @@ describe('guards', () => {
   it('Save and Continue stays put, still holding the move, when the save fails', async () => {
     const { router } = setup('/settings')
     router.registerGuard(() => guard({ save: vi.fn().mockRejectedValue(new Error('title already used')) }))
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     await expect(router.saveAndContinue()).rejects.toThrow('title already used')
     expect(router.getSnapshot().location).toEqual(settings('general'))
     expect(router.getSnapshot().pending).not.toBeNull()
@@ -516,7 +516,7 @@ describe('guards', () => {
     expect(router.hasGuards()).toBe(true)
     unregister()
     expect(router.hasGuards()).toBe(false)
-    expect(router.navigate({ panel: 'radar' })).toBe(true)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(true)
   })
 
   it('lists the owners of the registered guards', () => {
@@ -531,7 +531,7 @@ describe('guards', () => {
     const { router } = setup('/settings')
     router.registerGuard(() => null)
     expect(router.hasGuards()).toBe(false)
-    expect(router.navigate({ panel: 'radar' })).toBe(true)
+    expect(router.navigate({ panel: 'anchor-watch' })).toBe(true)
   })
 })
 
@@ -569,11 +569,11 @@ describe('presenting a move', () => {
   it('leaves the latest snapshot when an earlier show runs after a second move', () => {
     const { router, shows, listener } = presented()
     router.navigate(forecast)
-    router.navigate({ panel: 'radar' })
+    router.navigate({ panel: 'anchor-watch' })
     shows[1]()
     shows[0]()
     expect(listener).toHaveBeenCalledTimes(2)
-    expect(router.getSnapshot().location).toEqual({ panel: 'radar' })
+    expect(router.getSnapshot().location).toEqual({ panel: 'anchor-watch' })
   })
 
   it('does not present a move to where the app already is', () => {

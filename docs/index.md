@@ -22,6 +22,8 @@ Helmcentral suits your boat.
   planner for working out how much to let out.
 - [Alarms](features/alarms.md): alarm rules, how alerts reach you, and why they
   behave the way they do.
+- [Rain radar](features/rain-radar.md): whether rain is coming, when it reaches the
+  boat and how hard it will fall.
 - [Security alarm](features/security-alarm.md): an alert on your phone when one
   of the boat's cameras sees a person, turned on and off in Helmcentral.
 - [Passages](features/passages.md): the logbook of every leg the boat has run.

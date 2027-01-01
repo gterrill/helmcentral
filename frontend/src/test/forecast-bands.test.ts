@@ -1,11 +1,7 @@
 import { describe, it, expect } from 'vitest'
 
-import { next24hWindBand, todayTempBand, nextRain } from '@/lib/forecast-bands'
-import type {
-  WeatherForecastDay,
-  WeatherHourlyWindPoint,
-  WeatherHourlyPrecipPoint,
-} from '@/hooks/use-weather-forecast'
+import { next24hWindBand, todayTempBand } from '@/lib/forecast-bands'
+import type { WeatherForecastDay, WeatherHourlyWindPoint } from '@/hooks/use-weather-forecast'
 
 function windPoint(hourOfDay: number, windSpeed: number, windGust: number, label?: string): WeatherHourlyWindPoint {
   return {
@@ -15,15 +11,6 @@ function windPoint(hourOfDay: number, windSpeed: number, windGust: number, label
     windGust,
     windDirection: 'N',
     windDirectionDeg: 0,
-  }
-}
-
-function precipPoint(hourOfDay: number, precipChancePct: number | null, label?: string): WeatherHourlyPrecipPoint {
-  return {
-    label: label ?? `${hourOfDay}:00`,
-    hourOfDay,
-    precipChancePct,
-    precipIntensityMm: 0,
   }
 }
 
@@ -151,65 +138,5 @@ describe('todayTempBand', () => {
 
   it('returns null when high is the -1 sentinel', () => {
     expect(todayTempBand(day({ low: 55, high: -1 }))).toBeNull()
-  })
-})
-
-describe('nextRain', () => {
-  it('returns null when every point has a null precipChancePct', () => {
-    const days = [day({ dayKey: 'd0', hourlyPrecip: [precipPoint(0, null), precipPoint(1, null)] })]
-    expect(nextRain(days, 0)).toBeNull()
-  })
-
-  it("returns 'none' when data is present but nothing reaches the threshold", () => {
-    const days = [day({ dayKey: 'd0', hourlyPrecip: [precipPoint(0, 10), precipPoint(1, 30)] })]
-    expect(nextRain(days, 0)).toBe('none')
-  })
-
-  it('returns the first hour in window order to cross the threshold, even when a later hour is higher', () => {
-    const days = [
-      day({
-        dayKey: 'd0',
-        hourlyPrecip: [
-          precipPoint(0, 20, 'noon'),
-          precipPoint(1, 50, 'first-over'),
-          precipPoint(2, 90, 'higher-later'),
-        ],
-      }),
-    ]
-    const result = nextRain(days, 0)
-    expect(result).toEqual({ label: 'first-over', chancePct: 50, isNow: false })
-  })
-
-  it('respects a custom threshold parameter', () => {
-    const days = [day({ dayKey: 'd0', hourlyPrecip: [precipPoint(0, 60, 'sixty')] })]
-    expect(nextRain(days, 0, 70)).toBe('none')
-    expect(nextRain(days, 0, 50)).toEqual({ label: 'sixty', chancePct: 60, isNow: true })
-  })
-
-  it('marks isNow true when the first over-threshold hour is the current hour', () => {
-    const days = [day({ dayKey: 'd0', hourlyPrecip: [precipPoint(11, 50, '11AM')] })]
-    const result = nextRain(days, 11)
-    expect(result).toEqual({ label: '11AM', chancePct: 50, isNow: true })
-  })
-
-  it('marks isNow false when the first over-threshold hour is later than the current hour', () => {
-    const days = [
-      day({
-        dayKey: 'd0',
-        hourlyPrecip: [precipPoint(11, 20, '11AM'), precipPoint(14, 50, '2PM')],
-      }),
-    ]
-    const result = nextRain(days, 11)
-    expect(result).toEqual({ label: '2PM', chancePct: 50, isNow: false })
-  })
-
-  it("returns 'none' when real data is mixed with nulls but none cross threshold", () => {
-    const days = [
-      day({
-        dayKey: 'd0',
-        hourlyPrecip: [precipPoint(0, null), precipPoint(1, 15), precipPoint(2, null), precipPoint(3, 25)],
-      }),
-    ]
-    expect(nextRain(days, 0)).toBe('none')
   })
 })

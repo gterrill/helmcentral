@@ -18,6 +18,7 @@ import { LiveGeneratorTile } from '@/components/generator-tile'
 import { LiveNearbyVesselsTile } from '@/components/nearby-vessels-tile'
 import { LivePoiMapTile } from '@/components/poi-map-tile'
 import { LivePositionTile } from '@/components/position-tile'
+import { LiveRainRadarTile } from '@/components/rain-radar-tile'
 import { LiveRouteTile } from '@/components/route-tile'
 import { LiveSolarTile } from '@/components/solar-tile'
 import { LiveWaterCurrentTile } from '@/components/water-current-tile'
@@ -233,6 +234,8 @@ export const WidgetHost = memo(function WidgetHost({
       return <LiveCurrentConditionsTile distanceUnits={distanceUnits} />
     case 'forecast-conditions':
       return <LiveForecastConditionsTile units={distanceUnits} />
+    case 'rain-radar':
+      return <LiveRainRadarTile forceDark={forceDark} />
     case 'anchor-watch':
       return (
         <LiveAnchorWatchTile

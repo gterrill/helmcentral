@@ -14,14 +14,14 @@ describe('useAppLocation', () => {
     const { result } = renderHook(() => ({ location: useAppLocation(), navigate: useNavigate() }), { wrapper })
     expect(result.current.location).toEqual({ panel: 'forecast' })
 
-    act(() => { result.current.navigate({ panel: 'radar' }) })
-    expect(result.current.location).toEqual({ panel: 'radar' })
+    act(() => { result.current.navigate({ panel: 'anchor-watch' }) })
+    expect(result.current.location).toEqual({ panel: 'anchor-watch' })
   })
 
   it('follows Back and Forward', () => {
     const { wrapper, history } = testRouter('/')
     const { result } = renderHook(() => ({ location: useAppLocation(), navigate: useNavigate() }), { wrapper })
-    act(() => { result.current.navigate({ panel: 'radar' }) })
+    act(() => { result.current.navigate({ panel: 'anchor-watch' }) })
     act(() => { history.back() })
     expect(result.current.location.panel).toBeNull()
   })
@@ -32,7 +32,7 @@ describe('useNavigate', () => {
     const { wrapper } = testRouter('/')
     const { result, rerender } = renderHook(() => useNavigate(), { wrapper })
     const first = result.current
-    act(() => { first({ panel: 'radar' }) })
+    act(() => { first({ panel: 'anchor-watch' }) })
     rerender()
     expect(result.current).toBe(first)
   })
@@ -42,7 +42,7 @@ describe('useNavigate', () => {
     router.registerGuard(() => ({ owner: 'x', label: 'X', blocks: () => ({ kind: 'dirty' }) }))
     const { result } = renderHook(() => useNavigate(), { wrapper })
     let moved = true
-    act(() => { moved = result.current({ panel: 'radar' }) })
+    act(() => { moved = result.current({ panel: 'anchor-watch' }) })
     expect(moved).toBe(false)
   })
 

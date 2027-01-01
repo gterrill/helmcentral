@@ -6,7 +6,7 @@ import { testRouter } from './helpers/router'
 
 // The wording the guard gives a move away from the bin, as the dialog would see it.
 function heldDetail(router: AppRouter): string | null | undefined {
-  act(() => { router.navigate({ panel: 'radar' }) })
+  act(() => { router.navigate({ panel: 'anchor-watch' }) })
   const detail = router.getSnapshot().pending?.detail
   act(() => { router.cancelPending() })
   return detail
