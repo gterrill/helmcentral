@@ -237,15 +237,63 @@ func TestComposeRain(t *testing.T) {
 		},
 		{
 			name: "an hour without data is not dry", bundle: hourly(map[int]float64{5: -1}),
-			headline: "No rain forecast", detail: "The forecast is missing some hours", state: "unknown", source: "none",
+			headline: "Rain forecast unavailable", detail: "The forecast is missing some hours", state: "unknown", source: "none",
 		},
 		{
 			name: "no rain data at all", bundle: weatherForecastBundle{},
-			headline: "No rain forecast", detail: "The forecast has no rain data", state: "unknown", source: "none",
+			headline: "Rain forecast unavailable", detail: "The forecast has no rain data", state: "unknown", source: "none",
 		},
 		{
 			name: "forecast failed", problem: "The forecast couldn't be fetched",
-			headline: "No rain forecast", detail: "The forecast couldn't be fetched", state: "unknown", source: "none",
+			headline: "Rain forecast unavailable", detail: "The forecast couldn't be fetched", state: "unknown", source: "none",
+		},
+		{
+			name: "track clear, forecast failed", radar: dryRadar(), problem: "The forecast couldn't be fetched",
+			headline: "No rain within 60 nm", detail: "Clear until 1.40 PM, no forecast after that",
+			state: "clear", source: "track", ends: rainAtPtr(3, 40),
+		},
+		{
+			name: "clear without a track, forecast failed", radar: &rainReading{Horizon: rainAt(3, 40), ClearNm: 60},
+			problem:  "The forecast couldn't be fetched",
+			headline: "No rain within 60 nm", detail: "Clear until 1.40 PM, no forecast after that",
+			state: "clear", source: "radar", ends: rainAtPtr(3, 40),
+		},
+		{
+			name: "track clear, an empty forecast", radar: dryRadar(),
+			headline: "No rain within 60 nm", detail: "Clear until 1.40 PM, no forecast after that",
+			state: "clear", source: "track", ends: rainAtPtr(3, 40),
+		},
+		{
+			name: "nowcast clear, hours with no figures", radar: dryRadar(),
+			bundle: func() weatherForecastBundle {
+				b := rainMinutes(10, 0, 0, 0)
+				for i := range b.Hourly {
+					b.Hourly[i].PrecipitationChancePct = -1
+				}
+				return b
+			}(),
+			headline: "No rain within 60 nm", detail: "Clear until 1.20 PM, no forecast after that",
+			state: "clear", source: "nowcast", ends: rainAtPtr(3, 20),
+		},
+		{
+			name: "track clear, only a far off hour has a figure", radar: dryRadar(), bundle: weatherForecastBundle{Hourly: rainHoursFrom(rainHours(nil), 9)},
+			headline: "No rain within 60 nm", detail: "Clear until 1.40 PM, no forecast after that",
+			state: "clear", source: "track", ends: rainAtPtr(3, 40),
+		},
+		{
+			name: "the nowcast ends dry too soon to call it a stop", bundle: rainMinutes(10, 0, 3, 1),
+			radar:    func() *rainReading { r := wetRadar(); r.StopAt = rainAtPtr(3, 30); return r }(),
+			headline: "Raining", detail: "Light, until at least 1.15 PM", state: "raining", source: "radar", level: 1,
+		},
+		{
+			name: "radar wet, a two minute gap in the nowcast is not a stop", radar: wetRadar(),
+			bundle: func() weatherForecastBundle {
+				b := rainMinutes(28, 0, 28, 1)
+				b.NextHour[10].PrecipitationMMPerH, b.NextHour[11].PrecipitationMMPerH = 0, 0
+				return b
+			}(),
+			headline: "Raining", detail: "Light, until at least 1.40 PM",
+			state: "raining", source: "radar", level: 1,
 		},
 	}
 	for _, tc := range cases {
@@ -262,6 +310,47 @@ func TestComposeRain(t *testing.T) {
 				t.Errorf("starts %v ends %v, want %v %v", got.StartsAt, got.EndsAt, tc.starts, tc.ends)
 			}
 		})
+	}
+}
+
+// rainHoursFrom is hours with no figures before the nth.
+func rainHoursFrom(hours []weatherHourPoint, n int) []weatherHourPoint {
+	for i := 0; i < n; i++ {
+		hours[i].PrecipitationChancePct = -1
+	}
+	return hours
+}
+
+func TestRainNowcastStop(t *testing.T) {
+	gap := rainMinutes(28, 0, 28, 1)
+	gap.NextHour[10].PrecipitationMMPerH, gap.NextHour[11].PrecipitationMMPerH = 0, 0
+	// 15-minute points from 03:00Z, wet then dry for the last two.
+	quarters := weatherForecastBundle{NextHourSource: "nowcast"}
+	for i, mm := range []float64{1, 1, 0, 0} {
+		quarters.NextHour = append(quarters.NextHour, weatherNextHourPoint{Time: rainAt(3, 15*i), PrecipitationMMPerH: mm})
+	}
+	for _, tc := range []struct {
+		name      string
+		bundle    weatherForecastBundle
+		stop      *time.Time
+		wetAtLast time.Time
+	}{
+		{"two dry minutes", gap, nil, rainAt(3, 40)},
+		{"ten dry minutes", rainMinutes(30, 0, 20, 1), rainAtPtr(3, 32), rainAt(3, 32)},
+		{"nine dry minutes at the end", rainMinutes(29, 0, 20, 1), nil, rainAt(3, 32)},
+		{"15-minute points", quarters, rainAtPtr(3, 30), rainAt(3, 30)},
+	} {
+		nc, ok := rainNowcastAt(tc.bundle, rainNow)
+		if !ok {
+			t.Fatalf("%s: no nowcast", tc.name)
+		}
+		at, stops := nc.stop()
+		if stops != (tc.stop != nil) || (stops && !at.Equal(*tc.stop)) {
+			t.Errorf("%s: stop %v %v, want %v", tc.name, at, stops, tc.stop)
+		}
+		if got := nc.wetUntil(); !got.Equal(tc.wetAtLast) {
+			t.Errorf("%s: wet until %v, want %v", tc.name, got, tc.wetAtLast)
+		}
 	}
 }
 

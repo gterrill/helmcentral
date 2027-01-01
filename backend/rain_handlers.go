@@ -29,7 +29,23 @@ const (
 	rainClockSlack = 5 * time.Minute
 
 	rainNoPosition = "Waiting for a position"
+	// rainForecastMaxAge is the oldest forecast used: models rerun about every 6 hours.
+	rainForecastMaxAge = 6 * time.Hour
 )
+
+// rainStaleForecast says why a cached forecast is too old to use, or "". A
+// zero time is not stale.
+func rainStaleForecast(cachedAt, now time.Time) string {
+	age := now.Sub(cachedAt)
+	if cachedAt.IsZero() || age <= rainForecastMaxAge {
+		return ""
+	}
+	n, unit := int(age.Hours()), "hours"
+	if n >= 48 {
+		n, unit = n/24, "days"
+	}
+	return fmt.Sprintf("The forecast is %d %s old and couldn't be updated", n, unit)
+}
 
 type rainDeps struct {
 	Now     func() time.Time
@@ -174,6 +190,10 @@ func (s *rainService) answer(ctx context.Context) rainResponse {
 		log.Printf("rain radar: forecast: %v", forecastErr)
 		in.Bundle = weatherForecastBundle{}
 		in.ForecastProblem = "The forecast couldn't be fetched: " + fetchFailureReason(forecastErr)
+	} else if stale := rainStaleForecast(bundle.CachedAt, now); stale != "" {
+		log.Printf("rain radar: forecast fetched %s is not used: %s", bundle.CachedAt.UTC().Format(time.RFC3339), stale)
+		in.Bundle = weatherForecastBundle{}
+		in.ForecastProblem = stale
 	}
 	reading := s.readRadar(ctx, &out.Radar, status, lat, lon, now)
 	in.Radar = reading

@@ -465,7 +465,7 @@ func TestRainHandler_UpstreamAndForecastFailuresAreSaid(t *testing.T) {
 	if got.Radar.State != "unreachable" || got.Radar.Problem != "Radar pictures can't be reached" || got.Radar.Set != nil {
 		t.Errorf("%+v", got.Radar)
 	}
-	if got.Answer.State != "unknown" || got.Answer.Headline != "No rain forecast" || got.Answer.Detail != "The forecast couldn't be fetched: the weather service could not be reached" {
+	if got.Answer.State != "unknown" || got.Answer.Headline != "Rain forecast unavailable" || got.Answer.Detail != "The forecast couldn't be fetched: the weather service could not be reached" {
 		t.Errorf("%+v", got.Answer)
 	}
 
@@ -476,6 +476,35 @@ func TestRainHandler_UpstreamAndForecastFailuresAreSaid(t *testing.T) {
 	got, _ = getRainResponse(t, s)
 	if got.Radar.State != "unreachable" || got.Radar.Problem != "Radar pictures can't be read" {
 		t.Errorf("%+v", got.Radar)
+	}
+}
+
+// With the internet down the provider hands back its cached forecast for days.
+func TestRainHandler_AnOldForecastIsNotUsed(t *testing.T) {
+	for _, tc := range []struct {
+		age    time.Duration
+		detail string
+	}{
+		{6*time.Hour - time.Minute, ""},
+		{7 * time.Hour, "The forecast is 7 hours old and couldn't be updated"},
+		{47*time.Hour + 59*time.Minute, "The forecast is 47 hours old and couldn't be updated"},
+		{73 * time.Hour, "The forecast is 3 days old and couldn't be updated"},
+	} {
+		s, up, clock, boat := newTestRainService(t)
+		up.indexDown = true
+		clock.at = rainNow
+		boat.bundle = rainMinutes(60, 5, 30, 1)
+		boat.bundle.CachedAt = rainNow.Add(-tc.age)
+		got, _ := getRainResponse(t, s)
+		if tc.detail == "" {
+			if got.Answer.Source != "nowcast" || got.Bars == nil {
+				t.Errorf("%v old: %+v", tc.age, got.Answer)
+			}
+			continue
+		}
+		if got.Answer.State != "unknown" || got.Answer.Headline != "Rain forecast unavailable" || got.Answer.Detail != tc.detail || got.Bars != nil {
+			t.Errorf("%v old: %+v bars %v", tc.age, got.Answer, got.Bars != nil)
+		}
 	}
 }
 

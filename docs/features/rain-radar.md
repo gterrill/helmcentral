@@ -79,6 +79,12 @@ squall that hasn't formed yet.
 - **No internet:** The tile says that radar pictures can't be reached and the
   answer comes from the forecast. Pictures aren't kept when Helmcentral
   restarts.
+- **An old forecast:** If Helmcentral can't update the forecast and the one it
+  has is more than 6 hours old, it stops using it. With no radar to go on, the
+  tile says "Rain forecast unavailable" and how old the forecast is.
+- **No forecast but a good radar picture:** The radar can still say it's clear
+  for a short while. The tile then says "no forecast after that", as in "Clear
+  until 2.40 PM, no forecast after that", so don't take it to mean it stays dry.
 - **No coastline:** The coast comes from the
   [offline coastline](offline-coastline.md). If it's off, or the area isn't
   downloaded, the tile says so and shows the rain without it.

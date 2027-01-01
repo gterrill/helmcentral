@@ -95,7 +95,7 @@ export const oldPicture: Rain = {
 
 export const unreachable: Rain = {
   as_of: AS_OF,
-  answer: { headline: 'No rain forecast', detail: "The forecast can't be reached" },
+  answer: { headline: 'Rain forecast unavailable', detail: "The forecast can't be reached" },
   bars: null,
   radar: radar({
     state: 'unreachable',
