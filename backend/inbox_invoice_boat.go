@@ -101,8 +101,8 @@ var (
 // headerHours is each different figure that could be the engine hours of such a
 // header: the one printed just before a currency code. Only a text that prints
 // both labels is looked at. A price is left: it has two decimals or a thousands
-// separator, or a $ beside it.
-func headerHours(texts []string) []float64 {
+// separator, or a $ beside it. So is a figure that equals the invoice's cost.
+func headerHours(texts []string, cost *float64) []float64 {
 	var hours []float64
 	for _, raw := range texts {
 		text := normalisePaymentText(raw)
@@ -118,7 +118,10 @@ func headerHours(texts []string) []float64 {
 				continue
 			}
 			h, err := strconv.ParseFloat(text[m[2]:m[3]], 64)
-			if err == nil && h <= inboxHoursMax && !slices.Contains(hours, h) {
+			if err != nil || cost != nil && h == *cost {
+				continue
+			}
+			if h <= inboxHoursMax && !slices.Contains(hours, h) {
 				hours = append(hours, h)
 			}
 		}
