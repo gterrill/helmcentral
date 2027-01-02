@@ -58,9 +58,15 @@ func headerHoursLines(labels, figureLine string) []string {
 // readHeaderHours reads an invoice of lines, for which Mate answers hours.
 func readHeaderHours(t *testing.T, hours string, lines []string) (string, map[string]any) {
 	t.Helper()
+	return readHeaderHoursCosting(t, "100", hours, lines)
+}
+
+// readHeaderHoursCosting is readHeaderHours with the cost Mate answers too.
+func readHeaderHoursCosting(t *testing.T, cost, hours string, lines []string) (string, map[string]any) {
+	t.Helper()
 	e := newMateInvoiceEnv(t)
 	e.doer.reply = func(int, string) (string, error) {
-		return mateInvoiceReply("INVHRS", hours, "100"), nil
+		return mateInvoiceReply("INVHRS", hours, cost), nil
 	}
 	return e.readInbox(t, uploadTextInvoice(t, "hrs.pdf", lines))
 }
@@ -173,6 +179,30 @@ func TestReadInboxHeaderHoursSeveralCandidatesAreUnclear(t *testing.T) {
 	}
 }
 
+func TestReadInboxHeaderHoursAndTheTotal(t *testing.T) {
+	blank := append(headerHoursLines(headerLabels, "AUD"), "Total 620 AUD")
+	for name, c := range map[string]struct {
+		cost, hours string
+		lines       []string
+		want        any
+		printed     string
+		unclear     bool
+	}{
+		"the total is not hours":         {cost: "620", hours: "[]", lines: blank, printed: "<nil>"},
+		"a reading beside the total":     {cost: "620", hours: "[]", lines: append(headerHoursLines(headerLabels, "965 AUD"), "Total 620 AUD"), want: float64(965), printed: "[965]"},
+		"no cost to tell them apart":     {cost: "null", hours: "[]", lines: blank, printed: "<nil>", unclear: true},
+		"no cost, and Mate read another": {cost: "null", hours: "[965]", lines: blank, printed: "[965]", unclear: true},
+		"no cost, but Mate read it too":  {cost: "null", hours: "[965]", lines: headerHoursLines(headerLabels, "965 AUD"), want: float64(965), printed: "[965]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, got := readHeaderHoursCosting(t, c.cost, c.hours, c.lines)
+			if got["hours"] != c.want || fmt.Sprint(got["hours_printed"]) != c.printed || (got["hours_unclear"] == true) != c.unclear {
+				t.Errorf("%s", raw)
+			}
+		})
+	}
+}
+
 func TestHeaderHoursTakesNoPrice(t *testing.T) {
 	for text, want := range map[string]string{
 		"935 AUD":          "[935]",
@@ -190,7 +220,7 @@ func TestHeaderHoursTakesNoPrice(t *testing.T) {
 		"935 QSB":          "[]",
 		"Total: 12.25 AUD": "[]",
 	} {
-		if got := fmt.Sprint(headerHours([]string{headerLabels + "\n" + text})); got != want {
+		if got := fmt.Sprint(headerHours([]string{headerLabels + "\n" + text}, nil)); got != want {
 			t.Errorf("%q: %s, want %s", text, got, want)
 		}
 	}
@@ -262,7 +292,7 @@ func TestReadInboxKeepsTheBoatsFactsWhenTheReplyGivesNothing(t *testing.T) {
 	id := uploadTextInvoice(t, "port.pdf", append(mateInvoiceLines("INVPORT", portSerial), headerLabels, "935 AUD"))
 	e.readInbox(t, id)
 	got := notesOf(t, runPropose(t, e.deps, opsArgs(entryOp(e.port.ID, id, "2026-10-05", 100))).Ops[0])
-	for _, want := range []string{"Matched by the serial number on the invoice.", "The invoice says 935 h"} {
+	for _, want := range []string{"Matched by the serial number on the invoice.", "The hours on the invoice couldn't be read clearly"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("notes %q lack %q", got, want)
 		}

@@ -131,17 +131,17 @@ func (d assistantToolDeps) executeLogInvoices(ctx context.Context, raw json.RawM
 		notes = append(notes, "Not on this card: "+strings.Join(names, ", ")+".")
 	}
 	for _, job := range jobs {
-		why, err := jobNotTicked(records, job.rule, job.invoice)
+		v, why, err := job.tickedBy(records)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", logInvoicesTool, err)
 		}
 		switch {
-		case why != "":
-			notes = append(notes, "Not ticked: "+proposalRuleLabel(job.invoice.item.Name, job.rule.Description)+", "+why+".")
+		case v == nil:
+			notes = append(notes, "Not ticked: "+proposalRuleLabel(job.invoices[0].item.Name, job.rule.Description)+", "+why+".")
 		case job.rule.FixedDueDate != "":
-			job.invoice.fixed = append(job.invoice.fixed, job.rule)
+			v.fixed = append(v.fixed, job.rule)
 		default:
-			job.invoice.ticked = append(job.invoice.ticked, job.rule)
+			v.ticked = append(v.ticked, job.rule)
 		}
 	}
 	return d.proposalResult(logInvoicesTool, records, invoiceOps(invoices), notes)
@@ -289,13 +289,33 @@ func (d assistantToolDeps) readInvoiceToLog(ctx context.Context, c *invoiceCall,
 	return nil
 }
 
+// invoiceJob is a job and the invoices that cover it, the one to prefer first.
 type invoiceJob struct {
-	rule    effectiveMaintenanceRule
-	invoice *invoiceToLog
+	rule     effectiveMaintenanceRule
+	invoices []*invoiceToLog
 }
 
-// resolveJobs is each job named, once, with the invoice that ticks it: the one
-// with the later date, or of two on one date the one with hours.
+// tickedBy is the first invoice that can tick the job, or nil and why the
+// preferred one can't.
+func (j invoiceJob) tickedBy(records *documentStore) (*invoiceToLog, string, error) {
+	var first string
+	for _, v := range j.invoices {
+		why, err := jobNotTicked(records, j.rule, v)
+		if err != nil {
+			return nil, "", err
+		}
+		if why == "" {
+			return v, "", nil
+		}
+		if first == "" {
+			first = why
+		}
+	}
+	return nil, first, nil
+}
+
+// resolveJobs is each job named, once, with its invoices: the later date first,
+// and of two on one date the one with hours.
 func (c *invoiceCall) resolveJobs(records *documentStore, invoices []*invoiceToLog) ([]invoiceJob, error) {
 	var out []invoiceJob
 	index := map[string]int{}
@@ -322,15 +342,25 @@ func (c *invoiceCall) resolveJobs(records *documentStore, invoices []*invoiceToL
 			at, seen := index[id]
 			if !seen {
 				index[id] = len(out)
-				out = append(out, invoiceJob{sched.Rules[i], v})
+				out = append(out, invoiceJob{sched.Rules[i], []*invoiceToLog{v}})
 				continue
 			}
-			was := out[at].invoice
-			if v.facts.PerformedAt > was.facts.PerformedAt ||
-				v.facts.PerformedAt == was.facts.PerformedAt && was.hours == nil && v.hours != nil {
-				out[at].invoice = v
-			}
+			out[at].invoices = append(out[at].invoices, v)
 		}
+	}
+	for _, job := range out {
+		slices.SortStableFunc(job.invoices, func(a, b *invoiceToLog) int {
+			if c := strings.Compare(b.facts.PerformedAt, a.facts.PerformedAt); c != 0 {
+				return c
+			}
+			switch {
+			case a.hours != nil && b.hours == nil:
+				return -1
+			case a.hours == nil && b.hours != nil:
+				return 1
+			}
+			return 0
+		})
 	}
 	return out, nil
 }
@@ -364,8 +394,8 @@ func jobNotTicked(records *documentStore, rule effectiveMaintenanceRule, v *invo
 	// what the hours were.
 	case rule.LastDoneAt == day && (rule.LastDoneHours != nil || v.hours == nil):
 		return "already done " + formatProposalDate(rule.LastDoneAt), nil
-	case rule.LastDoneAt == "" && rule.LastDoneHours != nil && v.hours != nil:
-		// With no date to compare, the hours say which came later.
+	case rule.LastDoneHours != nil && v.hours != nil:
+		// A job's hours never go backwards, whatever the dates say.
 		lower, err := readsLower(records, *rule.LastDoneHours, v)
 		if err != nil || lower {
 			return "it already has a higher reading", err

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -92,6 +93,72 @@ func TestLogInvoices_AnUndatedJobWithAHigherReadingIsLeftAlone(t *testing.T) {
 			noted := strings.Contains(strings.Join(p.Notes, "\n"), "Anode, it already has a higher reading.")
 			if (len(ticks(p)) == 1) != c.ticked || noted == c.ticked {
 				t.Errorf("%+v %q", p.Ops, p.Notes)
+			}
+		})
+	}
+}
+
+func TestLogInvoices_ADatedJobWithAHigherReadingIsLeftAlone(t *testing.T) {
+	// The job was last done before the invoice's 5 Oct 2026, which reads 949 h.
+	for name, c := range map[string]struct {
+		had              float64
+		fixed, newMeter  bool
+		wantCompleteTick bool
+	}{
+		"higher":             {had: 1000},
+		"lower":              {had: 900, wantCompleteTick: true},
+		"fixed date, higher": {had: 1000, fixed: true},
+		// The new gauge reads lower, but the engine has done 2949 h.
+		"meter replaced": {had: 1000, newMeter: true, wantCompleteTick: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newMateInvoiceEnv(t)
+			s := e.threeInvoices(t)
+			rule := maintenanceRuleRequest{EquipmentID: &e.starboard.ID, Description: "Anode", IntervalMonths: iptr(12)}
+			if c.fixed {
+				rule.FixedDueDate = "2026-11-01"
+			}
+			job := mustRule(t, e, rule)
+			e.done(t, job, "2026-09-01", &c.had)
+			if c.newMeter {
+				if _, err := e.docs.RecordHourMeterReset(e.starboard.ID, 2000, 0, "2026-09-15"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, p := e.logInvoices(t, logArgs(t, []map[string]any{inv(s.stbd, "jobs", []string{job})}, s.port, s.gen))
+			done := len(ticks(p)) == 1 || slices.ContainsFunc(p.Ops, func(op changeOp) bool { return op.Fields["rule_id"] == job })
+			noted := strings.Contains(strings.Join(p.Notes, "\n"), "Anode, it already has a higher reading.")
+			if done != c.wantCompleteTick || noted == c.wantCompleteTick {
+				t.Errorf("%+v %q", p.Ops, p.Notes)
+			}
+		})
+	}
+}
+
+func TestLogInvoices_TheEarlierInvoiceTicksAJobTheLaterOneCannot(t *testing.T) {
+	e := newMateInvoiceEnv(t)
+	first := e.upload(t, "gen-first.pdf", "INVGEN", "ZZ0000000") // 5 Oct 2026, 673 h
+	lines := mateInvoiceLines("INVGEN", "ZZ0000000")
+	lines[2] = "15/09/2412/10/26555111222"
+	second := uploadTextInvoice(t, "gen-second.pdf", lines)
+	e.readInbox(t, first)
+	e.readInbox(t, second)
+	belt := e.job(t, e.gen, "Belt", 12)
+	e.done(t, belt, "2026-09-01", fptr(600))
+	for name, order := range map[string][]string{"early first": {first, second}, "late first": {second, first}} {
+		t.Run(name, func(t *testing.T) {
+			var given []map[string]any
+			for _, id := range order {
+				one := inv(id, "equipment_id", e.gen.ID, "jobs", []string{belt})
+				if id == second {
+					one["hours_operator_confirmed"] = 300
+				}
+				given = append(given, one)
+			}
+			_, p := e.logInvoices(t, logArgs(t, given))
+			wantFields(t, ticks(p)[belt], map[string]any{"last_done_at": "2026-10-05"})
+			if len(p.Notes) != 0 {
+				t.Errorf("notes %v", p.Notes)
 			}
 		})
 	}

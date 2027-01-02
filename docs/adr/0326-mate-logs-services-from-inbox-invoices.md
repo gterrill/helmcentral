@@ -44,16 +44,19 @@ The document model now lists every hours figure it finds. `hours` is set only wh
 they agree. The Inbox's own button still fills no hours into the form. Where a
 header prints the labels HRS and Currency together and the figures far from them,
 the boat also takes the figure printed just before the currency code, and takes
-none when there is more than one candidate. From the same invoice it takes the
-figures its notes print as "@ 965 hrs" or "Hrs: 965", because the model can miss
+none when there is more than one candidate. A total such as "620 AUD" looks the
+same, so the boat drops a figure that equals the invoice's cost. When Mate read no
+cost, a header figure it didn't list as hours leaves the hours blank. The boat
+can't spot a whole-dollar subtotal that differs from the cost. From the same invoice it
+takes the figures its notes print as "@ 965 hrs" or "Hrs: 965", because the model can miss
 one and leave the other looking undisputed. A figure found only in the notes is
 never the reading by itself, and a line about labour or travel is skipped.
 
 The boat keeps the model's answer on the Inbox row and pays for it once. It asks
 again when another document model has been chosen. An answer with no date,
 supplier, cost, description or hours is asked for again on the next read, but the
-row still keeps what the boat read itself, the serial match and the header's
-hours, so the card is still checked against them. That empty answer also replaces
+row still keeps the boat's own serial match, so the card is still checked against
+it. The header's hours leave the card's blank then, because no cost was read. That empty answer also replaces
 an older model's read. The boat works out the serial match, and the header's date
 and hours, again on each read, because the operator may have recorded a serial
 since. The read is deleted with the row.
@@ -84,13 +87,15 @@ read. No outside assistant can call the tool.
 
 A job with a fixed due date is completed, on the invoice's own entry when it can
 be and on an entry of its own, with no file or cost, when it can't. Every other
-job is ticked. A job two invoices cover takes the later date, once. The card
+job is ticked. A job two invoices cover is ticked once, by the later
+invoice, or by the earlier one when the later can't tick it. The card
 leaves a job alone, and says so, when:
 
 - it was last done later than the invoice's date;
 - it was done on that date, unless it has no hours recorded and the invoice
   gives a reading;
-- it has hours and no last done date, and the invoice's reading is lower;
+- its recorded hours are higher than the invoice's reading, whatever the dates,
+  comparing true engine hours so that a replaced meter doesn't count as lower;
 - it is marked not applicable;
 - it has a fixed due date and the invoice can't complete it, for want of an
   hours reading or a new due date.

@@ -273,9 +273,11 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 	}
 	printed, unusable := checkHoursPrinted(stored.Reply.HoursPrinted)
 	// Like the work date, these hours are read from the text every time.
-	header := headerHours(texts)
+	header := headerHours(texts, facts.Cost)
+	// With no cost to tell them apart, a figure Mate didn't list could be the total.
+	maybeTotal := facts.Cost == nil && len(header) == 1 && !slices.Contains(printed, header[0])
 	var found []float64
-	if len(header) == 1 {
+	if len(header) == 1 && !maybeTotal {
 		found = header
 	}
 	if len(printed)+len(found) > 0 {
@@ -286,11 +288,13 @@ func (d assistantToolDeps) readInboxInvoice(ctx context.Context, store *inboxSto
 			printed = append(printed, h)
 		}
 	}
-	facts.HoursPrinted, facts.HoursUnclear = printed, unusable || len(header) > 1
+	facts.HoursPrinted, facts.HoursUnclear = printed, unusable || maybeTotal || len(header) > 1
 	var noHours string
 	switch {
 	case len(header) > 1:
 		noHours = "the invoice's header prints more than one figure that could be the hours"
+	case maybeTotal:
+		noHours = "the invoice's cost wasn't read, so a figure in its header could be the hours or the total"
 	case unusable:
 		noHours = "an hours figure Mate read wasn't a usable number"
 	case len(printed) > 1:
