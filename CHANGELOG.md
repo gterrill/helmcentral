@@ -11,27 +11,33 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 ## [Unreleased]
 
+## [0.76.0] - 2027-01-02
+
 ### Breaking
 
 - **The Windy page is gone, and a Rain Radar tile takes its place.** Add the
   **Rain Radar** tile to a page to get a radar picture back. Windy's wind,
   temperature and pressure maps aren't replaced, so if you use those, add an
-  embed tile with a Windy link. An old `/radar` bookmark now opens the
-  dashboard.
+  embed tile with the address from Windy's own embed option, which starts with
+  `https://embed.windy.com/`. An ordinary Windy link won't show in a tile. An
+  old `/radar` bookmark now opens the dashboard.
 
 ### Added
 
 - **A Rain Radar tile tells you when rain will reach the boat.** It says it in
   words, such as "Rain from 2.25 PM", over a radar picture with the boat in the
   middle. Zoom from 10 to 60 nm, or play the last two hours and what's expected
-  next. It gives a time only when the rain is moving steadily, and never more
-  than 30 minutes past the newest picture. The pictures come from RainViewer,
+  next. It gives a time from the radar only when the rain is moving steadily, and
+  never more than 30 minutes past the newest picture. If your weather provider
+  has a minute-by-minute rain forecast, it uses that for the next hour. Anything
+  later is the hourly chance of rain. The pictures come from RainViewer,
   which learns where the boat is to about a kilometre while this tile or Current
   Conditions is on a screen. See [Rain radar](docs/features/rain-radar.md).
 - **Ask Mate to log the invoices waiting in the Inbox.** Mate reads each one and
   puts the service entries on one card, and **Apply** saves them and attaches the
-  PDFs. The card names any invoice it leaves in the Inbox, and any job it
-  didn't tick and why. It reads PDFs with text only, one file for each entry.
+  PDFs. The card names any invoice Mate read and left in the Inbox, and any job it
+  didn't tick and why. It reads PDFs with text only, one file for each entry, so
+  a photo or a scan stays in the Inbox and the card may not mention it.
   Mate's chat model gets the file names, date, supplier, cost, hours, item and
   description of the work. Your document model gets the invoice's text with
   payment details and long numbers taken out. Once attached, the whole file is in Documents, which sends
@@ -59,8 +65,9 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
   numbers, you got the invoice date or nothing. Helmcentral now reads the repair
   date itself, on the boat, when it's sure of it, and the form shows both dates.
 - **Log a service no longer reads an invoice date back to front.** A date printed
-  as 20/10/26 could be filled in as 26 October 2020. It's now read day first, and
-  left blank if the printed date could mean two different days.
+  as 20/10/26 could be filled in as 26 October 2020. That mistake is now corrected
+  to day first, or the date is left blank if it isn't clear which was meant. Still
+  check a date such as 05/06/26, which can be read as May or June.
 
 ## [0.75.0] - 2026-12-30
 
@@ -5010,7 +5017,8 @@ releases use [Semantic Versioning](https://semver.org/). While the version is
 
 - Everything on a dashboard page is called a tile.
 
-[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.75.0...HEAD
+[Unreleased]: https://github.com/gterrill/helmcentral/compare/v0.76.0...HEAD
+[0.76.0]: https://github.com/gterrill/helmcentral/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/gterrill/helmcentral/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/gterrill/helmcentral/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/gterrill/helmcentral/compare/v0.72.0...v0.73.0
