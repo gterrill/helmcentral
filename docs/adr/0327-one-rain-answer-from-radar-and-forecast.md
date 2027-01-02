@@ -41,6 +41,16 @@ by question and never averaged:
 Dry radar does not cancel a forecast. Showers form overhead and radar misses
 drizzle, so a chance covering the present withholds the word "clear".
 
+Three limits stop the answer promising more than it knows:
+
+- **An old forecast:** With the internet down, a cached forecast can be days old.
+  Models rerun about every 6 hours, so one fetched over 6 hours ago is not used.
+- **Nothing after "clear":** "Clear until 2.40 PM" suggests that later rain was
+  checked. When no forecast reaches past that time, the detail ends "no forecast
+  after that".
+- **A short gap:** A nowcast's rain stops only after two dry steps that last at
+  least 10 minutes. One-minute points would otherwise call a 2 minute gap the end.
+
 ### 2. A track must prove itself before it gives a time
 
 The track is the single shift that best carries the rain of half an hour ago
@@ -101,7 +111,8 @@ kilometre, when either tile is open. Nothing else goes with it.
 | No internet | The forecast answer, and "Radar pictures can't be reached" |
 | Newest picture over 25 minutes old | The forecast answer, with the picture and its age |
 | No radar in reach | The forecast answer, and "No weather radar reaches here" |
-| Forecast also missing | "No rain forecast" and the reason |
+| Forecast fetched over 6 hours ago | It counts as missing, with its age as the reason |
+| Forecast also missing | "Rain forecast unavailable" and the reason |
 | Picture dated over 5 minutes ahead | The forecast answer, and a note about the boat's clock |
 
 ## Alternatives rejected

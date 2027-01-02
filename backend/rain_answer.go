@@ -97,10 +97,22 @@ func rainNowcastAt(b weatherForecastBundle, now time.Time) (rainNowcast, bool) {
 
 func (nc rainNowcast) wet(i int) bool { return nc.points[i].PrecipitationMMPerH > 0 }
 
-// stop is the first of two dry steps running.
+// stop is the first of two dry steps running that stay dry for rainDryRun
+// within the points held.
 func (nc rainNowcast) stop() (time.Time, bool) {
 	for i := 1; i+1 < len(nc.points); i++ {
-		if !nc.wet(i) && !nc.wet(i+1) {
+		if nc.wet(i) || nc.wet(i+1) {
+			continue
+		}
+		last := i + 1
+		for last+1 < len(nc.points) && !nc.wet(last+1) {
+			last++
+		}
+		end := nc.points[last].Time.Add(nc.step)
+		if end.After(nc.end) {
+			end = nc.end
+		}
+		if end.Sub(nc.points[i].Time) >= rainDryRun {
 			return nc.points[i].Time, true
 		}
 	}
@@ -217,12 +229,19 @@ func rainWords(level int, r *rainReading) string {
 	return words
 }
 
-// rainClear is "Clear until 2.40 PM", with the next chance of rain if any.
-func rainClear(a *rainAnswer, until time.Time, later *weatherHourPoint, now time.Time, loc *time.Location) {
+// rainClear is "Clear until 2.40 PM", with the next chance of rain if any, or
+// that the forecast has no figure for the hour which follows.
+func rainClear(a *rainAnswer, until time.Time, later *weatherHourPoint, hours []weatherHourPoint, now time.Time, loc *time.Location) {
 	a.State = "clear"
 	a.EndsAt = timePtr(until)
 	a.Detail = "Clear until " + boatClock(until, loc)
+	checked := false
+	for _, h := range hours {
+		checked = checked || h.PrecipitationChancePct >= 0 && !h.Time.After(until) && h.Time.Add(time.Hour).After(until)
+	}
 	switch {
+	case later == nil && !checked:
+		a.Detail += ", no forecast after that"
 	case later == nil:
 	case !later.Time.After(until):
 		a.Detail += fmt.Sprintf(", then %.0f%% chance", later.PrecipitationChancePct)
@@ -295,7 +314,7 @@ func composeRain(in rainAnswerInput) rainAnswer {
 		}
 		a.Headline = rainDryHeadline(r)
 		unread := func(h weatherHourPoint) bool { return h.Time.Add(time.Hour).After(nc.end) }
-		rainClear(&a, rainFloor5(nc.end), rainFirstChance(hours, unread), now, loc)
+		rainClear(&a, rainFloor5(nc.end), rainFirstChance(hours, unread), hours, now, loc)
 		return a
 	}
 
@@ -314,7 +333,7 @@ func composeRain(in rainAnswerInput) rainAnswer {
 			if tracked {
 				a.Source = "track"
 			}
-			rainClear(&a, horizon, rainFirstChance(hours, startsIn), now, loc)
+			rainClear(&a, horizon, rainFirstChance(hours, startsIn), hours, now, loc)
 			return a
 		}
 		untimed := "Not moving steadily"
@@ -348,7 +367,7 @@ func composeRain(in rainAnswerInput) rainAnswer {
 func composeRainFromForecast(in rainAnswerInput, hours []weatherHourPoint) rainAnswer {
 	now, loc := in.Now, in.Zone
 	unknown := func(why string) rainAnswer {
-		return rainAnswer{State: "unknown", Source: "none", Headline: "No rain forecast", Detail: why}
+		return rainAnswer{State: "unknown", Source: "none", Headline: "Rain forecast unavailable", Detail: why}
 	}
 	if in.ForecastProblem != "" {
 		return unknown(in.ForecastProblem)
